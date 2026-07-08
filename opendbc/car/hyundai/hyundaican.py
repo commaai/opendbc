@@ -175,7 +175,7 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, se
       "FCA_DrvSetStatus": 1,
       "FCA_Status": 1,  # AEB disabled
     }
-    if CP.flags & HyundaiFlags.FCA11_ALT_CHECKSUM:
+    if CP.flags & HyundaiFlags.FCA_NIBBLE_CHECKSUM:
       # Alternate FCA11 definition (e.g. Ioniq HEV 2020-22): a 4-bit counter (0-14, like CR_FCA_Alive)
       # in byte 7's low nibble and a 4-bit nibble-sum checksum in byte 7's high nibble, instead of the
       # standard byte-4 counter + 8-bit CRC8 in byte 7. The checksum makes the sum of all message
