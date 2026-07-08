@@ -149,6 +149,10 @@ class HyundaiFlags(IntFlag):
 
   HAS_BSM = 2 ** 27  # blind spot monitoring
 
+  # FCA11 uses a 4-bit counter (byte 7 low nibble) + 4-bit nibble-sum checksum (byte 7 high nibble),
+  # instead of the standard byte-4 counter + 8-bit CRC8 in byte 7. See create_acc_commands in hyundaican.py.
+  FCA11_ALT_CHECKSUM = 2 ** 28
+
 
 @dataclass
 class HyundaiCarDocs(CarDocs):
@@ -235,7 +239,10 @@ class CAR(Platforms):
   HYUNDAI_IONIQ_HEV_2022 = HyundaiPlatformConfig(
     [HyundaiCarDocs("Hyundai Ioniq Hybrid 2020-22", car_parts=CarParts.common([CarHarness.hyundai_h]))],
     CarSpecs(wheelbase=2.7, steerRatio=13.73, tireStiffnessFactor=0.385),
-    flags=HyundaiFlags.HYBRID | HyundaiFlags.LEGACY,
+    # WHL_SPD11/TCS13 carry valid counters+checksums (verified from a captured route), so this car runs the
+    # standard hyundai safety mode (not legacy), enabling alpha longitudinal. FCA11_ALT_CHECKSUM: this car uses
+    # the alternate FCA11 counter/checksum (4-bit counter + 4-bit nibble-sum in byte 7), handled in hyundaican.py.
+    flags=HyundaiFlags.HYBRID | HyundaiFlags.FCA11_ALT_CHECKSUM,
   )
   HYUNDAI_IONIQ_EV_LTD = HyundaiPlatformConfig(
     [HyundaiCarDocs("Hyundai Ioniq Electric 2019", car_parts=CarParts.common([CarHarness.hyundai_c]))],
