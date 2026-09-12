@@ -93,6 +93,98 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
           should_tx = not any(pressed[:-1]) and (not pressed[-1] or cruise_engaged)
           self.assertEqual(should_tx, self._tx(msg))
 
+  def test_rx_checksums(self):
+    for name, bus, signal, initial, corrupt in (
+      ("WHEELSPEED_CLEAN", self.MAIN_BUS, "WHEELSPEED_CLEAN", 72, 0),
+      ("ACC_HUD_ADAS", self.CAM_BUS, "ACC_STATE", 0, 3),
+    ):
+      for byte in range(8):
+        with self.subTest(message=name, byte=byte):
+          self.safety.set_safety_hooks(CarParams.SafetyModel.byd, 0)
+          self.safety.init_tests()
+          for _ in range(16):
+            msg = self.packer.make_can_msg_safety(name, bus, {signal: initial})
+            self.assertTrue(self._rx(msg))
+          speed_min = self.safety.get_vehicle_speed_min()
+          speed_max = self.safety.get_vehicle_speed_max()
+          msg = self.packer.make_can_msg_safety(name, bus, {signal: corrupt})
+          msg[0].data[byte] ^= 0xFF
+          self.safety.set_controls_allowed(name == "WHEELSPEED_CLEAN")
+          self.assertFalse(self._rx(msg))
+          self.assertFalse(self.safety.get_controls_allowed())
+          self.assertEqual(speed_min, self.safety.get_vehicle_speed_min())
+          self.assertEqual(speed_max, self.safety.get_vehicle_speed_max())
+
+  def test_rx_counters(self):
+    for name, bus, signal, value in (
+      ("WHEELSPEED_CLEAN", self.MAIN_BUS, "WHEELSPEED_CLEAN", 72),
+      ("ACC_HUD_ADAS", self.CAM_BUS, "ACC_STATE", 3),
+    ):
+      with self.subTest(message=name):
+        # Check both counter locations and rollover with valid checksums.
+        for _ in range(32):
+          msg = self.packer.make_can_msg_safety(name, bus, {signal: value})
+          self.assertTrue(self._rx(msg))
+        self.safety.set_controls_allowed(True)
+        # Replayed frames are rejected after the common counter tolerance.
+        for i in range(common.MAX_WRONG_COUNTERS + 1):
+          should_rx = i < common.MAX_WRONG_COUNTERS - 1
+          self.assertEqual(should_rx, self._rx(msg))
+          self.assertEqual(should_rx, self.safety.get_controls_allowed())
+        # A valid sequence clears the counter faults.
+        for _ in range(common.MAX_WRONG_COUNTERS):
+          msg = self.packer.make_can_msg_safety(name, bus, {signal: 0})
+          self.assertTrue(self._rx(msg))
+
+  def _driver_torque_msg(self, torque: float):
+    values = {"DRIVER_TORQUE": torque}
+    return self.packer.make_can_msg_safety("STEERING_TORQUE", self.MAIN_BUS, values)
+
+  def test_steering_wheel_disengage(self):
+    # BYD disengages when the driver holds the wheel against angle control. The EPS measurement
+    # is attenuated too far to see that, so this reads column torque and debounces it.
+    frames = CarControllerParams.STEER_DRIVER_DISENGAGE_FRAMES
+    for sign in (-1, 1):
+      for torque in (CarControllerParams.STEER_DRIVER_DISENGAGE, CarControllerParams.STEER_DRIVER_DISENGAGE + 5):
+        should_disengage = torque > CarControllerParams.STEER_DRIVER_DISENGAGE
+
+        self.safety.set_controls_allowed(True)
+        for _ in range(frames - 1):
+          self.assertTrue(self._rx(self._driver_torque_msg(sign * torque)))
+          self.assertFalse(self.safety.get_steering_disengage_prev())
+          self.assertTrue(self.safety.get_controls_allowed())
+
+        self.assertTrue(self._rx(self._driver_torque_msg(sign * torque)))
+        self.assertEqual(should_disengage, self.safety.get_steering_disengage_prev())
+        self.assertEqual(not should_disengage, self.safety.get_controls_allowed())
+
+        # one frame under the threshold resets the debounce, and controls stay disallowed
+        self.assertTrue(self._rx(self._driver_torque_msg(0)))
+        self.assertFalse(self.safety.get_steering_disengage_prev())
+        self.assertEqual(not should_disengage, self.safety.get_controls_allowed())
+
+  def test_rx_checksum(self):
+    # 8-byte BYD frames use (~sum) in the last byte. STEER_MODULE_2 is 4-bit and
+    # DRIVE_STATE has no checksum, so those stay ignored.
+    checked = (
+      self._driver_torque_msg(0),
+      self._speed_msg(0),
+      self._pcm_status_msg(False),
+    )
+    for msg in checked:
+      self.assertTrue(self._rx(msg))
+      msg.data[7] ^= 0xFF
+      self.assertFalse(self._rx(msg))
+
+    ignored = (
+      self._angle_meas_msg(0),
+      self._user_brake_msg(False),
+    )
+    for msg in ignored:
+      self.assertTrue(self._rx(msg))
+      msg.data[len(msg.data) - 1] ^= 0x0F
+      self.assertTrue(self._rx(msg))
+
   # BYD uses get_max_angle_delta_vm and get_max_angle_vm for lateral accel and jerk limits
   def test_angle_cmd_when_enabled(self):
     # We properly test lateral acceleration and jerk below
