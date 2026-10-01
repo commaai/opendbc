@@ -1159,5 +1159,51 @@ class TestBydLongCarState(unittest.TestCase):
     self.assertTrue(cs.update(parsers).cruiseState.standstill)
 
 
+class TestBydRadarChecksum(unittest.TestCase):
+  def _frame(self, track_id, marker):
+    dat = bytearray(64)
+    dat[2] = track_id
+    dat[10] = 0x11
+    dat[40] = marker
+    sig1 = SimpleNamespace(start_bit=0)
+    sig2 = SimpleNamespace(start_bit=256)
+    dat[0] = bydcan.byd_radar_checksum(0x280, sig1, dat)
+    dat[32] = bydcan.byd_radar_checksum(0x280, sig2, dat)
+    return bytes(dat)
+
+  def test_checksum_covers_both_halves(self):
+    sig1 = SimpleNamespace(start_bit=0)
+    sig2 = SimpleNamespace(start_bit=256)
+    for track_id, marker in ((0x0E, 0x28), (0x2A, 0x3C)):
+      dat = bytearray(self._frame(track_id, marker))
+      self.assertEqual(bydcan.byd_radar_checksum(0x280, sig1, dat), dat[0])
+      self.assertEqual(bydcan.byd_radar_checksum(0x280, sig2, dat), dat[32])
+      dat[3] ^= 1
+      self.assertNotEqual(bydcan.byd_radar_checksum(0x280, sig1, dat), dat[0])
+      dat[40] ^= 1
+      self.assertNotEqual(bydcan.byd_radar_checksum(0x280, sig2, dat), dat[32])
+    untouched = bytearray(self._frame(1, 2))
+    self.assertEqual(bydcan.byd_radar_checksum(0x2FF, sig1, untouched), untouched[0])
+
+  def _parse(self, dat):
+    cp = CANParser(DBC[CAR.BYD_ATTO_3][Bus.radar], [("RADAR_TRACK_00", 0)], 1)
+    cp.update([(0, [(0x280, dat, 1)])])
+    return cp
+
+  def test_parser_accepts_valid_checksum(self):
+    dat = self._frame(0x0E, 0x28)
+    vl = self._parse(dat).vl["RADAR_TRACK_00"]
+    self.assertEqual(int(vl["TRACK_ID"]), dat[2])
+    self.assertEqual(int(vl["CHECKSUM"]), dat[0])
+    self.assertEqual(int(vl["CHECKSUM_2"]), dat[32])
+
+  def test_parser_rejects_flipped_half(self):
+    for idx in (3, 40):
+      dat = bytearray(self._frame(0x0E, 0x28))
+      dat[idx] ^= 1
+      vl = self._parse(bytes(dat)).vl["RADAR_TRACK_00"]
+      self.assertEqual(vl["TRACK_ID"], 0.0)
+
+
 if __name__ == "__main__":
   unittest.main()
