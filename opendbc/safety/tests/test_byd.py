@@ -54,19 +54,29 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     self._set_prev_desired_angle(50)
 
   def test_platform_bit_default_falls_back_to_atto3(self):
-    # No platform bit keeps today's limits
-    self._reinit_with_param(int(BydSafetyFlags.LKS_ON))
-    self.assertTrue(self._tx(self._angle_cmd_msg(50, True)))
-    self.assertFalse(self._tx(self._angle_cmd_msg(391, True)))
+    # No platform bit keeps today's limits. Low flags alone still select Atto 3.
+    for param in (int(BydSafetyFlags.LKS_ON), 1, int(BydSafetyFlags.LKS_ON) | 1):
+      self._reinit_with_param(param)
+      self.assertTrue(self._tx(self._angle_cmd_msg(50, True)))
+      self.assertFalse(self._tx(self._angle_cmd_msg(391, True)))
 
   def test_platform_bit_unknown_denies_steer(self):
     self._reinit_with_param(int(BydSafetyFlags.LKS_ON) | 0x200)
     self.assertFalse(self._tx(self._angle_cmd_msg(50, True)))
 
   def test_platform_bit_atto3_explicit(self):
-    self._reinit_with_param(int(BydSafetyFlags.LKS_ON) | int(SAFETY_PLATFORM_PARAMS["BYD_ATTO_3"].safety_param))
-    self.assertTrue(self._tx(self._angle_cmd_msg(50, True)))
-    self.assertFalse(self._tx(self._angle_cmd_msg(391, True)))
+    atto = int(SAFETY_PLATFORM_PARAMS["BYD_ATTO_3"].safety_param)
+    for param in (int(BydSafetyFlags.LKS_ON) | atto, int(BydSafetyFlags.LKS_ON) | atto | 1):
+      self._reinit_with_param(param)
+      self.assertTrue(self._tx(self._angle_cmd_msg(50, True)))
+      self.assertFalse(self._tx(self._angle_cmd_msg(391, True)))
+
+  def test_lks_param_exact_bit(self):
+    # Bit 0 alone is not LKS_ON; cruise must not engage without the real flag.
+    self._reinit_with_param(1)
+    self.safety.set_controls_allowed(False)
+    self.assertTrue(self._rx(self._pcm_status_msg(True)))
+    self.assertFalse(self.safety.get_controls_allowed())
 
   def setUp(self):
     super().setUp()
@@ -96,7 +106,7 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     return self.packer.make_can_msg_safety("LKAS_HUD_ADAS", self.CAM_BUS, values)
 
   def _lks_btn_msg(self, pressed: bool, bus=None):
-    values = {"LKAS_ON_BTN": 1 if pressed else 0, "SET_ME_1_1": 1, "SET_ME_1_2": 1}
+    values = {"LKAS_ON_BTN": pressed, "SET_ME_1_1": True, "SET_ME_1_2": True}
     return self.packer.make_can_msg_safety("PCM_BUTTONS", self.MAIN_BUS if bus is None else bus, values)
 
   def _speed_msg(self, speed):
@@ -118,7 +128,7 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
       self.safety.set_controls_allowed(controls_allowed)
       for pressed in itertools.product((False, True), repeat=len(buttons)):
         values = dict(zip(buttons, pressed, strict=True))
-        values.update(SET_ME_1_1=1, SET_ME_1_2=1)
+        values.update(SET_ME_1_1=True, SET_ME_1_2=True)
         set_res, lkas_on, dec, inc, cancel = pressed[0] or pressed[1], pressed[2], pressed[3], pressed[4], pressed[5]
         with self.subTest(cruise_engaged=cruise_engaged, controls_allowed=controls_allowed, buttons=pressed):
           # bus 0: cancel only while stock cruise is engaged
@@ -131,7 +141,7 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
           self.assertEqual(should_tx, self._tx(msg))
 
   def _button_values(self, **buttons):
-    values = {"SET_ME_1_1": 1, "SET_ME_1_2": 1}
+    values = {"SET_ME_1_1": True, "SET_ME_1_2": True}
     values.update(buttons)
     return values
 
@@ -206,9 +216,10 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     # BYD disengages when the driver holds the wheel against angle control. The EPS measurement
     # is attenuated too far to see that, so this reads column torque and debounces it.
     frames = CarControllerParams.STEER_DRIVER_DISENGAGE_FRAMES
+    threshold = CarControllerParams.STEER_DRIVER_DISENGAGE
     for sign in (-1, 1):
-      for torque in (CarControllerParams.STEER_DRIVER_DISENGAGE, CarControllerParams.STEER_DRIVER_DISENGAGE + 5):
-        should_disengage = torque > CarControllerParams.STEER_DRIVER_DISENGAGE
+      for torque in (threshold, threshold + 0.1, threshold + 5):
+        should_disengage = torque > threshold
 
         self.safety.set_controls_allowed(True)
         for _ in range(frames - 1):
@@ -256,11 +267,14 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
       self.__class__.cnt_angle_cmd += 1
     return self.packer.make_can_msg_safety("LKAS_HUD_ADAS", self.MAIN_BUS, {"LKAS_STATE": 1})
 
+  def _set_cam_lkas_state(self, lkas_state: int):
+    self.assertTrue(self._rx(self._lkas_hud_msg(lkas_state)))
+
   def test_stock_steer_passthrough(self):
     # Idle: camera steer and HUD reach the car. Any OP 0x1E2 takes the steer away
     # from the camera, and the idle STEER_REQ=0 heartbeat holds it for the whole
-    # engagement. HUD stays blocked ~2s after the last OP 0x1E2 so our cluster
-    # nag bits are not overwritten by the camera.
+    # engagement. HUD stays blocked 2s after the last OP 0x1E2, then until cam
+    # LKAS_STATE is 1/2 (or 2.7s ceiling).
     self.assertEqual(0, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
     self.assertEqual(0, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
 
@@ -278,10 +292,13 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
       self.assertEqual(-1, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
 
     t = (self.__class__.cnt_angle_cmd - 1) * int(1e6 / self.LATERAL_FREQUENCY)
-    self.safety.set_timer(t + 201000)
+    self.safety.set_timer(t + 200000)
+    self.assertEqual(-1, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
+    self.safety.set_timer(t + 200001)
     self.assertEqual(0, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
     self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
-    self.safety.set_timer(t + 2001000)
+    self._set_cam_lkas_state(1)
+    self.safety.set_timer(t + 2000000)
     self.assertEqual(0, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
 
   def test_hud_only_tx_blocks_hud_not_steer(self):
@@ -292,7 +309,10 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     self.assertEqual(0, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
     self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
     t = (self.__class__.cnt_angle_cmd - 1) * int(1e6 / self.LATERAL_FREQUENCY)
-    self.safety.set_timer(t + 2001000)
+    self._set_cam_lkas_state(1)
+    self.safety.set_timer(t + 1999999)
+    self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
+    self.safety.set_timer(t + 2000000)
     self.assertEqual(0, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
 
   def test_hud_tx_extends_hud_block_after_steer(self):
@@ -312,13 +332,14 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
       self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
     t_hud = (self.__class__.cnt_angle_cmd - 1) * int(1e6 / self.LATERAL_FREQUENCY)
 
-    self.safety.set_timer(t_steer + 201000)
+    self.safety.set_timer(t_steer + 200001)
     self.assertEqual(0, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
     self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
     self.assertEqual(controls_allowed, self.safety.get_controls_allowed())
     self.assertEqual(cruise, self.safety.get_cruise_engaged_prev())
 
-    self.safety.set_timer(t_hud + 2001000)
+    self._set_cam_lkas_state(1)
+    self.safety.set_timer(t_hud + 2000000)
     self.assertEqual(0, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
 
   def test_steer_tx_still_blocks_hud(self):
@@ -329,11 +350,38 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     self.safety.set_desired_angle_last(0)
     self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
     t = (self.__class__.cnt_angle_cmd - 1) * int(1e6 / self.LATERAL_FREQUENCY)
-    self.safety.set_timer(t + 201000)
+    self.safety.set_timer(t + 200001)
     self.assertEqual(0, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
     self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
-    self.safety.set_timer(t + 2001000)
+    self._set_cam_lkas_state(2)
+    self.safety.set_timer(t + 2000000)
     self.assertEqual(0, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
+
+  def test_hud_cam_state_and_ceiling(self):
+    self.safety.set_controls_allowed(True)
+    self._reset_speed_measurement(10)
+    self._reset_angle_measurement(0)
+    self.safety.set_desired_angle_last(0)
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
+    t = (self.__class__.cnt_angle_cmd - 1) * int(1e6 / self.LATERAL_FREQUENCY)
+
+    self._set_cam_lkas_state(0)
+    self.safety.set_timer(t + 2000000)
+    self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
+    self.safety.set_timer(t + 2699999)
+    self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
+    self.safety.set_timer(t + 2700000)
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
+
+  def test_hud_block_while_cam_ok(self):
+    self.safety.set_controls_allowed(True)
+    self._reset_speed_measurement(10)
+    self._reset_angle_measurement(0)
+    self.safety.set_desired_angle_last(0)
+    self._set_cam_lkas_state(1)
+    for _ in range(10):
+      self.assertTrue(self._tx(self._lkas_hud_tx()))
+      self.assertEqual(-1, self.safety.safety_fwd_hook(2, LKAS_HUD_ADAS))
 
   def test_hud_timers_reset_on_init(self):
     self.assertTrue(self._tx(self._lkas_hud_tx()))
@@ -383,6 +431,14 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
 
     self.assertTrue(self._rx(self._lks_btn_msg(True)))
     self.assertTrue(self.safety.get_controls_allowed())
+
+  def test_lks_btn_held_and_rising_without_acc(self):
+    # Held press is not a second edge. Rising with ACC off updates the latch only.
+    self.assertTrue(self._rx(self._lks_btn_msg(True)))
+    self.assertTrue(self._rx(self._lks_btn_msg(True)))
+    self.assertTrue(self._rx(self._lks_btn_msg(False)))
+    self.assertTrue(self._rx(self._lks_btn_msg(True)))
+    self.assertFalse(self.safety.get_controls_allowed())
 
   def test_lks_button_on_camera_bus_does_not_toggle(self):
     self.assertTrue(self._rx(self._pcm_status_msg(True)))
@@ -506,6 +562,24 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         # Recover
         self.assertTrue(self._tx(self._angle_cmd_msg(0, True)))
 
+  def test_steer_timeout_boundary(self):
+    self.safety.set_controls_allowed(True)
+    self._reset_speed_measurement(10)
+    self._reset_angle_measurement(0)
+    self.safety.set_desired_angle_last(0)
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, True)))
+    t = (self.__class__.cnt_angle_cmd - 1) * int(1e6 / self.LATERAL_FREQUENCY)
+    self.safety.set_timer(t + 200000)
+    self.assertEqual(-1, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
+    self.safety.set_timer(t + 200001)
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, STEERING_MODULE_ADAS))
+
+  def test_platform_param_low_bit(self):
+    self._reinit_with_param(int(BydSafetyFlags.LKS_ON) | 1)
+    self.assertTrue(self._tx(self._angle_cmd_msg(50, True)))
+    self._reinit_with_param(int(BydSafetyFlags.LKS_ON) | int(SAFETY_PLATFORM_PARAMS["BYD_ATTO_3"].safety_param) | 1)
+    self.assertTrue(self._tx(self._angle_cmd_msg(50, True)))
+
 
 class TestBydLongitudinalSafety(TestBydSafety, common.LongitudinalAccelSafetyTest):
   SAFETY_PARAM = int(BydSafetyFlags.LKS_ON | BydSafetyFlags.LONG_CONTROL) | int(SAFETY_PLATFORM_PARAMS["BYD_ATTO_3"].safety_param)
@@ -617,11 +691,23 @@ class TestBydLongitudinalSafety(TestBydSafety, common.LongitudinalAccelSafetyTes
       self._tap()
       self.assertTrue(self.safety.get_controls_allowed())
 
+    self._tap(SET_BTN=1)
+    self.assertTrue(self.safety.get_controls_allowed())
+    self._tap(INC_DISTANCE_BTN=1)
+    self.assertTrue(self.safety.get_controls_allowed())
     self._tap(ACC_ON_BTN=1)
     self.assertFalse(self.safety.get_controls_allowed())
 
     self._reset_safety_hooks()
     self.safety.init_tests()
+    self.assertTrue(self._rx(self._pcm_status_msg(True)))
+    self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_long_param_bits(self):
+    # LKS_ON and LONG_CONTROL are exact flag bits; stray low bits must not enable long.
+    self._reinit_with_param(int(BydSafetyFlags.LKS_ON) | 1)
+    self.assertFalse(self._tx(self._accel_msg(0.0)))
+    self._reinit_with_param(1)
     self.assertTrue(self._rx(self._pcm_status_msg(True)))
     self.assertFalse(self.safety.get_controls_allowed())
 
@@ -746,6 +832,7 @@ class TestBydLongitudinalSafety(TestBydSafety, common.LongitudinalAccelSafetyTes
     self.assertFalse(self._tx(self._acc_cmd(hard, 2, bus=self.MAIN_BUS)))
 
     self.assertTrue(self._rx(self._acc_cmd(hard, 2)))
+    self.assertTrue(self._tx(self._acc_cmd(hard, 2, bus=self.MAIN_BUS)))
     self.assertTrue(self._rx(self._acc_cmd(hard, 3)))
     self.assertTrue(self._tx(self._acc_cmd(hard, 1, bus=self.MAIN_BUS)))
     self.assertTrue(self._rx(self._acc_cmd(hard, 4)))
