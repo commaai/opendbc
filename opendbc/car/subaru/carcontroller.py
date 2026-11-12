@@ -1,6 +1,7 @@
 import numpy as np
 from opendbc.can import CANPacker
-from opendbc.car import Bus, make_tester_present_msg, rate_limit
+from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, rate_limit
+from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
@@ -38,8 +39,16 @@ class CarController(CarControllerBase):
 
     if CP.flags & SubaruFlags.LKAS_ANGLE:
       self.VM = VehicleModel(get_safety_CP())
+      self.angle_filter = FirstOrderFilter(0.0, 0.3, DT_CTRL)
 
   def update_angle_steering(self, CC, CS):
+    # filter at the control loop rate, including frames without a steering message. start from the wheel angle
+    if self.lat_active_last:
+      self.angle_filter.update_alpha(float(np.interp(CS.out.vEgo, [5.0, 10.0, 20.0], [0.3, 0.1, 0.0])))
+      self.angle_filter.update(CC.actuators.steeringAngleDeg)
+    else:
+      self.angle_filter.x = CS.out.steeringAngleDeg
+
     if (self.frame % self.p.STEER_STEP) != 0:
       return []
 
@@ -53,7 +62,7 @@ class CarController(CarControllerBase):
     self.lat_requested_last = CC.latActive
     self.lat_active_last = lat_active
 
-    apply_angle = apply_steer_angle_limits_vm(CC.actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
+    apply_angle = apply_steer_angle_limits_vm(self.angle_filter.x, self.apply_angle_last, CS.out.vEgoRaw,
                                               CS.out.steeringAngleDeg, lat_active, self.p, self.VM)
 
     # the lateral accel limit moves with speed, it can't step the angle faster than the jerk limit or panda blocks it

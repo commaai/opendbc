@@ -53,3 +53,13 @@ class TestSubaruAngleControl(unittest.TestCase):
             self.assertFalse(self.CC.lat_active_last)  # syncs panda first
             self._update(v_ego, sign * angle * max_angle, 0, pressed)
             self.assertEqual(self.CC.lat_active_last, active)
+
+  def test_release_starts_from_wheel(self):
+    # the model wants another angle while the driver holds the wheel, steering starts from the wheel on release
+    for sign in (-1, 1):
+      self.setUp()
+      for _ in range(50):
+        self._update(3, sign * 100, 0, pressed=True)
+      self._update(3, sign * 100, 0)
+      self.assertTrue(self.CC.lat_active_last)
+      self.assertAlmostEqual(self.CC.apply_angle_last, sign * 100, places=3)
