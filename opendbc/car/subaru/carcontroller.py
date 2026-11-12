@@ -1,7 +1,7 @@
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, make_tester_present_msg, rate_limit
-from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm
+from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags
@@ -27,6 +27,8 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.apply_torque_last = 0
     self.apply_angle_last = 0
+    self.lat_active_last = False
+    self.lat_requested_last = False
 
     self.cruise_button_prev = 0
     self.steer_rate_counter = 0
@@ -41,7 +43,16 @@ class CarController(CarControllerBase):
     if (self.frame % self.p.STEER_STEP) != 0:
       return []
 
-    lat_active = CC.latActive
+    # panda blocks commands beyond the lateral accel limit and the EPS faults after ~0.3s without a message or above its max angle.
+    # wait for the driver to release the wheel and don't take over beyond the limits
+    max_angle = min(get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, self.p), self.p.ANGLE_LIMITS.STEER_ANGLE_MAX)
+    within_limits = max(abs(self.apply_angle_last), abs(CS.out.steeringAngleDeg)) < max_angle
+    # the first inactive message after engaging syncs panda's last angle with ours, the wheel may be moving
+    can_engage = self.lat_requested_last and within_limits and not CS.out.steeringPressed
+    lat_active = CC.latActive and (self.lat_active_last or can_engage)
+    self.lat_requested_last = CC.latActive
+    self.lat_active_last = lat_active
+
     apply_angle = apply_steer_angle_limits_vm(CC.actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
                                               CS.out.steeringAngleDeg, lat_active, self.p, self.VM)
 
