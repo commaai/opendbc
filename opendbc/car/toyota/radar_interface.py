@@ -8,8 +8,8 @@ from opendbc.car.interfaces import RadarInterfaceBase
 
 def _create_radar_can_parser(CP):
   if CP.flags & ToyotaFlags.RADAR_ACC:
-    # Continental ARS510: the target the radar's own ACC follows (50 Hz) and the radar's cycle clock
-    messages = [('ACC_TARGET_1', 50), ('ACC_TARGET_2', 50), ('ACC_TARGET_3', 50)]
+    # Continental ARS510: the target the radar's own ACC follows (50 Hz), the radar's cycle clock and its fault flag
+    messages = [('ACC_TARGET_1', 50), ('ACC_TARGET_2', 50), ('ACC_TARGET_3', 50), ('EVENT_STATE', float('nan'))]
     return CANParser(DBC[CP.carFingerprint][Bus.radar], messages, 1)
 
   if CP.flags & ToyotaFlags.TSS2:
@@ -33,6 +33,7 @@ class RadarInterface(RadarInterfaceBase):
     if self.use_ars510:
       self.trigger_msg = 0x239  # ACC_TARGET_3, last of the ACC target frames, carries the radar's cycle clock
       self.ars510_cycle = 0
+      self.ars510_fault_cycles = 0
       return
 
     if CP.flags & ToyotaFlags.TSS2:
@@ -46,7 +47,11 @@ class RadarInterface(RadarInterfaceBase):
 
     self.trigger_msg = self.RADAR_B_MSGS[-1]
 
-  def _update_ars510(self, rcp):
+  def _update_ars510(self, rcp, updated_messages):
+    if 0x196 in updated_messages:
+      # RADAR_FAULT is held while the radar declares itself blocked, and set on one cycle at power-up
+      self.ars510_fault_cycles = self.ars510_fault_cycles + 1 if rcp.vl['EVENT_STATE']['RADAR_FAULT'] else 0
+
     # the ACC target frames repeat at 50 Hz; publish once per radar cycle (16.7 Hz), when the radar's clock advances
     cycle = rcp.vl['ACC_TARGET_3']['TIMESTAMP']
     if cycle == self.ars510_cycle:
@@ -56,6 +61,9 @@ class RadarInterface(RadarInterfaceBase):
     ret = RadarData()
     if not rcp.can_valid:
       ret.errors.canError = True
+      return ret
+    if self.ars510_fault_cycles >= 2:
+      ret.errors.radarUnavailableTemporary = True
       return ret
 
     target, position = rcp.vl["ACC_TARGET_1"], rcp.vl["ACC_TARGET_2"]
@@ -70,7 +78,7 @@ class RadarInterface(RadarInterfaceBase):
 
   def _update(self, rcp, updated_messages):
     if self.use_ars510:
-      return self._update_ars510(rcp)
+      return self._update_ars510(rcp, updated_messages)
 
     ret = RadarData()
     if not rcp.can_valid:
