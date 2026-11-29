@@ -53,13 +53,19 @@ class CarState(CarStateBase):
     alt_cp = can_parsers[Bus.alt]
 
     if self.CP.flags & VolkswagenFlags.PQ:
-      return self.update_pq(pt_cp, cam_cp, ext_cp)
+      ret = self.update_pq(pt_cp, cam_cp, ext_cp)
     elif self.CP.flags & VolkswagenFlags.MLB:
-      return self.update_mlb(pt_cp, cam_cp, ext_cp, alt_cp)
+      ret = self.update_mlb(pt_cp, cam_cp, ext_cp, alt_cp)
     elif self.CP.flags & VolkswagenFlags.MEB:
-      return self.update_meb(pt_cp, cam_cp, ext_cp)
+      ret = self.update_meb(pt_cp, cam_cp, ext_cp)
     else:
-      return self.update_mqb(pt_cp, cam_cp, ext_cp)
+      ret = self.update_mqb(pt_cp, cam_cp, ext_cp)
+
+    if self.CP.openpilotLongitudinalControl:
+      ret.belowEngageSpeed = ret.vEgo < self.CP.minEnableSpeed + 0.5
+      ret.speedTooLow = ret.vEgo < self.CP.minEnableSpeed
+
+    return ret
 
   def update_mqb(self, pt_cp, cam_cp, ext_cp) -> structs.CarState:
     ret = structs.CarState()

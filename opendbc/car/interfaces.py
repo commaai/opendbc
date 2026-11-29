@@ -263,6 +263,7 @@ class CarInterfaceBase(ABC):
       ret.cruiseState.speedCluster = ret.cruiseState.speed
 
     ret.buttonEnable = self.CS.update_button_enable(ret.buttonEvents)
+    ret.buttonCancel = self.CS.update_button_cancel(ret.buttonEvents)
 
     # save for next iteration
     self.CS.out = ret
@@ -354,6 +355,11 @@ class CarStateBase(ABC):
         if b.type in (ButtonType.accelCruise, ButtonType.decelCruise) and not b.pressed:
           return True
     return False
+
+  def update_button_cancel(self, buttonEvents: list[structs.CarState.ButtonEvent]):
+    # Disable on rising and falling edge of cancel for both stock and OP long
+    # TODO: only check the cancel button with openpilot longitudinal on all brands to match panda safety
+    return any(b.type == ButtonType.cancel for b in buttonEvents)
 
   @staticmethod
   def parse_gear_shifter(gear: str | None) -> structs.CarState.GearShifter:
