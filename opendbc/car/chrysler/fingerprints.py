@@ -447,7 +447,7 @@ FW_VERSIONS = {
     (Ecu.abs, 0x747, None): [
       b'68408639AD'      
     ],
-      (Ecu.fwdRadar,0x753 , None): [
+      (Ecu.fwdRadar, 0x753, None): [
         b'68456722AC'
     ],
       (Ecu.combinationMeter, 0x742, None): [
