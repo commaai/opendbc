@@ -266,15 +266,17 @@ class TestFcaAtlantis_Safety(common.CarSafetyTest, common.DriverTorqueSteeringSa
     for controls_allowed in (True, False):
       self.safety.set_controls_allowed(controls_allowed)
 
-      # only cancel is allowed, regardless of controls allowed
+      # cancel is allowed regardless of controls allowed, resume only with controls allowed
       self.assertTrue(self._tx(self._button_msg(cancel=True)))
-      self.assertFalse(self._tx(self._button_msg(resume=True)))
+      self.assertEqual(controls_allowed, self._tx(self._button_msg(resume=True)))
       self.assertFalse(self._tx(self._button_msg(cancel=True, resume=True)))
       self.assertFalse(self._tx(self._button_msg(cancel=False, resume=False)))
-      # cancel with another button, or a constant bit not as sent by the car, in the second byte
-      self.assertFalse(self._tx(self._button_msg(cancel=True, DIST_PLUS=1)))
-      self.assertFalse(self._tx(self._button_msg(cancel=True, SPEED_LIMITER=1)))
-      self.assertFalse(self._tx(self._button_msg(cancel=True, UNKNOWN_1=2)))
+      # cancel or resume with another button, or a constant bit not as sent by the car, in the second byte
+      for button in ({"cancel": True}, {"resume": True}):
+        self.assertFalse(self._tx(self._button_msg(**button, SPEED_PLUS=1)))
+        self.assertFalse(self._tx(self._button_msg(**button, DIST_PLUS=1)))
+        self.assertFalse(self._tx(self._button_msg(**button, SPEED_LIMITER=1)))
+        self.assertFalse(self._tx(self._button_msg(**button, UNKNOWN_1=2)))
 
   def test_gas_pressed_smallest_step(self):
     # ACCEL_PEDAL_USER is 0.4% per bit

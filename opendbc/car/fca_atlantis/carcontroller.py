@@ -80,11 +80,14 @@ class CarController(CarControllerBase):
 
     # **** ACC Button Controls ********************************************** #
 
-    # the ACC ECU sees the stock buttons forwarded from the pt bus, so follow each stock message with a cancel
+    # the ACC ECU sees the stock buttons forwarded from the pt bus, so follow each stock message with ours
     if CS.button_counter != self.button_counter_last:
       self.button_counter_last = CS.button_counter
       if CC.cruiseControl.cancel:
         can_sends.append(fca_atlantiscan.create_acc_button_control(self.packer_pt, self.CANBUS.cam, CS.button_counter + 1, cancel=True))
+      elif CC.cruiseControl.resume:
+        # resume from a standstill hold
+        can_sends.append(fca_atlantiscan.create_acc_button_control(self.packer_pt, self.CANBUS.cam, CS.button_counter + 1, resume=True))
 
     new_actuators = actuators.as_builder()
     if self.steering:

@@ -53,6 +53,8 @@ class CarState(CarStateBase):
     ret.cruiseState.enabled = bool(pt_cam.vl["ACC_2"]["CRUISE_STATUS"])
     ret.cruiseState.available = pt_cam.vl["ACC_4"]["CRUISE_MODE"] == 2 or ret.cruiseState.enabled
     ret.cruiseState.speed = pt_cam.vl["ACC_4"]["ACC_SET_SPEED_KPH"] * CV.KPH_TO_MS
+    # Stock ACC resumes by itself only from stops under ~3 s. After that it needs RESUME, though no signal changes.
+    ret.cruiseState.standstill = bool(pt_cam.vl["ACC_5"]["ACC_STANDSTILL"])
 
     ret.leftBlinker = bool(pt_cp.vl["BCM_1"]["LEFT_BLINKER"])
     ret.rightBlinker = bool(pt_cp.vl["BCM_1"]["RIGHT_BLINKER"])

@@ -110,6 +110,7 @@ BO_ 502 LKA_COMMAND: 4 CAMERA
  SG_ CHECKSUM : 31|8@0+ (1,0) [0|255] "" XXX
 
 BO_ 552 ACC_5: 8 CAMERA
+ SG_ ACC_STANDSTILL : 18|1@0+ (1,0) [0|1] "" XXX
  SG_ ACC_DECEL : 31|12@0+ (1,0) [0|1023] "" XXX
  SG_ ACC_DECEL_REQ_1 : 32|1@0+ (1,0) [0|1] "" XXX
  SG_ ACC_DECEL_REQ_2 : 33|1@0+ (1,0) [0|1] "" XXX
@@ -146,6 +147,7 @@ BO_ 900 BCM_3: 8 XXX
 
 BO_ 1199 ACC_3: 8 XXX
  SG_ CRUISE_STATUS : 11|1@0+ (1,0) [0|1] "" XXX
+ SG_ BRAKE_HOLD : 26|1@0+ (1,0) [0|1] "" XXX
 
 BO_ 1201 BCM_DOORS: 8 XXX
  SG_ DOOR_OPEN_FL : 0|1@0+ (1,0) [0|1] "" XXX
@@ -190,6 +192,8 @@ CM_ SG_ 278 FORWARD_1 "probably per-axle";
 CM_ SG_ 278 REVERSE_1 "probably per-axle";
 CM_ SG_ 278 FORWARD_2 "probably per-axle";
 CM_ SG_ 278 REVERSE_2 "probably per-axle";
+CM_ SG_ 552 ACC_STANDSTILL "ACC holding the car stopped; set just before the stop, cleared on resume";
+CM_ SG_ 1199 BRAKE_HOLD "probably the brakes acknowledging ACC_5.ACC_STANDSTILL; follows it by ~0.3 s";
 CM_ SG_ 554 ACC_TORQUE_REQUEST "scale and offset unknown, 0 when cruise is off";
 CM_ SG_ 762 UNKNOWN_1 "always 3";
 CM_ SG_ 762 CHECKSUM "covers the first two bytes only";
