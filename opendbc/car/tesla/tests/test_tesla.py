@@ -1,12 +1,15 @@
 import re
 import unittest
 
-from opendbc.car import gen_empty_fingerprint
+from opendbc.can import CANPacker
+from opendbc.car import Bus, CanData, gen_empty_fingerprint
 from opendbc.car.structs import CarParams
+from opendbc.car.tesla.carstate import CarState
 from opendbc.car.tesla.interface import CarInterface
 from opendbc.car.tesla.fingerprints import FW_VERSIONS
 from opendbc.car.tesla.radar_interface import RADAR_START_ADDR
-from opendbc.car.tesla.values import CAR
+from opendbc.car.tesla.values import CANBUS, CAR, DBC
+from opendbc.safety.tests.libsafety import libsafety_py
 
 Ecu = CarParams.Ecu
 
@@ -75,3 +78,70 @@ class TestTeslaFingerprint(unittest.TestCase):
         fingerprint[1][RADAR_START_ADDR] = 8
       CP = CarInterface.get_params(CAR.TESLA_MODEL_X, fingerprint, [], False, False, False)
       assert CP.radarUnavailable  # Always unavailable since no radar DBC
+
+
+class TestTeslaAutopark(unittest.TestCase):
+  def setUp(self):
+    self.CP = CarInterface.get_non_essential_params(CAR.TESLA_MODEL_3)
+    self.CI = CarInterface(self.CP)
+    assert isinstance(self.CI.CS, CarState)
+    self.CS = self.CI.CS
+    self.packer = CANPacker(DBC[CAR.TESLA_MODEL_3][Bus.party])
+
+    self.safety = libsafety_py.libsafety
+    cfg = self.CP.safetyConfigs[-1]
+    assert self.safety.set_safety_hooks(cfg.safetyModel.raw, cfg.safetyParam) == 0
+    self.safety.init_tests()
+
+    # Register dynamic CANParser messages before feeding CAN packets
+    self.CI.update([])
+    self.t = 0
+
+  def _step(self, frames: list[tuple[int, int]]):
+    self.t += 10_000_000
+    can_msgs = []
+    for cruise_state, autopark_state in frames:
+      addr, dat, bus = self.packer.make_can_msg("DI_state", CANBUS.party, {
+        "DI_cruiseState": cruise_state,
+        "DI_autoparkState": autopark_state,
+      })
+      packet = libsafety_py.make_CANPacket(addr, bus, dat)
+      self.assertEqual(1, self.safety.safety_rx_hook(packet))
+      can_msgs.append(CanData(addr, dat, bus))
+    return self.CI.update([(self.t, can_msgs)])
+
+  def test_autopark_multi_frame_batch_matches_safety(self):
+    # Two DI_state frames in one 10ms update: cruise engages first, then Autopark rises
+    CS = self._step([(2, 0), (2, 3)])
+    self.assertTrue(self.safety.get_cruise_engaged_prev())
+    self.assertTrue(CS.cruiseState.enabled)
+    self.assertFalse(self.CS.autopark)
+
+    # Empty update (no DI_state received) must preserve autopark/cruise state
+    CS = self._step([])
+    self.assertTrue(self.safety.get_cruise_engaged_prev())
+    self.assertTrue(CS.cruiseState.enabled)
+    self.assertFalse(self.CS.autopark)
+
+    # Clear Autopark, then verify reverse 2-frame sequence latches Autopark
+    CS = self._step([(2, 0)])
+    self.assertTrue(self.safety.get_cruise_engaged_prev())
+    self.assertTrue(CS.cruiseState.enabled)
+
+    # Cruise drops first, then Autopark rises with cruise enabled in the same update
+    CS = self._step([(0, 0), (2, 3)])
+    self.assertFalse(self.safety.get_cruise_engaged_prev())
+    self.assertFalse(CS.cruiseState.enabled)
+    self.assertTrue(self.CS.autopark)
+
+    # Empty update while Autopark is latched keeps cruise disabled
+    CS = self._step([])
+    self.assertFalse(self.safety.get_cruise_engaged_prev())
+    self.assertFalse(CS.cruiseState.enabled)
+    self.assertTrue(self.CS.autopark)
+
+    # Autopark exiting restores cruise enabled
+    CS = self._step([(2, 0)])
+    self.assertTrue(self.safety.get_cruise_engaged_prev())
+    self.assertTrue(CS.cruiseState.enabled)
+    self.assertFalse(self.CS.autopark)
