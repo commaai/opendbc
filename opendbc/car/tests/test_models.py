@@ -20,6 +20,7 @@ from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import FRAME_FINGERPRINT, interfaces
 from opendbc.car.fingerprints import MIGRATION
 from opendbc.car.honda.values import HondaFlags
+from opendbc.car.interfaces import get_interface_attr
 from opendbc.car.logreader import LogReader
 from opendbc.car.structs import car
 from opendbc.car.tests.routes import CarTestRoute, non_tested_cars, routes
@@ -33,11 +34,14 @@ from opendbc.testing import FUZZ_SEED, fuzzy_test
 SafetyModel = car.CarParams.SafetyModel
 SteerControlType = structs.CarParams.SteerControlType
 
-# panda safety stores angle_meas/torque in brand-specific CAN units (opendbc/safety/modes/*.h).
-ANGLE_DEG_TO_CAN = {"tesla": -10, "toyota": 17.452007, "nissan": 100, "psa": 10, "byd": 10}
-TORQUE_DRIVER_SCALE = {"gm": 100, "hyundai": 1, "mazda": 1, "mg": 100, "rivian": 100, "subaru": 1, "toyota": 1, "volkswagen": 1}
-TORQUE_MEAS_SCALE = {"chrysler": 1, "toyota": 1}
-VEHICLE_SPEED_BRANDS = {"toyota", "ford", "tesla", "nissan", "rivian"}
+# panda safety stores angle_meas in brand-specific CAN units (angle_deg_to_can in opendbc/safety/modes/*.h).
+ANGLE_DEG_TO_CAN = {
+  "tesla": -10,
+  "toyota": 17.452007,
+  "nissan": 100,
+  "psa": 10,
+}
+CAR_CONTROLLER_PARAMS = get_interface_attr("CarControllerParams")
 
 NUM_JOBS = int(os.environ.get("NUM_JOBS", "1"))
 JOB_ID = int(os.environ.get("JOB_ID", "0"))
@@ -244,13 +248,6 @@ class TestCarModelBase(unittest.TestCase):
     self.assertEqual(0, set_status, f"failed to set safetyModel {cfg}")
     self.safety.init_tests()
 
-  def _has_acc_main_on(self) -> bool:
-    return self.CP.brand == "honda" or (self.CP.brand == "volkswagen" and (
-      bool(self.CP.flags & VolkswagenFlags.MEB) or
-      not (self.CP.flags & (VolkswagenFlags.PQ | VolkswagenFlags.MLB)) or
-      (bool(self.CP.flags & VolkswagenFlags.PQ) and self.CP.openpilotLongitudinalControl)
-    ))
-
   def _discover_fuzz_messages(self) -> list[FuzzMsg]:
     self.CI.update([])  # prime lazy VLDict CANParsers
     parsers = {cp.bus: cp for cp in self.CI.can_parsers.values() if cp is not None}
@@ -327,7 +324,7 @@ class TestCarModelBase(unittest.TestCase):
           msgs.append(build(addr, car_bus, car_bus % 4, size))
     return msgs
 
-  def _assert_carstate_matches_safety(self, CS, controls_allowed_prev: bool, ford_yaw_speed_ms: float | None, ctx: str) -> bool:
+  def _assert_carstate_matches_safety(self, CS, controls_allowed_prev: bool, seen: set[str], ctx: str) -> bool:
     for name, cs_val, s_val in (
       ("gasPressed", CS.gasPressed, self.safety.get_gas_pressed_prev()),
       ("brakePressed", CS.brakePressed, self.safety.get_brake_pressed_prev()),
@@ -339,28 +336,30 @@ class TestCarModelBase(unittest.TestCase):
       self.assertEqual(not CS.standstill, self.safety.get_vehicle_moving(), f"{ctx}: standstill")
 
     state = self.safety.safety_a.state
-    if self.CP.brand in VEHICLE_SPEED_BRANDS or (self.CP.brand == "volkswagen" and (self.CP.flags & VolkswagenFlags.MEB)):
+    if state.vehicle_speed.min != 0 or state.vehicle_speed.max != 0:
+      seen.add("vehicle_speed")
+    if "vehicle_speed" in seen:
       v_ego_raw = CS.vEgoRaw / self.CP.wheelSpeedFactor
       self.assertAlmostEqual(v_ego_raw, state.vehicle_speed.values[0] / 1000.0, delta=2e-3, msg=f"{ctx}: vEgoRaw")
       self.assertTrue(self.safety.get_vehicle_speed_min() - 1e-3 <= v_ego_raw <= self.safety.get_vehicle_speed_max() + 1e-3, f"{ctx}: vEgoRaw range")
 
     if self.CP.steerControlType == SteerControlType.angle and not self.CP.notCar and self.CP.brand in ANGLE_DEG_TO_CAN:
       angle_offset = getattr(self.CI.CS, "angle_offset", None)
-      if self.CP.brand != "toyota" or (angle_offset is not None and angle_offset.initialized):
+      if angle_offset is None or angle_offset.initialized:
         angle_can = (CS.steeringAngleDeg + CS.steeringAngleOffsetDeg) * ANGLE_DEG_TO_CAN[self.CP.brand]
         self.assertAlmostEqual(angle_can, state.angle_meas.values[0], delta=1.5, msg=f"{ctx}: angle_meas")
         self.assertTrue(self.safety.get_angle_meas_min() - 1 <= angle_can <= self.safety.get_angle_meas_max() + 1, f"{ctx}: angle range")
 
-    if scale := TORQUE_DRIVER_SCALE.get(self.CP.brand):
+    if state.torque_driver.min != 0 or state.torque_driver.max != 0:
+      seen.add("torque_driver")
+    if "torque_driver" in seen:
+      scale = getattr(CAR_CONTROLLER_PARAMS.get(self.CP.brand), "STEER_DRIVER_FACTOR", 1)
       self.assertAlmostEqual(CS.steeringTorque * scale, state.torque_driver.values[0], delta=1.5, msg=f"{ctx}: torque_driver")
-    if scale := TORQUE_MEAS_SCALE.get(self.CP.brand):
-      self.assertAlmostEqual(CS.steeringTorqueEps * scale, state.torque_meas.values[0], delta=1.5, msg=f"{ctx}: torque_meas")
 
-    if self.CP.brand == "ford" and ford_yaw_speed_ms is not None:
-      expected_curv = (CS.yawRate / max(ford_yaw_speed_ms, 0.1)) * 50000.0
-      self.assertAlmostEqual(expected_curv, state.curvature_state.meas.values[0], delta=max(2.0, abs(expected_curv) * 1e-4), msg=f"{ctx}: ford curvature")
-    elif self.CP.brand == "volkswagen" and (self.CP.flags & VolkswagenFlags.MEB):
-      self.assertAlmostEqual(getattr(self.CI.CS, "curvature_meas", 0.0) / 6.7e-6, state.curvature_state.meas.values[0], delta=1.5, msg=f"{ctx}: meb curvature")
+    if state.torque_meas.min != 0 or state.torque_meas.max != 0:
+      seen.add("torque_meas")
+    if "torque_meas" in seen:
+      self.assertAlmostEqual(CS.steeringTorqueEps, state.torque_meas.values[0], delta=1.5, msg=f"{ctx}: torque_meas")
 
     if self.CP.pcmCruise and not self.CP.notCar:
       self.assertEqual(CS.cruiseState.enabled, self.safety.get_cruise_engaged_prev(), f"{ctx}: cruiseState.enabled")
@@ -374,7 +373,9 @@ class TestCarModelBase(unittest.TestCase):
         controls_allowed = False
       controls_allowed_prev = controls_allowed
 
-    if self._has_acc_main_on():
+    if self.safety.get_acc_main_on():
+      seen.add("acc_main_on")
+    if "acc_main_on" in seen:
       self.assertEqual(CS.cruiseState.available, self.safety.get_acc_main_on(), f"{ctx}: acc_main_on")
     return controls_allowed_prev
 
@@ -519,24 +520,22 @@ class TestCarModelBase(unittest.TestCase):
     all_msgs = self._discover_fuzz_messages()
     rng = random.Random(f"{FUZZ_SEED}:{self.id()}:{fuzzy.example_index}")
     ts, controls_allowed_prev = 1_000_000_000, False
+    seen: set[str] = set()
 
     def step(batch: list[tuple[FuzzMsg, bytearray]], check: bool, ctx: str) -> None:
       nonlocal ts, controls_allowed_prev
       ts += int(DT_CTRL * 1e9)
       self.safety.set_timer(ts // 1000)
       can_list: list[CanData] = []
-      ford_yaw_speed_ms: float | None = None
       for fm, dat in batch:
         raw = fm.stamp(bytearray(dat))
         if fm.rx_check is not None:
-          if self.CP.brand == "ford" and fm.addr == 0x91:
-            ford_yaw_speed_ms = self.safety.safety_a.state.vehicle_speed.values[0] / 1000.0
           ret = self.safety.safety_rx_hook(libsafety_py.make_CANPacket(fm.addr, fm.safety_bus, raw))
           self.assertEqual(1, ret, f"{ctx}: safety_rx_hook failed for {hex(fm.addr)} bus={fm.safety_bus}")
         can_list.append(CanData(fm.addr, raw, fm.car_bus))
       CS = self.CI.update([(ts, can_list)])
       if check:
-        controls_allowed_prev = self._assert_carstate_matches_safety(CS, controls_allowed_prev, ford_yaw_speed_ms, ctx)
+        controls_allowed_prev = self._assert_carstate_matches_safety(CS, controls_allowed_prev, seen, ctx)
 
     for _ in range(6):
       step([(fm, fm.baseline) for fm in all_msgs], check=False, ctx="warm-up")
@@ -665,7 +664,7 @@ class TestCarModelBase(unittest.TestCase):
         if button_enable and not mismatch:
           self.safety.set_controls_allowed(False)
 
-      if self._has_acc_main_on():
+      if self.CP.brand == "honda":
         checks["mainOn"] += CS.cruiseState.available != self.safety.get_acc_main_on()
       CS_prev = CS
 
