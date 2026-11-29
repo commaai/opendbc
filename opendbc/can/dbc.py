@@ -2,7 +2,7 @@ import re
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, lru_cache
 
 from opendbc import DBC_PATH, get_generated_dbcs
 
@@ -46,6 +46,39 @@ class SignalType:
   HYUNDAI_CHECKSUM = 18
 
 
+@lru_cache(maxsize=4096)
+def _set_ops(lsb: int, size: int, is_little_endian: bool, msg_len: int) -> tuple[tuple[int, int, int, int, int], ...]:
+  ops = []
+  i = lsb // 8
+  bits = size
+  step = 1 if is_little_endian else -1
+  while 0 <= i < msg_len and bits > 0:
+    shift = lsb % 8 if (lsb // 8) == i else 0
+    n = min(bits, 8 - shift)
+    val_mask = (1 << n) - 1
+    clear_mask = ~(val_mask << shift) & 0xFF
+    ops.append((i, shift, val_mask, clear_mask, n))
+    bits -= n
+    i += step
+  return tuple(ops)
+
+
+@lru_cache(maxsize=4096)
+def _get_ops(lsb: int, msb: int, size: int, is_little_endian: bool, msg_len: int) -> tuple[tuple[int, int, int, int], ...]:
+  ops = []
+  i = msb // 8
+  bits = size
+  step = -1 if is_little_endian else 1
+  while 0 <= i < msg_len and bits > 0:
+    b_lsb = lsb if (lsb // 8) == i else i * 8
+    b_msb = msb if (msb // 8) == i else (i + 1) * 8 - 1
+    n = b_msb - b_lsb + 1
+    ops.append((i, b_lsb - i * 8, (1 << n) - 1, bits - n))
+    bits -= n
+    i += step
+  return tuple(ops)
+
+
 @dataclass
 class Signal:
   name: str
@@ -68,16 +101,8 @@ class Signal:
 
   def get_raw_value(self, dat: bytes | bytearray) -> int:
     ret = 0
-    i = self.msb // 8
-    bits = self.size
-    while 0 <= i < len(dat) and bits > 0:
-      lsb = self.lsb if (self.lsb // 8) == i else i * 8
-      msb = self.msb if (self.msb // 8) == i else (i + 1) * 8 - 1
-      size = msb - lsb + 1
-      d = (dat[i] >> (lsb - (i * 8))) & ((1 << size) - 1)
-      ret |= d << (bits - size)
-      bits -= size
-      i = i - 1 if self.is_little_endian else i + 1
+    for i, rshift, mask, lshift in _get_ops(self.lsb, self.msb, self.size, self.is_little_endian, len(dat)):
+      ret |= ((dat[i] >> rshift) & mask) << lshift
     return ret
 
 
