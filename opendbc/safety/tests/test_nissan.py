@@ -83,6 +83,43 @@ class TestNissanSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         should_tx = raw * 0.01 <= CarControllerParams.LKAS_MAX_TORQUE
         self.assertEqual(should_tx, self._tx(self.packer.make_can_msg_safety("LKAS", 0, values)), raw)
 
+  def test_other_bus_rx_ignored(self):
+    # Messages on the other platform's bus must not lock RX check slots or update state
+    other_eps_bus = 1 if self.EPS_BUS == 0 else 0
+    other_cruise_bus = 1 if self.CRUISE_BUS == 2 else 2
+
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("WHEEL_SPEEDS_REAR", other_eps_bus, {"WHEEL_SPEED_RR": 100, "WHEEL_SPEED_RL": 100})))
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("CRUISE_STATE", other_cruise_bus, {"CRUISE_ENABLED": 1})))
+    if self.DBC == "nissan_x_trail_2017_generated":
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("GAS_PEDAL", other_eps_bus, {"GAS_PEDAL": 100})))
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("DOORS_LIGHTS", other_eps_bus, {"USER_BRAKE_PRESSED": 1})))
+    else:
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("CRUISE_THROTTLE", other_eps_bus, {"GAS_PEDAL": 100, "USER_BRAKE_PRESSED": 1})))
+
+    if self.SAFETY_PARAM & NissanSafetyFlags.ALT_EPS_BUS:
+      # Leaf messages must not lock Altima RX slots or update state
+      self.assertTrue(self._rx(common.make_msg(0, 0x239, 8, b'\xff' * 8)))
+      self.assertTrue(self._rx(common.make_msg(1, 0x239, 8, b'\xff' * 8)))
+      self.assertTrue(self._rx(common.make_msg(0, 0x1cc, 4, b'\xff' * 4)))
+
+    for i in range(self.safety.get_rx_checks_len()):
+      self.assertFalse(self.safety.safety_a.state.rx_status[i].msg_seen, i)
+
+    self.assertFalse(self.safety.get_vehicle_moving())
+    self.assertFalse(self.safety.get_cruise_engaged_prev())
+    self.assertFalse(self.safety.get_gas_pressed_prev())
+    self.assertFalse(self.safety.get_brake_pressed_prev())
+
+    # Real messages on the configured buses still update state after seeing other-bus traffic
+    self.assertTrue(self._rx(self._speed_msg(10)))
+    self.assertTrue(self.safety.get_vehicle_moving())
+    self.assertTrue(self._rx(self._pcm_status_msg(True)))
+    self.assertTrue(self.safety.get_cruise_engaged_prev())
+    self.assertTrue(self._rx(self._user_gas_msg(self.GAS_PRESSED_THRESHOLD + 1)))
+    self.assertTrue(self.safety.get_gas_pressed_prev())
+    self.assertTrue(self._rx(self._user_brake_msg(True)))
+    self.assertTrue(self.safety.get_brake_pressed_prev())
+
 
 class TestNissanSafetyAltEpsBus(TestNissanSafety):
   """Altima uses different buses"""
