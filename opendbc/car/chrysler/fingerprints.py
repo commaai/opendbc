@@ -779,6 +779,29 @@ FW_VERSIONS = {
       b'M2421132MB',
     ],
   },
+    CAR.JEEP_GRAND_CHEROKEE_4TH_GEN: {
+    (Ecu.abs, 0x4C7, None): [
+      b'68408639AD'      
+    ],
+      (Ecu.fwdRadar,0x4D3 , None): [
+        b'68456722AC'
+    ],
+      (Ecu.combinationMeter, 0x4C2, None): [
+      b'68454134AE' 
+    ],
+     (Ecu.eps, 0x4DA, None): [
+      b'68453435AA'
+    ],
+    (Ecu.srs, 0x4C4, None): [
+      b'68355363AB'
+    ],
+    (Ecu.transmission, 0x7E9, None): [
+     b'68449258AD'
+    ],
+    (Ecu.engine, 0x7E8, None): [
+     b'68449435AE'
+    ],
+  },
   CAR.DODGE_DURANGO: {
     (Ecu.combinationMeter, 0x742, None): [
       b'68454261AD',
