@@ -443,7 +443,7 @@ FW_VERSIONS = {
       b'68503664AC',
     ],
   },
-      CAR.JEEP_GRAND_CHEROKEE_4TH_GEN: {
+  CAR.JEEP_GRAND_CHEROKEE_4TH_GEN: {
     (Ecu.abs, 0x747, None): [
       b'68408639AD'      
     ],
