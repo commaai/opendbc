@@ -48,7 +48,8 @@ JOB_ID = int(os.environ.get("JOB_ID", "0"))
 RELAY_TRANSITION_TIMEOUT_US = 10_000_000
 SEGMENT_POST_INIT_FRAMES = 600
 SEGMENT_NO_SAFETY_MODE_FRAMES = 1500
-FUZZ_RANDOM_TICKS = 100
+FUZZ_SPARSE_TICKS = 60
+FUZZ_RANDOM_TICKS = 60
 DOWNLOAD_CACHE_ROOT = Path(os.environ.get("COMMA_CACHE", "/tmp/comma_download_cache"))
 OPENPILOT_CI_URL = "https://commadataci.blob.core.windows.net/openpilotci"
 COMMA_API_URL = "https://api.commadotai.com"
@@ -66,6 +67,7 @@ class FuzzMsg:
   data_sigs: list[Signal] = field(default_factory=list)
   boundary_vals: dict[str, list[int]] = field(default_factory=dict)
   qf_valid: dict[str, list[int]] = field(default_factory=dict)
+  real_vals: dict[str, int] = field(default_factory=dict)
   baseline: bytearray = field(default_factory=bytearray)
   counter: int = 0
 
@@ -278,11 +280,12 @@ class TestCarModelBase(unittest.TestCase):
         if z := _sig_neutral(sig):
           set_value(base, sig, z)
 
-      if rx_check is not None and not rx_check.ignore_quality_flag:
-        qf_fn = self.safety.safety_a.setup.current_hooks.get_quality_flag_valid
-        ref = sample_real.get((addr, car_bus)) or next(
-          (d for (a, b), d in sample_real.items() if a == addr and b % 4 == safety_bus and len(d) == size), None)
-        if ref is not None and len(ref) == size:
+      ref = sample_real.get((addr, car_bus)) or next(
+        (d for (a, b), d in sample_real.items() if a == addr and b % 4 == safety_bus and len(d) == size), None)
+      if ref is not None and len(ref) == size:
+        fm.real_vals = {s.name: s.get_raw_value(ref) for s in fm.data_sigs if s.size <= 4}
+        if rx_check is not None and not rx_check.ignore_quality_flag:
+          qf_fn = self.safety.safety_a.setup.current_hooks.get_quality_flag_valid
           for sig in fm.data_sigs:
             if sig.size <= 4:
               probe = bytearray(ref)
@@ -343,6 +346,10 @@ class TestCarModelBase(unittest.TestCase):
       self.assertAlmostEqual(v_ego_raw, state.vehicle_speed.values[0] / 1000.0, delta=2e-3, msg=f"{ctx}: vEgoRaw")
       self.assertTrue(self.safety.get_vehicle_speed_min() - 1e-3 <= v_ego_raw <= self.safety.get_vehicle_speed_max() + 1e-3, f"{ctx}: vEgoRaw range")
 
+    if state.angle_meas.min != 0 or state.angle_meas.max != 0:
+      seen.add("angle_meas")
+    if state.curvature_state.meas.min != 0 or state.curvature_state.meas.max != 0:
+      seen.add("curvature_meas")
     if self.CP.steerControlType == SteerControlType.angle and not self.CP.notCar and self.CP.brand in ANGLE_DEG_TO_CAN:
       angle_offset = getattr(self.CI.CS, "angle_offset", None)
       if angle_offset is None or angle_offset.initialized:
@@ -361,23 +368,26 @@ class TestCarModelBase(unittest.TestCase):
     if "torque_meas" in seen:
       self.assertAlmostEqual(CS.steeringTorqueEps, state.torque_meas.values[0], delta=1.5, msg=f"{ctx}: torque_meas")
 
+    controls_allowed = self.safety.get_controls_allowed()
+    if controls_allowed:
+      seen.add("engaged")
+    if controls_allowed_prev and not controls_allowed:
+      seen.add("disengaged")
+    if not self.CP.notCar and (CS.brakePressed or CS.regenBraking) and not CS.standstill:
+      self.assertFalse(controls_allowed, f"{ctx}: brake/regen while moving left controlsAllowed")
+
     if self.CP.pcmCruise and not self.CP.notCar:
       self.assertEqual(CS.cruiseState.enabled, self.safety.get_cruise_engaged_prev(), f"{ctx}: cruiseState.enabled")
       if not (self.CP.brand == "honda" and not (self.CP.flags & HondaFlags.BOSCH)):
-        self.assertFalse(not CS.cruiseState.enabled and self.safety.get_controls_allowed(), f"{ctx}: controlsAllowed")
-    elif not self.CP.pcmCruise:
-      controls_allowed = self.safety.get_controls_allowed()
-      if controls_allowed and not controls_allowed_prev:
-        self.assertTrue(CS.buttonEnable and (not CS.brakePressed or CS.standstill), f"{ctx}: unexpected controlsAllowed")
-        self.safety.set_controls_allowed(False)
-        controls_allowed = False
-      controls_allowed_prev = controls_allowed
+        self.assertFalse(not CS.cruiseState.enabled and controls_allowed, f"{ctx}: controlsAllowed")
+    elif not self.CP.pcmCruise and controls_allowed and not controls_allowed_prev:
+      self.assertTrue(CS.buttonEnable and (not CS.brakePressed or CS.standstill), f"{ctx}: unexpected controlsAllowed")
 
     if self.safety.get_acc_main_on():
       seen.add("acc_main_on")
     if "acc_main_on" in seen:
       self.assertEqual(CS.cruiseState.available, self.safety.get_acc_main_on(), f"{ctx}: acc_main_on")
-    return controls_allowed_prev
+    return controls_allowed
 
   def test_car_params(self):
     if self.CP.dashcamOnly:
@@ -518,11 +528,12 @@ class TestCarModelBase(unittest.TestCase):
 
     self.setUp()
     all_msgs = self._discover_fuzz_messages()
+    parsers = {cp.bus: cp for cp in self.CI.can_parsers.values() if cp is not None}
     rng = random.Random(f"{FUZZ_SEED}:{self.id()}:{fuzzy.example_index}")
     ts, controls_allowed_prev = 1_000_000_000, False
     seen: set[str] = set()
 
-    def step(batch: list[tuple[FuzzMsg, bytearray]], check: bool, ctx: str) -> None:
+    def step(batch: list[tuple[FuzzMsg, bytearray]], check: bool, ctx: str):
       nonlocal ts, controls_allowed_prev
       ts += int(DT_CTRL * 1e9)
       self.safety.set_timer(ts // 1000)
@@ -536,34 +547,44 @@ class TestCarModelBase(unittest.TestCase):
       CS = self.CI.update([(ts, can_list)])
       if check:
         controls_allowed_prev = self._assert_carstate_matches_safety(CS, controls_allowed_prev, seen, ctx)
+      return CS
 
     for _ in range(6):
       step([(fm, fm.baseline) for fm in all_msgs], check=False, ctx="warm-up")
+    self.safety.safety_tick()
+    self.assertTrue(self.safety.safety_config_valid(), "safety_config_valid() False after warm-up")
+    for fm in all_msgs:
+      if (cp := parsers.get(fm.car_bus)) is not None and (st := cp.message_states.get(fm.addr)) is not None:
+        self.assertTrue(st.timestamps and st.timestamps[-1] == ts, f"CANParser rejected {hex(fm.addr)}@{fm.car_bus}")
     if not self.CP.pcmCruise:
       self.safety.set_controls_allowed(False)
       controls_allowed_prev = False
 
     # Deterministic boundary, enum, edge, and walking-1 bit sweep on example 0.
+    cruise_sigs: dict[int, list[Signal]] = defaultdict(list)
     if fuzzy.example_index == 0:
-      queues: list[tuple[FuzzMsg, list[bytearray]]] = []
+      queues: list[tuple[FuzzMsg, list[tuple[bytearray, Signal | None]]]] = []
       for fm in all_msgs:
-        q: list[bytearray] = []
+        q: list[tuple[bytearray, Signal | None]] = []
         for fill in (0x00, 0xFF):
           d = bytearray([fill] * fm.size)
           for sig in fm.data_sigs:
             if sig.name in fm.qf_valid:
               set_value(d, sig, fm.qf_valid[sig.name][0])
-          q.append(d)
+          q.append((d, None))
         for sig in fm.data_sigs:
+          rest = bytearray(fm.baseline)
+          if sig.name in fm.real_vals:
+            set_value(rest, sig, fm.real_vals[sig.name])
           for v in fm.boundary_vals[sig.name]:
             d = bytearray(fm.baseline)
             set_value(d, sig, v)
-            q.append(d)
+            q.append((d, sig))
             if fm.rx_check is not None:
               if sig.size == 1 and v == 1:
-                q.extend((bytearray(d), bytearray(fm.baseline)))
-              elif 2 <= sig.size <= 3 and v != 0:
-                q.append(bytearray(fm.baseline))
+                q.extend(((bytearray(d), sig), (bytearray(fm.baseline), sig)))
+              elif 2 <= sig.size <= 3:
+                q.append((bytearray(rest), sig))
         if fm.rx_check is not None:
           mask = bytearray(fm.size)
           for sig in (*fm.counter_sigs, *fm.checksum_sigs, *(s for s in fm.data_sigs if s.name in fm.qf_valid)):
@@ -572,18 +593,66 @@ class TestCarModelBase(unittest.TestCase):
             if not (mask[bit // 8] & (1 << (bit % 8))):
               d = bytearray(fm.baseline)
               d[bit // 8] ^= 1 << (bit % 8)
-              q.append(d)
+              q.append((d, None))
         queues.append((fm, q))
 
+      prev_cruise = (False, False)
       for idx in range(max((len(q) for _, q in queues), default=0)):
-        step([(fm, q[idx]) for fm, q in queues if idx < len(q)], check=True, ctx=f"sweep:{idx}")
+        entries = [(fm, q[idx][0], q[idx][1]) for fm, q in queues if idx < len(q)]
+        CS = step([(fm, d) for fm, d, _ in entries], check=True, ctx=f"sweep:{idx}")
+        cur_cruise = (CS.cruiseState.enabled, CS.cruiseState.available)
+        if cur_cruise != prev_cruise or CS.buttonEvents or CS.buttonEnable:
+          for fm, _, sig in entries:
+            if fm.rx_check is not None and sig is not None and sig.name not in fm.qf_valid and sig not in cruise_sigs[id(fm)]:
+              cruise_sigs[id(fm)].append(sig)
+        prev_cruise = cur_cruise
 
-    # Randomized multi-message fuzzing (raw bytes, boundary-biased signals, shuffled order, subsets, holds).
-    prev: dict[tuple[int, int], bytearray] = {(fm.addr, fm.car_bus): bytearray(fm.baseline) for fm in all_msgs}
+    # Sparse sticky mutations (exercises multi-tick engagement/disengagement state machines) + full random fuzzing.
+    def clean_state() -> dict[tuple[int, int], bytearray]:
+      state_map: dict[tuple[int, int], bytearray] = {}
+      for fm in all_msgs:
+        d = bytearray(fm.baseline)
+        for sig in fm.data_sigs:
+          if 2 <= sig.size <= 3 and sig.name in fm.real_vals and sig.name not in fm.qf_valid:
+            set_value(d, sig, fm.real_vals[sig.name])
+        state_map[(fm.addr, fm.car_bus)] = d
+      return state_map
+
+    rx_msgs = [fm for fm in all_msgs if fm.rx_check is not None]
+    prev = clean_state()
+    CS = step([(fm, prev[(fm.addr, fm.car_bus)]) for fm in all_msgs], check=True, ctx=f"sparse_init:{fuzzy.example_index}")
+    max_sparse = 300 if fuzzy.example_index == 0 and not self.CP.notCar else FUZZ_SPARSE_TICKS
+    for idx in range(max_sparse):
+      if idx >= FUZZ_SPARSE_TICKS and "engaged" in seen:
+        break
+      if "engaged" not in seen and (CS.brakePressed or CS.regenBraking or CS.steeringDisengage or (idx > 0 and idx % 20 == 0)):
+        prev = clean_state()
+      order = list(all_msgs)
+      rng.shuffle(order)
+      cand_msgs = [fm for fm in rx_msgs if cruise_sigs.get(id(fm))] if ("engaged" not in seen and cruise_sigs) else rx_msgs
+      targets = set(rng.sample(range(len(cand_msgs)), k=min(len(cand_msgs), 2))) if cand_msgs else set()
+      target_ids = {id(cand_msgs[i]) for i in targets}
+      batch: list[tuple[FuzzMsg, bytearray]] = []
+      for fm in order:
+        key = (fm.addr, fm.car_bus)
+        d = bytearray(prev[key])
+        if id(fm) in target_ids and fm.data_sigs:
+          csigs = cruise_sigs.get(id(fm))
+          small = [s for s in fm.data_sigs if s.size <= 4 and s.name not in fm.qf_valid]
+          pool = csigs if ("engaged" not in seen and csigs) else (
+            small if (small and rng.randrange(4) != 0) else [s for s in fm.data_sigs if s.name not in fm.qf_valid])
+          if pool:
+            sig = rng.choice(pool)
+            v = rng.choice(fm.boundary_vals[sig.name]) if rng.randrange(2) == 0 else rng.getrandbits(sig.size)
+            set_value(d, sig, v)
+        prev[key] = d
+        batch.append((fm, d))
+      CS = step(batch, check=True, ctx=f"sparse:{fuzzy.example_index}:{idx}")
+
     for idx in range(FUZZ_RANDOM_TICKS):
       order = list(all_msgs)
       rng.shuffle(order)
-      batch: list[tuple[FuzzMsg, bytearray]] = []
+      batch = []
       for fm in order:
         if rng.randrange(5) == 0:
           continue
@@ -605,6 +674,51 @@ class TestCarModelBase(unittest.TestCase):
         batch.append((fm, d))
       if batch:
         step(batch, check=True, ctx=f"fuzzy:{fuzzy.example_index}:{idx}")
+
+    if fuzzy.example_index == 0:
+      if not self.CP.notCar:
+        self.assertTrue("engaged" in seen, "controls_allowed never engaged during fuzzing")
+        self.assertTrue("disengaged" in seen, "controls_allowed never disengaged during fuzzing")
+        if self.CP.steerControlType in (SteerControlType.angle, SteerControlType.curvature):
+          self.assertTrue("angle_meas" in seen or "curvature_meas" in seen, "angle/curvature meas never updated during fuzzing")
+
+      # Fault injection: bad checksum, bad quality flag, stuck counter, and RX timeout must reject & exit controls.
+      for fm in rx_msgs:
+        rx = fm.rx_check
+        if not rx.ignore_checksum and fm.checksum_sigs:
+          self.safety.set_controls_allowed(True)
+          raw = bytearray(fm.stamp(bytearray(fm.baseline)))
+          sig = fm.checksum_sigs[0]
+          set_value(raw, sig, (sig.get_raw_value(raw) ^ 1) & ((1 << sig.size) - 1))
+          self.assertEqual(0, self.safety.safety_rx_hook(libsafety_py.make_CANPacket(fm.addr, fm.safety_bus, bytes(raw))))
+          self.assertFalse(self.safety.get_controls_allowed(), f"bad checksum didn't exit controls for {hex(fm.addr)}")
+          self.safety.safety_rx_hook(libsafety_py.make_CANPacket(fm.addr, fm.safety_bus, fm.stamp(bytearray(fm.baseline))))
+        if not rx.ignore_quality_flag and fm.qf_valid:
+          sig_name, valids = next(iter(fm.qf_valid.items()))
+          sig = next(s for s in fm.data_sigs if s.name == sig_name)
+          invalid = next(v for v in range(1 << sig.size) if v not in valids)
+          self.safety.set_controls_allowed(True)
+          d = bytearray(fm.baseline)
+          set_value(d, sig, invalid)
+          self.assertEqual(0, self.safety.safety_rx_hook(libsafety_py.make_CANPacket(fm.addr, fm.safety_bus, fm.stamp(d))))
+          self.assertFalse(self.safety.get_controls_allowed(), f"bad quality flag didn't exit controls for {hex(fm.addr)}")
+          self.safety.safety_rx_hook(libsafety_py.make_CANPacket(fm.addr, fm.safety_bus, fm.stamp(bytearray(fm.baseline))))
+        if not rx.ignore_counter and fm.counter_sigs:
+          self.safety.set_controls_allowed(True)
+          stuck = fm.stamp(bytearray(fm.baseline))
+          ret = 1
+          for _ in range(6):
+            ret = self.safety.safety_rx_hook(libsafety_py.make_CANPacket(fm.addr, fm.safety_bus, stuck))
+          self.assertEqual(0, ret, f"stuck counter accepted for {hex(fm.addr)}")
+          self.assertFalse(self.safety.get_controls_allowed(), f"stuck counter didn't exit controls for {hex(fm.addr)}")
+          for _ in range(5):
+            self.safety.safety_rx_hook(libsafety_py.make_CANPacket(fm.addr, fm.safety_bus, fm.stamp(bytearray(fm.baseline))))
+
+      self.safety.set_controls_allowed(True)
+      self.safety.set_timer((ts // 1000) + 2_000_000)
+      self.safety.safety_tick()
+      self.assertFalse(self.safety.safety_config_valid())
+      self.assertFalse(self.safety.get_controls_allowed())
 
   def test_panda_safety_carstate(self):
     if self.CP.dashcamOnly:
