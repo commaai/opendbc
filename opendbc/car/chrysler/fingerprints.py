@@ -387,7 +387,7 @@ FW_VERSIONS = {
       b'68516669AB',
       b'68516671AB',
       b'68516683AB',
-      b'68454134AE', 
+      b'68454134AE',
     ],
     (Ecu.srs, 0x744, None): [
       b'68355363AB',
@@ -444,7 +444,7 @@ FW_VERSIONS = {
       b'68503664AC',
       b'68449258AD'
     ],
-  }, 
+  },
   CAR.RAM_1500_5TH_GEN: {
     (Ecu.combinationMeter, 0x742, None): [
       b'68294051AG',
