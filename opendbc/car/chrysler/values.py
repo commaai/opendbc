@@ -83,11 +83,6 @@ class CAR(Platforms):
     JEEP_GRAND_CHEROKEE.specs,
   )
 
-  #JEEP_GRAND_CHEROKEE_4TH_GEN = ChryslerPlatformConfig(
-    #[ChryslerCarDocs("Jeep Grand Cherokee 2011-2022", "All", car_parts=CarParts.common([CarHarness.fca]))],
-    #CarSpecs(wheelbase=2.700, steerRatio=13.0),
-  #)
-
   # Ram
   RAM_1500_5TH_GEN = ChryslerPlatformConfig(
     [ChryslerCarDocs("Ram 1500 2019-24", car_parts=CarParts.common([CarHarness.ram]))],
