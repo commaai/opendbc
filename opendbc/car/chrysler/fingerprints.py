@@ -444,30 +444,7 @@ FW_VERSIONS = {
       b'68503664AC',
       b'68449258AD'
     ],
-  },
-  #CAR.JEEP_GRAND_CHEROKEE_4TH_GEN: {
-    #(Ecu.abs, 0x747, None): [
-     # b'68408639AD'      
-   # ],
-    #  (Ecu.fwdRadar, 0x753, None): [
-     #   b'68456722AC'
-   # ],
-    #  (Ecu.combinationMeter, 0x742, None): [
-     # b'68454134AE' 
-   # ],
-    # (Ecu.eps, 0x75A, None): [
-    #  b'68453435AA'
-    #],
-   # (Ecu.srs, 0x744, None): [
-    #  b'68355363AB'
-  #  ],
-    #(Ecu.transmission, 0x7E1, None): [
-    # b'68449258AD'
-    #],
-    #(Ecu.engine, 0x7E0, None): [
-    # b'68449435AE '
-   # ],
-  #},
+  }, 
   CAR.RAM_1500_5TH_GEN: {
     (Ecu.combinationMeter, 0x742, None): [
       b'68294051AG',
