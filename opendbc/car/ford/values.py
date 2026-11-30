@@ -74,7 +74,12 @@ class FordCarDocs(CarDocs):
   plug_in_hybrid: bool = False
 
   def init_make(self, CP: CarParams):
-    harness = CarHarness.ford_q4 if CP.flags & FordFlags.CANFD else CarHarness.ford_q3
+    if CP.flags & FordFlags.TRON:
+      harness = CarHarness.ford_q4_tron
+    elif CP.flags & FordFlags.CANFD:
+      harness = CarHarness.ford_q4
+    else:
+      harness = CarHarness.ford_q3
     self.car_parts = CarParts.common([harness])
 
     if harness == CarHarness.ford_q4:
