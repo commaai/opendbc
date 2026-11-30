@@ -46,9 +46,10 @@ class CarInterface(CarInterfaceBase):
   @staticmethod
   def get_steer_feedforward_promaster(desired_angle, v_ego):
     # measured steady LKA torque per degree of steering angle, rising with speed; normalized to STEER_MAX
-    # The EPS appears to scale down LKA torque above ~80 km/h (needed torque per degree steps up there, while driver
-    # steering effort doesn't), so the line is raised over 47.5-51 mph. Above that, vans differ; this is a middle value.
-    eps_step = np.interp(v_ego, [21.2, 22.8], [1.0, 1.1])
+    # The EPS appears to scale down LKA torque above about 50 mph: needed torque per degree steps up there, stock lane
+    # centering commands more too, and driver steering effort doesn't change. So the line is raised over ~48-52 mph.
+    # Above that, vans differ; this is a middle value.
+    eps_step = np.interp(v_ego, [21.65, 23.3], [1.0, 1.1])
     return desired_angle * (0.4 * v_ego + 1.4) * eps_step / CarControllerParams.STEER_MAX
 
   def get_steer_feedforward_function(self):
