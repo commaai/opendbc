@@ -1,12 +1,16 @@
 import re
 import unittest
 
+from opendbc.can import CANPacker
 from opendbc.car import gen_empty_fingerprint
+from opendbc.car.can_definitions import CanData
 from opendbc.car.structs import CarParams
+from opendbc.car.tesla.carstate import HW1_DOORS
 from opendbc.car.tesla.interface import CarInterface
 from opendbc.car.tesla.fingerprints import FW_VERSIONS
 from opendbc.car.tesla.radar_interface import RADAR_START_ADDR
-from opendbc.car.tesla.values import CAR
+from opendbc.car.tesla.teslacan import tesla_hw1_checksum
+from opendbc.car.tesla.values import CAR, CANBUS, TeslaFlags, TeslaSafetyFlags
 
 Ecu = CarParams.Ecu
 
@@ -47,12 +51,20 @@ PLATFORM_TO_CAR = {
   b'X': CAR.TESLA_MODEL_X,
 }
 
+# Model S HW1 EPS: part number from 0xF188
+HW1_FW_RE = re.compile(rb'^\d{7}-\d{2}-[0-9A-Z]{3}\x00{10}$')
+HW1_CARS = {CAR.TESLA_MODEL_S_HW1}
+
 
 class TestTeslaFingerprint(unittest.TestCase):
   def test_fw_platform_code(self):
     # Every EPS FW must parse and its platform letter must match the car it's filed under.
     for car_model, ecus in FW_VERSIONS.items():
       for fw in ecus.get((Ecu.eps, 0x730, None), []):
+        if car_model in HW1_CARS:
+          assert HW1_FW_RE.match(fw) is not None, f"Unparsable HW1 FW: {fw}"
+          continue
+
         m = FW_RE.match(fw)
 
         assert m is not None, f"Unparsable FW: {fw}"
@@ -75,3 +87,77 @@ class TestTeslaFingerprint(unittest.TestCase):
         fingerprint[1][RADAR_START_ADDR] = 8
       CP = CarInterface.get_params(CAR.TESLA_MODEL_X, fingerprint, [], False, False, False)
       assert CP.radarUnavailable  # Always unavailable since no radar DBC
+
+
+class TestTeslaHW1(unittest.TestCase):
+  def test_hw1_fw_not_modern_format(self):
+    # HW1 FW must never be mistaken for a 3/Y/X version string, and vice versa
+    for car_model, ecus in FW_VERSIONS.items():
+      for fw in ecus.get((Ecu.eps, 0x730, None), []):
+        assert (car_model in HW1_CARS) == (HW1_FW_RE.match(fw) is not None), (car_model, fw)
+        assert (car_model in HW1_CARS) == (FW_RE.match(fw) is None), (car_model, fw)
+
+  def test_hw1_params(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[CANBUS.autopilot_party][0x488] = 4
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, fingerprint, [], False, False, False)
+    assert not CP.dashcamOnly
+    assert CP.radarUnavailable
+    assert not CP.openpilotLongitudinalControl
+
+  def test_hw1_no_autopilot_camera(self):
+    # without the Autopilot camera's DAS_steeringControl, it's a car without Autopilot hardware
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, gen_empty_fingerprint(), [], False, False, False)
+    assert CP.dashcamOnly
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, gen_empty_fingerprint(), [], False, False, True)
+    assert not CP.dashcamOnly  # still documented
+
+  def test_hw1_alpha_longitudinal(self):
+    for alpha_long in (False, True):
+      CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, gen_empty_fingerprint(), [], alpha_long, False, False)
+      assert CP.alphaLongitudinalAvailable
+      assert CP.openpilotLongitudinalControl == alpha_long
+      expected_param = TeslaSafetyFlags.HW1 | (TeslaSafetyFlags.LONG_CONTROL if alpha_long else 0)
+      assert CP.safetyConfigs[0].safetyParam == expected_param
+
+  def test_hw1_seatbelt_source(self):
+    for has_sdm1 in (True, False):
+      fingerprint = gen_empty_fingerprint()
+      if has_sdm1:
+        fingerprint[0][0x201] = 5
+      CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, fingerprint, [], False, False, False)
+      assert bool(CP.flags & TeslaFlags.NO_SDM1) != has_sdm1
+
+  def test_hw1_doors(self):
+    # each door alone sets doorOpen, and doorOpen clears once all are closed
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, gen_empty_fingerprint(), [], False, False, False)
+    packer = CANPacker("tesla_can")
+    closed = dict.fromkeys(HW1_DOORS, 0)  # 0=closed, 1=open
+    for door in (*HW1_DOORS, None):
+      CI = CarInterface(CP)
+      values = closed | ({door: 1} if door else {})
+      addr, dat, bus = packer.make_can_msg("GTW_carState", 0, values)
+      # the parser starts tracking a message once carstate reads it, so the first frame only registers it
+      frame = [CanData(addr, dat, bus)]
+      CI.update([(int(1e9), frame)])
+      CS = CI.update([(int(2e9), frame)])
+      assert CS.doorOpen == (door is not None), door
+
+  def test_hw1_esp_b_checksum(self):
+    # stopped, speed quality flag 3: observed checksums are 0xF3 - 0x10 * counter
+    for counter in range(16):
+      dat = bytearray(8)
+      dat[7] = (counter << 3) | 3
+      assert tesla_hw1_checksum(0x155, None, dat) == (0xF3 - 0x10 * counter) & 0xFF
+
+  def test_hw1_invalid_lkas_setting(self):
+    # stock Autosteer, as set on the touchscreen, must be off
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, gen_empty_fingerprint(), [], False, False, False)
+    packer = CANPacker("tesla_can")
+    for autosteer in (0, 1):
+      CI = CarInterface(CP)
+      for i in range(3):
+        addr, dat, bus = packer.make_can_msg("MCU_chassisControl", 0, {"MCU_latControlEnable": autosteer,
+                                                                        "MCU_chassisControlCounter": i})
+        CS = CI.update([(int((i + 1) * 0.5e9), [CanData(addr, dat, bus)])])
+      assert CS.invalidLkasSetting == bool(autosteer)
