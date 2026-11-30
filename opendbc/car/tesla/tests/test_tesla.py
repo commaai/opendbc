@@ -8,7 +8,7 @@ from opendbc.car.structs import CarParams
 from opendbc.car.tesla.carstate import HW1_DOORS
 from opendbc.car.tesla.interface import CarInterface
 from opendbc.car.tesla.fingerprints import FW_VERSIONS
-from opendbc.car.tesla.radar_interface import RADAR_START_ADDR
+from opendbc.car.tesla.radar_interface import RADAR_START_ADDR, BOSCH_RADAR_CAN_ADDR, RadarInterface
 from opendbc.car.tesla.teslacan import tesla_hw1_checksum
 from opendbc.car.tesla.values import CAR, CANBUS, TeslaFlags, TeslaSafetyFlags
 
@@ -111,6 +111,47 @@ class TestTeslaHW1(unittest.TestCase):
     assert CP.dashcamOnly
     CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, gen_empty_fingerprint(), [], False, False, True)
     assert not CP.dashcamOnly  # still documented
+
+  def test_hw1_radar_detection(self):
+    for radar in (True, False):
+      fingerprint = gen_empty_fingerprint()
+      if radar:
+        fingerprint[1][BOSCH_RADAR_CAN_ADDR] = 8
+      CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, fingerprint, [], False, False, False)
+      assert CP.radarUnavailable != radar
+
+  def test_hw1_radar_points(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[1][BOSCH_RADAR_CAN_ADDR] = 8
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_S_HW1, fingerprint, [], False, False, False)
+    RI = RadarInterface(CP)
+    packer = CANPacker("tesla_radar_bosch_generated")
+
+    def radar_frame(t, points, hw_fail=0):
+      # points: {index: (tracked, dist, lat, speed, index_bit_b)}
+      msgs = [packer.make_can_msg("TeslaRadarSguInfo", 1, {"RADC_HWFail": hw_fail})]
+      for i in range(32):
+        tracked, dist, lat, speed, index_b = points.get(i, (0, 0, 0, 0, 0))
+        msgs.append(packer.make_can_msg(f"RadarPoint{i}_A", 1, {"Tracked": tracked, "LongDist": dist, "LatDist": lat,
+                                                                 "LongSpeed": speed, "Index": 0}))
+        msgs.append(packer.make_can_msg(f"RadarPoint{i}_B", 1, {"Index2": index_b}))
+      return RI.update([(int(t * 1e9), [CanData(*m) for m in msgs])])
+
+    rd = radar_frame(0.1, {3: (1, 40.0, 1.5, -2.0, 0), 7: (1, 80.0, -3.0, 1.0, 1)})
+    assert not rd.errors.radarFault
+    assert len(rd.points) == 1  # point 7's A and B are from different cycles
+    pt = rd.points[0]
+    assert (pt.dRel, pt.yRel, pt.vRel) == (40.0, 1.5, -2.0)
+    track_id = pt.trackId
+
+    # the same track keeps its id, an untracked point is dropped
+    rd = radar_frame(0.2, {3: (1, 39.0, 1.5, -2.0, 0)})
+    assert [p.trackId for p in rd.points] == [track_id]
+    rd = radar_frame(0.3, {})
+    assert len(rd.points) == 0
+
+    rd = radar_frame(0.4, {}, hw_fail=1)
+    assert rd.errors.radarFault
 
   def test_hw1_alpha_longitudinal(self):
     for alpha_long in (False, True):

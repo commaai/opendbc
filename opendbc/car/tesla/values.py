@@ -86,11 +86,11 @@ class CAR(Platforms):
     [TeslaCarDocsHW4("Tesla Model X (with HW4) 2024")],
     CarSpecs(wheelbase=2.960, steerRatio=12.0),
   )
-  # Autopilot 1 (Mobileye EyeQ3), intercepted at the forward camera: the car's messages are on one bus
+  # Autopilot 1 (Mobileye EyeQ3), intercepted at the forward camera: the car's messages are on one bus, the radar's on bus 1
   TESLA_MODEL_S_HW1 = TeslaPlatformConfig(
     [TeslaCarDocsHW1("Tesla Model S (with HW1) 2014-16")],
     CarSpecs(wheelbase=2.960, steerRatio=14.0),
-    {Bus.party: 'tesla_can'},
+    {Bus.party: 'tesla_can', Bus.radar: 'tesla_radar_bosch_generated'},
     flags=TeslaFlags.HW1,
   )
 

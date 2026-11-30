@@ -3,7 +3,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.tesla.carcontroller import CarController
 from opendbc.car.tesla.carstate import CarState
 from opendbc.car.tesla.values import TeslaSafetyFlags, TeslaFlags, CANBUS, CAR, DBC
-from opendbc.car.tesla.radar_interface import RadarInterface, RADAR_START_ADDR
+from opendbc.car.tesla.radar_interface import RadarInterface, RADAR_START_ADDR, BOSCH_RADAR_CAN_ADDR
 
 
 class CarInterface(CarInterfaceBase):
@@ -63,8 +63,8 @@ class CarInterface(CarInterfaceBase):
     if 0x201 not in fingerprint[CANBUS.party]:
       ret.flags |= TeslaFlags.NO_SDM1.value
 
-    # TODO: Bosch radar
-    ret.radarUnavailable = True
+    # The camera intercept harness sees the Bosch radar's private CAN on bus 1
+    ret.radarUnavailable = BOSCH_RADAR_CAN_ADDR not in fingerprint[1]
 
     # Alpha like the other Teslas. Stock AEB is kept: safety forwards the camera's DAS_control while AEB is active
     ret.alphaLongitudinalAvailable = True
