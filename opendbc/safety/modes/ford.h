@@ -189,7 +189,7 @@ static void ford_put_be16(uint8_t *data, uint32_t start, uint32_t value) {
 }
 
 // TRON alpha longitudinal: the radar's frame with the made-up lead in an empty slot, which the panda sends right after it
-static uint32_t ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
+static bool ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
   const uint32_t FORD_LEAD_REQUEST_TIMEOUT = 100000U;  // us
   const uint32_t FORD_PCA_TIMEOUT = 250000U;           // us, 0x18A comes about every 43 ms with gaps of up to 0.2 s
 
@@ -203,8 +203,7 @@ static uint32_t ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
   // Signal: CAN_DET_VALID_LEVEL of the slot
   const bool slot_empty = (msg->data[FORD_LEAD_SLOT] & 0x1U) == 0U;
 
-  // the lead goes in 0x130, or in 0x131 when 0x130's slot is taken in this cycle, never in both.
-  // A reply past its deadline could land after the cycle's last frame, 0x1A5, or meet the next cycle's frame
+  // the lead goes in 0x130, or in 0x131 when 0x130's slot is taken in this cycle, never in both
   const bool frame_017 = msg_matches_addr_bus_len(msg, FORD_MRR_Detection_017, FORD_RADAR_BUS, 64U);
   const bool frame_018 = msg_matches_addr_bus_len(msg, FORD_MRR_Detection_018, FORD_RADAR_BUS, 64U);
   const bool radar_frame = frame_017 || (frame_018 && safety.ford_lead_fallback);
@@ -216,7 +215,7 @@ static uint32_t ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
   }
 
   // the variant check is a second guard: elsewhere the request and 0x18A never reach the hooks (TX and RX lists)
-  uint32_t deadline_us = 0U;
+  bool send_reply = false;
   // without controls allowed, only a lead that isn't closing (parked); with them, also while the gas is pressed, as the
   // radar keeps seeing the car ahead: the pedal overrides cruise
   const bool parked = safety.ford_lead_range_rate >= FORD_LEAD_STILL_RANGE_RATE;
@@ -224,7 +223,7 @@ static uint32_t ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
                             safety.ford_lead_valid && slot_empty &&
                             ford_lead_in_bounds(safety.ford_lead_range, safety.ford_lead_range_rate, safety.ford_lead_azimuth);
   if (radar_frame && lead_allowed) {
-    deadline_us = frame_017 ? 3300U : 2500U;
+    send_reply = true;
     data[FORD_LEAD_SLOT] = (uint8_t)((FORD_LEAD_AMPLITUDE << 1) | 1U);           // valid
     ford_put_be16(data, FORD_LEAD_SLOT + 1U, safety.ford_lead_range_rate << 2);  // the two flags clear
     ford_put_be16(data, FORD_LEAD_SLOT + 3U, safety.ford_lead_range << 2);       // azimuth confidence 0, the best
@@ -232,7 +231,7 @@ static uint32_t ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
     data[FORD_LEAD_SLOT + 7U] = 0U;
     data[FORD_LEAD_SLOT + 8U] &= 0xFEU;
   }
-  return deadline_us;
+  return send_reply;
 }
 
 static bool ford_tx_hook(const CANPacket_t *msg) {

@@ -72,7 +72,7 @@ class TestSafetyFramework(common.SafetyTestBase):
     self.safety.set_safety_hooks(CarParams.SafetyModel.allOutput, 0)
     msg = common.make_msg(1, 0x130, 64, bytes(range(64)))
     reply = ffi.new("CANPacket_t *")
-    self.assertEqual(0, self.safety.safety_reply_hook(msg, reply))
+    self.assertFalse(self.safety.safety_reply_hook(msg, reply))
     self.assertEqual(bytes(msg[0].data), bytes(reply[0].data))
 
 

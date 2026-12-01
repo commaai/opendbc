@@ -431,7 +431,7 @@ class TestFordSafetyBase(common.CarSafetyTest):
     if (self.SAFETY_PARAM & tron_long) == tron_long:
       raise unittest.SkipTest("the reply's variant")
     msg = common.make_msg(1, MSG_MRR_Detection_017, dat=bytes(range(64)))
-    self.assertEqual(0, self.safety.safety_reply_hook(msg, libsafety_py.ffi.new("CANPacket_t *")))
+    self.assertFalse(self.safety.safety_reply_hook(msg, libsafety_py.ffi.new("CANPacket_t *")))
 
 
 class TestFordCANFDStockSafety(TestFordSafetyBase):
@@ -484,8 +484,8 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
 
   def _reply(self, msg):
     reply = libsafety_py.ffi.new("CANPacket_t *")
-    deadline = self.safety.safety_reply_hook(msg, reply)
-    return deadline, reply
+    send_reply = self.safety.safety_reply_hook(msg, reply)
+    return send_reply, reply
 
   def test_no_lead_without_longitudinal(self):
     if self.SAFETY_PARAM & FordSafetyFlags.LONG_CONTROL:
@@ -494,7 +494,7 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
     self._rx(self._pca_msg(False))
     self.assertFalse(self._tx(self._lead_request_msg(2560, 8128, 8194)))
     for addr in (MSG_MRR_Detection_017, MSG_MRR_Detection_018):
-      self.assertEqual(0, self._reply(self._radar_msg(addr))[0])
+      self.assertFalse(self._reply(self._radar_msg(addr))[0])
 
 class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
   SAFETY_PARAM = FordSafetyFlags.CANFD | FordSafetyFlags.TRON | FordSafetyFlags.LONG_CONTROL
@@ -510,8 +510,8 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     self._rx(self._pca_msg(False))
     self.assertTrue(self._tx(self._lead_request_msg(*lead)))
 
-  def _assert_lead_reply(self, msg, deadline, reply, lead=LEAD):
-    self.assertEqual(deadline, 3300 if msg[0].addr == MSG_MRR_Detection_017 else 2500)
+  def _assert_lead_reply(self, msg, send_reply, reply, lead=LEAD):
+    self.assertTrue(send_reply)
     self.assertEqual((reply[0].addr, reply[0].bus, reply[0].data_len_code, reply[0].extended, reply[0].fd),
                      (msg[0].addr, msg[0].bus, msg[0].data_len_code, msg[0].extended, msg[0].fd))
     received, sent = bytes(msg[0].data), bytes(reply[0].data)
@@ -549,8 +549,8 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     self._lead_ready()
     msg = self._radar_msg(MSG_MRR_Detection_017)
     msg[0].data[LEAD_SLOT:LEAD_SLOT + 9] = b"\xfe" + b"\xff" * 8
-    deadline, reply = self._reply(msg)
-    self._assert_lead_reply(msg, deadline, reply)
+    send_reply, reply = self._reply(msg)
+    self._assert_lead_reply(msg, send_reply, reply)
 
   def test_lead_physical_request(self):
     # the request at the bounds, packed from physical values as the car code does
@@ -561,7 +561,7 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
       self.assertTrue(self._tx(msg))
       self.safety.set_controls_allowed(True)
       self._rx(self._pca_msg(False))
-      self.assertEqual(3300, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+      self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
   def test_lead_gates(self):
     gates = {
@@ -574,26 +574,26 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
       with self.subTest(gate=name):
         self._reset_safety_hooks()
         self._lead_ready()
-        self.assertEqual(3300, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
         close()
         for addr in (MSG_MRR_Detection_017, MSG_MRR_Detection_018):
-          self.assertEqual(0, self._reply(self._radar_msg(addr))[0])
+          self.assertFalse(self._reply(self._radar_msg(addr))[0])
 
     # the lead stays while the gas is pressed
     self._reset_safety_hooks()
     self._lead_ready()
     self.safety.set_gas_pressed_prev(True)
-    self.assertEqual(3300, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
     # never a request, or never Pre-Collision Assist's state
     self._reset_safety_hooks()
     self.safety.set_controls_allowed(True)
     self._rx(self._pca_msg(False))
-    self.assertEqual(0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
     self._reset_safety_hooks()
     self.safety.set_controls_allowed(True)
     self.assertTrue(self._tx(self._lead_request_msg(*self.LEAD)))
-    self.assertEqual(0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
   def test_lead_freshness(self):
     t0 = 5000000
@@ -606,11 +606,11 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
           self._lead_ready()
           self.safety.set_timer(t0 + age)
           refresh()
-          self.assertEqual(3300 if fresh else 0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+          self.assertEqual(fresh, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
           # a stale state is dropped, it is not fresh again when the timer wraps
           self.safety.set_timer((t0 + 2**32) % 2**32)
           refresh()
-          self.assertEqual(3300 if fresh else 0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+          self.assertEqual(fresh, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
   def test_lead_bounds(self):
     for i, (lo, hi) in enumerate((LEAD_RANGE, LEAD_RANGE_RATE, LEAD_AZIMUTH)):
@@ -624,18 +624,18 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
           # an out-of-bounds request is refused and drops the last one
           self.assertEqual(inside, self._tx(self._lead_request_msg(*lead)))
           msg = self._radar_msg(MSG_MRR_Detection_017)
-          deadline, reply = self._reply(msg)
+          send_reply, reply = self._reply(msg)
           if inside:
-            self._assert_lead_reply(msg, deadline, reply, lead)
+            self._assert_lead_reply(msg, send_reply, reply, lead)
           else:
-            self.assertEqual(0, deadline)
+            self.assertFalse(send_reply)
 
   def test_lead_request_unused_bytes(self):
     for tail in (1, 0x100, 0x8000):
       self._reset_safety_hooks()
       self._lead_ready()
       self.assertFalse(self._tx(self._lead_request_msg(*self.LEAD, tail=tail)))
-      self.assertEqual(0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+      self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
     # a stale byte past the 8-byte frame is not part of the request
     self._reset_safety_hooks()
@@ -643,7 +643,7 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     msg = self._lead_request_msg(*self.LEAD)
     msg[0].data[8] = 1
     self.assertTrue(self._tx(msg))
-    self.assertEqual(3300, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
   def test_lead_all_edges(self):
     # all three values at a bound at once
@@ -659,7 +659,7 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     for addr in (MSG_MRR_Detection_017, MSG_MRR_Detection_018):
       msg = self._radar_msg(addr, slot_taken=True)
       msg[0].data[LEAD_SLOT] = 0x01
-      self.assertEqual(0, self._reply(msg)[0])
+      self.assertFalse(self._reply(msg)[0])
 
   def test_lead_fallback(self):
     self._lead_ready()
@@ -671,18 +671,18 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
       return self._reply(self._radar_msg(MSG_MRR_Detection_018, slot_taken=taken))[0]
 
     # 0x130's slot is free: 0x130 carries it, never 0x131 as well
-    self.assertEqual((3300, 0), (r17(), r18()))
+    self.assertEqual((True, False), (r17(), r18()))
     # 0x130's slot is taken: 0x131 carries it, once
-    self.assertEqual((0, 2500, 0), (r17(True), r18(), r18()))
+    self.assertEqual((False, True, False), (r17(True), r18(), r18()))
     msg = self._radar_msg(MSG_MRR_Detection_018)
     self._reply(self._radar_msg(MSG_MRR_Detection_017, slot_taken=True))
     self._assert_lead_reply(msg, *self._reply(msg))
     # both are taken
-    self.assertEqual((0, 0), (r17(True), r18(True)))
+    self.assertEqual((False, False), (r17(True), r18(True)))
     # 0x131 without 0x130 before it
-    self.assertEqual(0, r18())
+    self.assertFalse(r18())
     # the next cycle starts over
-    self.assertEqual((0, 2500, 3300, 0), (r17(True), r18(), r17(), r18()))
+    self.assertEqual((False, True, True, False), (r17(True), r18(), r17(), r18()))
 
   def test_lead_reply_frames(self):
     # no reply to any other frame, on any other bus, or at another length
@@ -692,7 +692,7 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
         for length in (8, 16, 48, 64):
           msg = self._radar_msg(addr, bus=bus, length=length)
           should_reply = addr == MSG_MRR_Detection_017 and bus == 1 and length == 64
-          self.assertEqual(3300 if should_reply else 0, self._reply(msg)[0], f"{addr=:#x} {bus=} {length=}")
+          self.assertEqual(should_reply, self._reply(msg)[0], f"{addr=:#x} {bus=} {length=}")
 
   def test_lead_redundancy(self):
     # a reply goes out only when both copies make the same one
@@ -704,7 +704,7 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
         byte = libsafety_py.ffi.offsetof("SafetyCopy", "state") + libsafety_py.ffi.offsetof("SafetyState", field) + bit // 8
         state[byte] = bytes([state[byte][0] ^ (1 << (bit % 8))])
         addr = MSG_MRR_Detection_018 if field == "ford_lead_fallback" else MSG_MRR_Detection_017
-        self.assertEqual(0, self._reply(self._radar_msg(addr))[0])
+        self.assertFalse(self._reply(self._radar_msg(addr))[0])
         self.assertTrue(self.safety.safety_redundancy_fault)
         self.assertEqual(common.state_buffer("safety_a")[:], common.state_buffer("safety_b")[:])
         self.safety.safety_redundancy_fault = False
@@ -719,7 +719,7 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     self._rx(common.make_msg(0, MSG_Lane_Assist_Data1, 16))
     self.assertTrue(self.safety.get_relay_malfunction())
     self.assertFalse(self._tx(self._lead_request_msg(*self.LEAD)))
-    self.assertEqual(0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
   def test_lead_bounds_when_used(self):
     # the bounds hold when the request is used, not only when it is stored: after copy A's request is corrupted and the
@@ -731,10 +731,10 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
         state = common.state_buffer("safety_a")
         byte = libsafety_py.ffi.offsetof("SafetyCopy", "state") + libsafety_py.ffi.offsetof("SafetyState", field) + bit // 8
         state[byte] = bytes([state[byte][0] ^ (1 << (bit % 8))])
-        self.assertEqual(0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
         self.assertTrue(self.safety.safety_redundancy_fault)
         self.safety.safety_redundancy_fault = False
-        self.assertEqual(0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
   def test_lead_needs_controls(self):
     # without controls allowed only a lead that isn't closing (parked) is added; with them any lead in bounds
@@ -745,7 +745,7 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
         lead = (self.LEAD[0], range_rate, self.LEAD[2])
         self.safety.set_controls_allowed(False)
         self.assertTrue(self._tx(self._lead_request_msg(*lead)))
-        self.assertEqual(3300 if range_rate >= 8192 else 0, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertEqual(range_rate >= 8192, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
         self.safety.set_controls_allowed(True)
         msg = self._radar_msg(MSG_MRR_Detection_017)
         self._assert_lead_reply(msg, *self._reply(msg), lead=lead)
