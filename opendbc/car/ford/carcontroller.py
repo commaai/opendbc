@@ -1,13 +1,19 @@
 import math
 import numpy as np
 from opendbc.can import CANPacker
-from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
+from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, make_tester_present_msg, structs, uds
+from opendbc.car.can_definitions import CanData
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
+from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LostLead, lead_azimuth, lead_holds, lead_request
+from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, TRON_RADAR_ADDR, TRON_RADAR_DBC
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
+
+# the extended session, then the programming session, which silences the radar (as CarInterface.init)
+RADAR_SILENCE_REQUESTS = [bytes([0x02, uds.SERVICE_TYPE.DIAGNOSTIC_SESSION_CONTROL, session, 0, 0, 0, 0, 0])
+                          for session in (uds.SESSION_TYPE.EXTENDED_DIAGNOSTIC, uds.SESSION_TYPE.PROGRAMMING)]
 
 def anti_overshoot(apply_curvature, apply_curvature_last, v_ego):
   diff = 0.1
@@ -49,6 +55,16 @@ class CarController(CarControllerBase):
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
 
+    # TRON radar silence
+    if CP.flags & FordFlags.RADAR_SILENCE:
+      self.radar_packer = CANPacker(TRON_RADAR_DBC)
+    self.radar_cycle = 0
+    self.clock_index_last = None
+    self.lead = None
+    self.lost_lead = LostLead()
+    self.lost_lead_cancel = False
+    self.engaged_last = False
+
   def update(self, CC, CS, now_nanos):
     can_sends = []
 
@@ -59,8 +75,11 @@ class CarController(CarControllerBase):
     steer_alert = hud_control.visualAlert in (VisualAlert.steerRequired, VisualAlert.ldw)
     fcw_alert = hud_control.visualAlert == VisualAlert.fcw
 
+    if self.CP.flags & FordFlags.RADAR_SILENCE:
+      can_sends.extend(self.radar_silence(CC, CS))
+
     ### acc buttons ###
-    if CC.cruiseControl.cancel:
+    if CC.cruiseControl.cancel or self.lost_lead_cancel:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, cancel=True))
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.main, CS.buttons_stock_values, cancel=True))
     elif CC.cruiseControl.resume and (self.frame % CarControllerParams.BUTTONS_STEP) == 0:
@@ -110,8 +129,8 @@ class CarController(CarControllerBase):
       can_sends.append(fordcan.create_lka_msg(self.packer, self.CAN))
 
     ### longitudinal control ###
-    # send acc msg at 50Hz
-    if self.CP.openpilotLongitudinalControl and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
+    # send acc msg at 50Hz, not on TRON, where ACCDATA is signed
+    if self.CP.openpilotLongitudinalControl and not self.CP.flags & FordFlags.TRON and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
       accel = actuators.accel
       gas = accel
 
@@ -181,3 +200,56 @@ class CarController(CarControllerBase):
 
     self.frame += 1
     return new_actuators, can_sends
+
+  def radar_silence(self, CC, CS):
+    can_sends = []
+    actuators = CC.actuators
+
+    # tester present keeps the radar silent
+    if (self.frame % CarControllerParams.TESTER_PRESENT_STEP) == 0:
+      can_sends.append(make_tester_present_msg(TRON_RADAR_ADDR, self.CAN.radar, suppress_response=True))
+
+    # automatic emergency braking off for this ignition, as the truck's menu asks it
+    if CS.aeb_off_request:
+      can_sends.append(fordcan.create_aeb_off_msg(self.packer, self.CAN, CS.pers_index))
+
+    # the radar still sending: no stand-in, and stock cruise as usual. At a standstill with cruise
+    # off it is silenced, as at start, once a second until it goes quiet
+    if CS.radar_live:
+      self.lead = None
+      step = self.frame % CarControllerParams.RADAR_SILENCE_STEP
+      if CS.out.standstill and not CS.out.cruiseState.enabled and step in (0, 10):
+        can_sends.append(CanData(TRON_RADAR_ADDR, RADAR_SILENCE_REQUESTS[step // 10], self.CAN.radar))
+      self.lost_lead.update(False, actuators.accel, CS.ford_accel, CS.out.vEgo, CS.out.cruiseState.speed)
+      self.lost_lead_cancel = False
+      return can_sends
+
+    # the lead, under the Ford safety mode's gates, kept for the drive: parked and never closing while openpilot or
+    # cruise is disengaged, so a later engagement at any speed starts with the same lead
+    lead = None
+    engaged = CC.enabled and CS.out.cruiseState.enabled and not CS.out.brakePressed
+    # engaging slow behind a kept lead farther than the following gap for it: a new one is born in its place
+    if engaged and not self.engaged_last and CS.out.vEgo < LOW_SPEED and not lead_holds(self.lead, CS.out.vEgo, CS.acc_gap):
+      self.lead = None
+    self.engaged_last = engaged
+    if (CS.pca_off or CS.aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
+      lead = lead_request(actuators.accel, CS.out.vEgo, CS.out.cruiseState.speed, self.lead, CS.acc_gap, CS.stop_lamp,
+                          not CC.longActive, engaged)
+    self.lead = lead
+
+    # cancel cruise on a lost lead or no lead (emergency braking switched on, no gap setting, too slow for a new
+    # one), until it is off: openpilot disengages
+    lost = self.lost_lead.update(lead is not None, actuators.accel, CS.ford_accel, CS.out.vEgo, CS.out.cruiseState.speed,
+                                 not CC.longActive)
+    lost = lost or (CC.longActive and lead is None)
+    self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
+
+    # one radar cycle after each new 0x004 from the camera
+    clock_index = CS.radar_clock.get('Clock_Index')
+    if CS.radar_pair_seen and clock_index != self.clock_index_last:
+      self.clock_index_last = clock_index
+      azimuth = 0.0 if lead is None else lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate)
+      can_sends.extend(fordcan.create_radar_msgs(self.radar_packer, self.CAN, self.radar_cycle, CS.radar_clock, CS.radar_motion,
+                                                 CS.radar_host_motion, lead, azimuth))
+      self.radar_cycle += 1
+    return can_sends

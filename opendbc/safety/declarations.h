@@ -341,6 +341,14 @@ typedef struct {
   bool volkswagen_resume_button_prev;
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
+
+  // Ford TRON radar silence: Pre-Collision Assist's state, an FD frame seen on the radar's pair, the last frame from
+  // the radar itself, and automatic emergency braking asked off
+  bool ford_pca_off;
+  bool ford_fd_seen;
+  bool ford_radar_seen;
+  uint32_t ford_radar_ts;
+  bool ford_aeb_off;
 } SafetyState;
 
 typedef struct {

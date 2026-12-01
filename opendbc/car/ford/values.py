@@ -19,6 +19,8 @@ class CarControllerParams:
   LKAS_UI_STEP = 100    # IPMA_Data, 1Hz
   ACC_UI_STEP = 20      # ACCDATA_3, 5Hz
   BUTTONS_STEP = 5      # Steering_Data_FD1, 10Hz, but send twice as fast
+  TESTER_PRESENT_STEP = 100  # tester present to the silenced front radar, 1Hz
+  RADAR_SILENCE_STEP = 100   # the sessions that silence a radar still sending, at a standstill, 1Hz
 
   STEER_DRIVER_ALLOWANCE = 1.0  # Driver intervention threshold, Nm
 
@@ -43,11 +45,14 @@ class FordSafetyFlags(IntFlag):
   LONG_CONTROL = 1
   CANFD = 2
   TRON = 4
+  RADAR_SILENCE = 8
 
 
 class FordFlags(IntFlag):
   # Detected flags
   HAS_BSM = 2  # blind spot monitoring
+  # TRON alpha longitudinal: openpilot silences the front radar and sends its frames
+  RADAR_SILENCE = 8
 
   # Static flags
   CANFD = 1
@@ -59,11 +64,22 @@ class RADAR:
   DELPHI_MRR = 'FORD_CADS'
 
 
+# the front radar's pair with the camera on TRON, and its diagnostic address
+TRON_RADAR_DBC = 'ford_lincoln_tron_radar_generated'
+TRON_RADAR_ADDR = 0x764
+
+
 class Footnote(Enum):
   FOCUS = CarFootnote(
     "Refers only to the Focus Mk4 (C519) available in Europe/China/Taiwan/Australasia, not the Focus Mk3 (C346) in " +
     "North and South America/Southeast Asia.",
     Column.MODEL,
+  )
+  TRON_RADAR_SILENCE = CarFootnote(
+    "Longitudinal control (alpha) silences the front radar and asks for Automatic Emergency Braking (AEB) off on " +
+    "each drive. openpilot doesn't engage with AEB switched back on in the truck's settings. If the radar keeps " +
+    "sending, stock cruise and AEB stay on until the first stop with cruise off.",
+    Column.LONGITUDINAL,
   )
 
 
@@ -82,6 +98,9 @@ class FordCarDocs(CarDocs):
 
     if CP.carFingerprint in (CAR.FORD_F_150_MK14, CAR.FORD_F_150_LIGHTNING_MK1, CAR.FORD_EXPEDITION_MK4):
       self.setup_video = "https://www.youtube.com/watch?v=MewJc9LYp9M"
+
+    if CP.flags & FordFlags.TRON and CP.alphaLongitudinalAvailable:
+      self.footnotes.append(Footnote.TRON_RADAR_SILENCE)
 
 
 @dataclass
