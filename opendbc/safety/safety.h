@@ -429,7 +429,8 @@ int safety_fwd_hook(int bus_num, int addr) {
 
 // the current copy's reply: data starts as msg's, returns true to send it
 static bool reply_hook_copy(const CANPacket_t *msg, uint8_t *data) {
-  for (uint32_t i = 0U; i < CANPACKET_DATA_SIZE_MAX; i++) {
+  uint32_t len = GET_LEN(msg);
+  for (uint32_t i = 0U; i < len; i++) {
     data[i] = msg->data[i];
   }
   bool send_reply = false;
@@ -451,7 +452,8 @@ bool safety_reply_hook(const CANPacket_t *msg, CANPacket_t *reply) {
   bool send_reply = reply_hook_copy(msg, reply->data);
 
   bool same = send_reply == send_reply_b;
-  for (uint32_t i = 0U; i < CANPACKET_DATA_SIZE_MAX; i++) {
+  uint32_t len = GET_LEN(msg);
+  for (uint32_t i = 0U; i < len; i++) {
     if (reply->data[i] != data_b[i]) {
       same = false;
     }
