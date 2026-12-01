@@ -2,7 +2,7 @@ import math
 import numpy as np
 
 from opendbc.can import CANPacker
-from opendbc.car import Bus
+from opendbc.car import Bus, structs
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.lateral import apply_steer_angle_limits_vm, get_max_angle_vm
 from opendbc.car.leapmotor import leapmotorcan
@@ -29,6 +29,9 @@ class CarController(CarControllerBase):
     self.VM = VehicleModel(get_safety_CP())
     self.adas_lka_idle = leapmotorcan.decode_adas_lka_idle()
     self.ramp_boost = 0
+    self.tap_frames = 0  # frames of the current resume tap, 0 when not tapping
+    self.tap_released_frames = 0
+    self.tap_cooldown = 0
 
   def update_ramp_boost(self, lat_active: bool, CS) -> int:
     """Extra LCC_RAMP steps: one more per frame while the wheel lags the command at low speed, one fewer once it is
@@ -59,6 +62,41 @@ class CarController(CarControllerBase):
     if camera_accel <= CarControllerParams.STOCK_BRAKE_PASSTHROUGH:
       accel = min(accel, camera_accel)
     return accel
+
+  def resume_tap(self, CC, CS) -> bool:
+    """Whether to send the camera an accelerator press this frame (see CarControllerParams.CAMERA_HOLD_ACCEL).
+
+    Starts when openpilot wants to go while the car is stopped in Drive and the camera holds it, and stops a few frames
+    after the camera shows the override (ACC_STATE 1), after RESUME_TAP_MAX_FRAMES, or as soon as the car moves, the
+    driver brakes or openpilot lets go.
+    """
+    camera = CS.adas_lka
+    if self.tap_frames > 0:
+      if camera is not None and int(camera["ACC_STATE"]) == 1:
+        self.tap_released_frames += 1
+      done = (self.tap_released_frames >= CarControllerParams.RESUME_TAP_RELEASED_FRAMES or
+              self.tap_frames >= CarControllerParams.RESUME_TAP_MAX_FRAMES or
+              not CC.longActive or CS.out.brakePressed or CS.out.vEgoRaw > CarControllerParams.RESUME_TAP_MAX_SPEED)
+      if done:
+        self.tap_frames = 0
+        self.tap_cooldown = CarControllerParams.RESUME_TAP_COOLDOWN_FRAMES
+        return False
+      self.tap_frames += 1
+      return True
+
+    if self.tap_cooldown > 0:
+      self.tap_cooldown -= 1
+      return False
+
+    holding = (camera is not None and int(camera["ACC_STATE"]) == 3 and
+               abs(float(camera["ACC_ACCEL_REQ"]) - CarControllerParams.CAMERA_HOLD_ACCEL) < 0.01)
+    if (self.CP.openpilotLongitudinalControl and CC.longActive and holding and CS.out.standstill and
+        CS.out.gearShifter == structs.CarState.GearShifter.drive and not CS.out.brakePressed and not CS.out.gasPressed and
+        CC.actuators.accel > CarControllerParams.RESUME_TAP_MIN_ACCEL and CS.vehicle_state is not None):
+      self.tap_frames = 1
+      self.tap_released_frames = 0
+      return True
+    return False
 
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
@@ -92,6 +130,11 @@ class CarController(CarControllerBase):
     # cancel stock ACC when openpilot asks (it is engaged with ACC, so it cancels ACC whenever it disengages)
     if CC.cruiseControl.cancel and self.frame % CarControllerParams.STEER_STEP == 0 and CS.powertrain_state is not None:
       can_sends.append(leapmotorcan.create_cancel(self.packer, CS.powertrain_state))
+
+    # answer the camera's standstill hold with an accelerator press when openpilot wants to go (every frame: the real
+    # VEHICLE_STATE is 100 Hz too)
+    if self.resume_tap(CC, CS):
+      can_sends.append(leapmotorcan.create_accel_tap(self.packer, CS.vehicle_state, CarControllerParams.RESUME_TAP_PEDAL))
 
     self.lat_active_last = lat_active
     new_actuators = actuators.as_builder()

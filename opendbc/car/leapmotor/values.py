@@ -79,6 +79,21 @@ class CarControllerParams:
   # path is not yet known and may use this field. Stock ACC went below it on 0.02% of engaged frames.
   STOCK_BRAKE_PASSTHROUGH = -2.0  # m/s^2
 
+  # Resume tap. After a stop behind a close lead (openpilot stopped 3.3-6.2 m behind it on 21 of 21 such stops, never
+  # at 7.7 m or more) the camera holds the car, asks for -0.5 m/s^2 and waits for the accelerator. If openpilot pulls
+  # away during that hold, the camera cancels ACC 3.2 s after the car moves; a stalk push does not release it. So when
+  # openpilot wants to go during the hold, it shows the camera a short accelerator press (create_accel_tap).
+  CAMERA_HOLD_ACCEL = -0.5  # m/s^2, the camera's request while it holds the car
+  # the camera let go at once for 12% (raw 30), after 2 s for 5% (raw 13), never for 0.4-4%
+  RESUME_TAP_PEDAL = 12.0  # %; must match LEAPMOTOR_TAP_MAX_PEDAL in opendbc/safety/modes/leapmotor.h
+  RESUME_TAP_MAX_FRAMES = 50  # 0.5 s at 100 Hz: give up if the camera has not let go by then
+  RESUME_TAP_RELEASED_FRAMES = 5  # keep pressing this long after the camera shows the override (ACC_STATE 1)
+  # 1.5 s before another tap. openpilot's plan can flick to go for 0.1-0.4 s at a standstill; the camera then holds
+  # again about 1 s after a tap that the car did not follow.
+  RESUME_TAP_COOLDOWN_FRAMES = 150
+  RESUME_TAP_MAX_SPEED = 0.5  # m/s; must match LEAPMOTOR_TAP_MAX_SPEED in opendbc/safety/modes/leapmotor.h
+  RESUME_TAP_MIN_ACCEL = 0.1  # m/s^2, openpilot's request that counts as wanting to go
+
 
 class LeapmotorSafetyFlags(IntFlag):
   LONG_CONTROL = 1

@@ -36,6 +36,9 @@ REAL_POWERTRAIN_STATE = [
   "070C04401004B42C000000800000000055E204855E2A13000000000000000000",
 ]
 
+# Real VEHICLE_STATE (0xB6) frames from the VCU
+REAL_VEHICLE_STATE = ["1002BE12BE1288138813001C60000000", "E10F6E126E1288138813000064000000"]
+
 # Real frames from the filmed figure-eights at the moments of hardest right and left turn, as measured by the
 # comma's own gyro (livePose.angularVelocityDevice.z: +36.6 deg/s right, -44.6 deg/s left)
 HARD_RIGHT = {0x18D: "0B0602CAE4009EC5869A5E012C2C0000D5128658A3E803000000000000000000", 0x233: "4C06C88947811100"}
@@ -94,6 +97,100 @@ class TestLeapmotorCan(unittest.TestCase):
         if i != 5:
           self.assertEqual(out[i], dat[i], f"byte {i}")
       self.assertEqual(out[5] & ~0x3, dat[5] & ~0x3)
+
+  def test_accel_tap_changes_only_pedal_and_counter(self):
+    msg = DBC("leapmotor_b10").addr_to_msg[0xB6]
+    for hexdata in REAL_VEHICLE_STATE:
+      dat = bytes.fromhex(hexdata)
+      vals = {n: s.get_raw_value(dat) * s.factor + s.offset for n, s in msg.sigs.items()}
+      # the DBC covers every bit: an unchanged copy is the frame itself
+      same = {k: v for k, v in vals.items() if k != "CHECKSUM"}
+      self.assertEqual(bytes(CANPacker("leapmotor_b10").pack(0xB6, same)), dat)
+      addr, out, bus = leapmotorcan.create_accel_tap(CANPacker("leapmotor_b10"), vals, CarControllerParams.RESUME_TAP_PEDAL)
+      self.assertEqual((addr, bus), (0xB6, 2))
+      self.assertEqual(out[0], leapmotor_checksum(0xB6, None, bytearray(out)))
+      self.assertEqual(out[1] & 0xF, (dat[1] + 1) & 0xF)
+      self.assertEqual(out[1] & 0xF0, dat[1] & 0xF0)
+      self.assertEqual(out[11], 30)  # 12% at 0.4% per bit: LEAPMOTOR_TAP_MAX_PEDAL in the panda
+      for i in range(2, len(dat)):
+        if i != 11:
+          self.assertEqual(out[i], dat[i], f"byte {i}")
+
+  def test_resume_tap(self):
+    from types import SimpleNamespace
+    CP = get_safety_CP()
+    CP.openpilotLongitudinalControl = True
+    GearShifter = structs.CarState.GearShifter
+    vs = {"COUNTER": 0}
+
+    def cs(acc_state=3, camera_accel=CarControllerParams.CAMERA_HOLD_ACCEL, speed=0., brake=False, gas=False,
+           gear=GearShifter.drive):
+      out = structs.CarState(vEgoRaw=speed, standstill=speed < 0.01, brakePressed=brake, gasPressed=gas, gearShifter=gear)
+      return SimpleNamespace(out=out, adas_lka={"ACC_STATE": acc_state, "ACC_ACCEL_REQ": camera_accel}, vehicle_state=vs)
+
+    def cc(accel=0.5, long_active=True):
+      CC = structs.CarControl(longActive=long_active)
+      CC.actuators.accel = accel
+      return CC
+
+    # it does not start unless openpilot wants to go while the camera holds the stopped car in Drive
+    for kwargs_cs, kwargs_cc in [
+      ({}, {"accel": 0.0}),                 # openpilot not asking to go
+      ({}, {"long_active": False}),
+      ({"camera_accel": 0.2}, {}),          # camera not holding (stopped far behind the lead)
+      ({"acc_state": 2}, {}),
+      ({"speed": 0.3}, {}),                 # moving
+      ({"brake": True}, {}),
+      ({"gas": True}, {}),                  # the driver is already pressing
+      ({"gear": GearShifter.reverse}, {}),
+    ]:
+      with self.subTest(cs=kwargs_cs, cc=kwargs_cc):
+        self.assertFalse(CarController(DBC_NAMES, CP).resume_tap(cc(**kwargs_cc), cs(**kwargs_cs)))
+    CP_no_long = get_safety_CP()
+    self.assertFalse(CarController(DBC_NAMES, CP_no_long).resume_tap(cc(), cs()))
+
+    # a press until the camera shows the override, a few frames more, then a cool-down
+    controller = CarController(DBC_NAMES, CP)
+    self.assertTrue(all(controller.resume_tap(cc(), cs()) for _ in range(10)))
+    pressed = [controller.resume_tap(cc(), cs(acc_state=1, camera_accel=0.1)) for _ in range(10)]
+    self.assertEqual(pressed, [True] * (CarControllerParams.RESUME_TAP_RELEASED_FRAMES - 1) +
+                     [False] * (11 - CarControllerParams.RESUME_TAP_RELEASED_FRAMES))
+    self.assertFalse(any(controller.resume_tap(cc(), cs()) for _ in range(CarControllerParams.RESUME_TAP_COOLDOWN_FRAMES - 5)))
+    self.assertTrue(controller.resume_tap(cc(), cs()))
+
+    # it gives up when the camera never lets go
+    controller = CarController(DBC_NAMES, CP)
+    pressed = [controller.resume_tap(cc(), cs()) for _ in range(CarControllerParams.RESUME_TAP_MAX_FRAMES + 5)]
+    self.assertEqual(sum(pressed), CarControllerParams.RESUME_TAP_MAX_FRAMES)
+
+    # and stops at once when the driver brakes or the car moves
+    for kwargs in ({"brake": True}, {"speed": 1.0}):
+      controller = CarController(DBC_NAMES, CP)
+      self.assertTrue(controller.resume_tap(cc(), cs()))
+      self.assertFalse(controller.resume_tap(cc(), cs(**kwargs)), kwargs)
+
+  def test_cruise_standstill(self):
+    # engaged and stopped: with the stock ACC the hold is reported (the driver resumes); with openpilot longitudinal it is
+    # not, as openpilot pulls away by itself and answers the camera's hold with the resume tap
+    from opendbc.car.leapmotor.carstate import CarState
+    from opendbc.car.leapmotor.interface import CarInterface
+    packer = CANPacker("leapmotor_b10")
+    for long in (False, True):
+      with self.subTest(long=long):
+        CP = CarInterface.get_non_essential_params("LEAPMOTOR_B10")
+        CP.openpilotLongitudinalControl = long
+        CS = CarState(CP)
+        parsers = CS.get_can_parsers(CP)
+        for i in range(20):
+          frames = [packer.make_can_msg("WHEEL_SPEEDS", 0, {"COUNTER": i % 16}),
+                    packer.make_can_msg("POWERTRAIN_STATE", 0, {"ASSIST_ENGAGED": 1, "COUNTER": i % 16}),
+                    packer.make_can_msg("VEHICLE_STATE", 0, {"GEAR": 3, "COUNTER": i % 16})]
+          parsers[Bus.pt].update([(int((i + 1) * 1e7), frames)])
+          parsers[Bus.cam].update([(int((i + 1) * 1e7), [])])
+          ret = CS.update(parsers)
+        self.assertTrue(ret.cruiseState.enabled and ret.standstill)
+        self.assertEqual(ret.cruiseState.standstill, not long)
+        self.assertIsNotNone(CS.vehicle_state)
 
   def test_rebuild_changes_only_steering(self):
     for kind, frames in REAL_ADAS_LKA.items():
