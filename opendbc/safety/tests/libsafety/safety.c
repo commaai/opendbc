@@ -238,5 +238,7 @@ void init_tests(void){
   // assumes autopark on safety mode init to avoid a fault. get rid of that for testing
   SAFETY_SET(tesla_autopark, false);
 
-  ignition_can_reset();
+#ifdef ALLOW_DEBUG
+  ignition_can_hook(NULL);
+#endif
 }

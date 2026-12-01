@@ -2,6 +2,9 @@
 #define SAFETY_IGNITION_H
 
 #include <stdbool.h>
+#ifdef ALLOW_DEBUG
+#include <stddef.h>
+#endif
 #include <stdint.h>
 
 #include "opendbc/safety/can.h"
@@ -10,7 +13,6 @@
 // read and reset by panda's firmware
 extern bool ignition_can;
 extern uint32_t ignition_can_cnt;
-void ignition_can_reset(void);
 void ignition_can_hook(const CANPacket_t *msg);
 
 // the counters are at most 4 bits, so this marks that no previous counter was seen
@@ -19,24 +21,27 @@ void ignition_can_hook(const CANPacket_t *msg);
 bool ignition_can = false;
 uint32_t ignition_can_cnt = 0U;
 
-// previous message counter per ignition message, IGNITION_NO_COUNTER if none was seen yet
-static uint8_t prev_counter_rivian = IGNITION_NO_COUNTER;
-static uint8_t prev_counter_tesla = IGNITION_NO_COUNTER;
-static uint8_t prev_counter_vw_meb = IGNITION_NO_COUNTER;
-static uint8_t prev_counter_psa[3] = {IGNITION_NO_COUNTER, IGNITION_NO_COUNTER, IGNITION_NO_COUNTER};
-
-void ignition_can_reset(void) {
-  ignition_can = false;
-  ignition_can_cnt = 0U;
-  prev_counter_rivian = IGNITION_NO_COUNTER;
-  prev_counter_tesla = IGNITION_NO_COUNTER;
-  prev_counter_vw_meb = IGNITION_NO_COUNTER;
-  for (int i = 0; i < 3; i++) {
-    prev_counter_psa[i] = IGNITION_NO_COUNTER;
-  }
-}
-
 void ignition_can_hook(const CANPacket_t *msg) {
+  // previous message counter per ignition message, IGNITION_NO_COUNTER if none was seen yet
+  static uint8_t prev_counter_rivian = IGNITION_NO_COUNTER;
+  static uint8_t prev_counter_tesla = IGNITION_NO_COUNTER;
+  static uint8_t prev_counter_vw_meb = IGNITION_NO_COUNTER;
+  static uint8_t prev_counter_psa[3] = {IGNITION_NO_COUNTER, IGNITION_NO_COUNTER, IGNITION_NO_COUNTER};
+
+#ifdef ALLOW_DEBUG
+  if (msg == NULL) {
+    ignition_can = false;
+    ignition_can_cnt = 0U;
+    prev_counter_rivian = IGNITION_NO_COUNTER;
+    prev_counter_tesla = IGNITION_NO_COUNTER;
+    prev_counter_vw_meb = IGNITION_NO_COUNTER;
+    for (int i = 0; i < 3; i++) {
+      prev_counter_psa[i] = IGNITION_NO_COUNTER;
+    }
+    return;
+  }
+#endif
+
   // GM exception
   if (msg_matches(msg, 0x1F1U, 0U, 8U)) {
     // SystemPowerMode (2=Run, 3=Crank Request)
