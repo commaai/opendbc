@@ -427,6 +427,48 @@ int safety_fwd_hook(int bus_num, int addr) {
   return destination_bus;
 }
 
+// the current copy's reply: data starts as msg's, returns the deadline in us, 0 for no reply
+static uint32_t reply_hook_copy(const CANPacket_t *msg, uint8_t *data) {
+  for (uint32_t i = 0U; i < CANPACKET_DATA_SIZE_MAX; i++) {
+    data[i] = msg->data[i];
+  }
+  uint32_t deadline_us = 0U;
+  // a reply is a send: none with a relay malfunction, as in tx_hook_copy
+  if (!safety.relay_malfunction && (safety_setup.current_hooks->reply != NULL)) {
+    deadline_us = safety_setup.current_hooks->reply(msg, data);
+  }
+  return deadline_us;
+}
+
+// Call after safety_rx_hook, with the same received frame. Returns the deadline in us after msg's receive by which
+// reply must be handed to the CAN hardware, or 0 for no reply. reply is msg with its data changed, on msg's bus; a reply that
+// can't make its deadline is dropped. Written whatever is returned. A reply goes out only if both copies make it.
+uint32_t safety_reply_hook(const CANPacket_t *msg, CANPacket_t *reply) {
+  uint8_t data_b[CANPACKET_DATA_SIZE_MAX];
+  safety_ts = microsecond_timer_get();
+  current_copy = &safety_b;
+  uint32_t deadline_b = reply_hook_copy(msg, data_b);
+  current_copy = &safety_a;
+  uint32_t deadline_us = reply_hook_copy(msg, reply->data);
+
+  bool same = deadline_us == deadline_b;
+  for (uint32_t i = 0U; i < CANPACKET_DATA_SIZE_MAX; i++) {
+    if (reply->data[i] != data_b[i]) {
+      same = false;
+    }
+  }
+
+  reply->fd = msg->fd;
+  reply->bus = msg->bus;
+  reply->data_len_code = msg->data_len_code;
+  reply->rejected = 0U;
+  reply->returned = 0U;
+  reply->extended = msg->extended;
+  reply->addr = msg->addr;
+  reply->checksum = 0U;
+  return safety_redundancy_check(same) ? deadline_us : 0U;
+}
+
 // 1Hz safety function called by main
 void safety_tick(void) {
   safety_ts = microsecond_timer_get();

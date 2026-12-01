@@ -65,6 +65,11 @@ class Footnote(Enum):
     "North and South America/Southeast Asia.",
     Column.MODEL,
   )
+  TRON_ALPHALONG = CarFootnote(
+    "Longitudinal control (alpha) works only while Pre-Collision Assist is switched off, which disables " +
+    "Automatic Emergency Braking (AEB) and brake support.",
+    Column.LONGITUDINAL,
+  )
 
 
 @dataclass
@@ -82,6 +87,9 @@ class FordCarDocs(CarDocs):
 
     if CP.carFingerprint in (CAR.FORD_F_150_MK14, CAR.FORD_F_150_LIGHTNING_MK1, CAR.FORD_EXPEDITION_MK4):
       self.setup_video = "https://www.youtube.com/watch?v=MewJc9LYp9M"
+
+    if CP.flags & FordFlags.TRON and CP.alphaLongitudinalAvailable:
+      self.footnotes.append(Footnote.TRON_ALPHALONG)
 
 
 @dataclass

@@ -3,6 +3,7 @@ import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
+from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LostLead, lead_holds, lead_request
 from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
@@ -48,6 +49,10 @@ class CarController(CarControllerBase):
     self.steer_alert_last = False
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
+    self.lead = None
+    self.lost_lead = LostLead()
+    self.lost_lead_cancel = False
+    self.engaged_last = False
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -59,8 +64,12 @@ class CarController(CarControllerBase):
     steer_alert = hud_control.visualAlert in (VisualAlert.steerRequired, VisualAlert.ldw)
     fcw_alert = hud_control.visualAlert == VisualAlert.fcw
 
+    # TRON alpha longitudinal: the truck follows a made-up lead, the camera signs ACCDATA
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      can_sends.extend(self.tron_lead(CC, CS))
+
     ### acc buttons ###
-    if CC.cruiseControl.cancel:
+    if CC.cruiseControl.cancel or self.lost_lead_cancel:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, cancel=True))
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.main, CS.buttons_stock_values, cancel=True))
     elif CC.cruiseControl.resume and (self.frame % CarControllerParams.BUTTONS_STEP) == 0:
@@ -110,8 +119,8 @@ class CarController(CarControllerBase):
       can_sends.append(fordcan.create_lka_msg(self.packer, self.CAN))
 
     ### longitudinal control ###
-    # send acc msg at 50Hz
-    if self.CP.openpilotLongitudinalControl and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
+    # send acc msg at 50Hz, not on TRON, where ACCDATA is signed
+    if self.CP.openpilotLongitudinalControl and not self.CP.flags & FordFlags.TRON and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
       accel = actuators.accel
       gas = accel
 
@@ -181,3 +190,25 @@ class CarController(CarControllerBase):
 
     self.frame += 1
     return new_actuators, can_sends
+
+  def tron_lead(self, CC, CS):
+    # the lead, under the Ford safety mode's gates, kept for the drive: parked and never closing while openpilot or
+    # cruise is disengaged, so a later engagement at any speed starts with the same lead
+    lead = None
+    engaged = CC.enabled and CS.out.cruiseState.enabled and not CS.out.brakePressed
+    # engaging slow behind a kept lead farther than the following gap for it: a new one is born in its place
+    if engaged and not self.engaged_last and CS.out.vEgo < LOW_SPEED and not lead_holds(self.lead, CS.out.vEgo, CS.acc_gap):
+      self.lead = None
+    self.engaged_last = engaged
+    if CS.pca_off and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
+      lead = lead_request(CC.actuators.accel, CS.out.vEgo, CS.out.cruiseState.speed, self.lead, CS.acc_gap, CS.stop_lamp,
+                          not CC.longActive, engaged)
+    self.lead = lead
+
+    # cancel cruise on a lost lead or no lead (Pre-Collision Assist on, no gap setting, too slow for a new one),
+    # until it is off: openpilot disengages
+    lost = self.lost_lead.update(lead is not None, CC.actuators.accel, CS.ford_accel, CS.out.vEgo, CS.out.cruiseState.speed,
+                                 not CC.longActive)
+    lost = lost or (CC.longActive and lead is None)
+    self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
+    return [] if lead is None else [fordcan.create_lead_request_msg(self.packer, self.CAN, lead)]
