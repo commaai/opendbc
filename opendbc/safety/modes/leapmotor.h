@@ -8,7 +8,7 @@
 // flag is set: then openpilot may also replace ADAS_LKA.ACC_ACCEL_REQ while stock ACC stays engaged.
 
 #define LEAPMOTOR_ADAS_LKA          0x83U   // TX: steering angle request (stock: front camera)
-#define LEAPMOTOR_VEHICLE_STATE     0xB6U   // RX from VCU: accelerator pedal, brake pressed
+#define LEAPMOTOR_VEHICLE_STATE     0xB6U   // RX from VCU: accelerator pedal, brake pressed; TX to the camera: resume tap
 #define LEAPMOTOR_POWERTRAIN_STATE  0xB7U   // RX from VCU: stock ACC engaged; TX to the camera: stalk-up cancel only
 #define LEAPMOTOR_WHEEL_SPEEDS      0x184U  // RX from ESC: wheel speeds
 #define LEAPMOTOR_EPS_STEERING      0x18DU  // RX from EPS: steering angle
@@ -31,6 +31,16 @@
 // The camera's request at or below this (-2.0 m/s^2) is passed on: openpilot may ask for more braking, not less
 #define LEAPMOTOR_ACCEL_STOCK_BRAKE 60
 #define LEAPMOTOR_FLAG_LONGITUDINAL_CONTROL 1U
+// Resume tap: after a stop behind a close lead the camera holds the car until the driver's accelerator, and cancels ACC
+// if the car moves without it. openpilot may show the camera an accelerator press (a copy of VEHICLE_STATE that the VCU
+// never sees) only with longitudinal control and controls allowed, at a standstill (0.5 m/s at most, in vehicle_speed's
+// units), with the brake released and no more pedal than LEAPMOTOR_TAP_MAX_PEDAL. Must match CarControllerParams.
+#define LEAPMOTOR_TAP_MAX_SPEED 500
+#define LEAPMOTOR_TAP_MAX_PEDAL 30U  // raw, 0.4 % per bit
+// The camera keeps the first frame of each VEHICLE_STATE counter and drops the repeat: copies that reached it just after
+// the car's frame of the same counter were all ignored. So the car's own frame is held back from the camera for this
+// long after each copy (openpilot sends one every 10 ms while it taps).
+#define LEAPMOTOR_TAP_FWD_BLOCK_US 30000U
 // openpilot builds its frame from a camera frame that can be older than the latest one the panda has seen: on 6 log
 // segments by 0 (88%), 1 (10%), 2 to 6 frames (0.4%). So the camera's last LEAPMOTOR_CAMERA_ACCEL_HISTORY requests
 // (160 ms at 50 Hz) count.
@@ -178,6 +188,19 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
     }
   }
 
+  // The resume tap, only as described at LEAPMOTOR_TAP_MAX_SPEED. The real brake and the copy's own bit must both be off.
+  if (msg->addr == LEAPMOTOR_VEHICLE_STATE) {
+    bool stopped = safety.vehicle_speed.max <= LEAPMOTOR_TAP_MAX_SPEED;
+    bool pedal_ok = msg->data[11] <= LEAPMOTOR_TAP_MAX_PEDAL;  // ACCEL_PEDAL
+    bool brake_bit = GET_BIT(msg, 99U);                         // BRAKE_PRESSED
+    tx = safety_setup.leapmotor_longitudinal && safety.controls_allowed && stopped && !safety.brake_pressed &&
+         !brake_bit && pedal_ok;
+    if (tx) {
+      safety.leapmotor_tap_sent = true;
+      safety.leapmotor_tap_last_ts = microsecond_timer_get();
+    }
+  }
+
   // The camera's copy of POWERTRAIN_STATE may only carry the stalk pushed up (STALK_PUSH = 3, cancel), while engaged
   if (msg->addr == LEAPMOTOR_POWERTRAIN_STATE) {
     bool cancel = (msg->data[5] & 0x3U) == 3U;
@@ -187,13 +210,25 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
   return tx;
 }
 
+// the car's VEHICLE_STATE is held back from the camera while openpilot taps (see LEAPMOTOR_TAP_FWD_BLOCK_US)
+static bool leapmotor_fwd_hook(int bus_num, int addr) {
+  bool block = false;
+  if ((bus_num == (int)LEAPMOTOR_MAIN_BUS) && (addr == (int)LEAPMOTOR_VEHICLE_STATE) && safety.leapmotor_tap_sent) {
+    block = safety_get_ts_elapsed(microsecond_timer_get(), safety.leapmotor_tap_last_ts) < LEAPMOTOR_TAP_FWD_BLOCK_US;
+  }
+  return block;
+}
+
 static safety_config leapmotor_init(uint16_t param) {
   safety_setup.leapmotor_longitudinal = GET_FLAG(param, LEAPMOTOR_FLAG_LONGITUDINAL_CONTROL);
   leapmotor_reset_camera_accel();
+  safety.leapmotor_tap_sent = false;
+  safety.leapmotor_tap_last_ts = 0U;
 
   static const CanMsg LEAPMOTOR_TX_MSGS[] = {
     {LEAPMOTOR_ADAS_LKA, LEAPMOTOR_MAIN_BUS, 32, .check_relay = true},           // ADAS_LKA (steering)
     {LEAPMOTOR_POWERTRAIN_STATE, LEAPMOTOR_CAM_BUS, 32, .check_relay = false},  // POWERTRAIN_STATE (cancel to camera)
+    {LEAPMOTOR_VEHICLE_STATE, LEAPMOTOR_CAM_BUS, 16, .check_relay = false},     // VEHICLE_STATE (resume tap to camera)
   };
 
   static const RxCheck leapmotor_rx_checks[] = {
@@ -225,6 +260,7 @@ const safety_hooks leapmotor_hooks = {
   .init = leapmotor_init,
   .rx = leapmotor_rx_hook,
   .tx = leapmotor_tx_hook,
+  .fwd = leapmotor_fwd_hook,
   .get_counter = leapmotor_get_counter,
   .get_checksum = leapmotor_get_checksum,
   .compute_checksum = leapmotor_compute_checksum,

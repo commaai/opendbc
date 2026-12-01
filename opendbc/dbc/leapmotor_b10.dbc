@@ -101,6 +101,15 @@ BO_ 182 VEHICLE_STATE: 16 XXX
  SG_ ACCEL_PEDAL : 88|8@1+ (0.4,0) [0|102] "%" XXX
  SG_ BRAKE_PRESSED : 99|1@1+ (1,0) [0|1] "" XXX
  SG_ GEAR : 101|2@1+ (1,0) [0|3] "" XXX
+ SG_ UNKNOWN_12 : 12|4@1+ (1,0) [0|15] "" XXX
+ SG_ UNKNOWN_16 : 16|16@1+ (1,0) [0|65535] "" XXX
+ SG_ UNKNOWN_32 : 32|16@1+ (1,0) [0|65535] "" XXX
+ SG_ UNKNOWN_48 : 48|16@1+ (1,0) [0|65535] "" XXX
+ SG_ UNKNOWN_64 : 64|16@1+ (1,0) [0|65535] "" XXX
+ SG_ UNKNOWN_80 : 80|8@1+ (1,0) [0|255] "" XXX
+ SG_ UNKNOWN_96 : 96|3@1+ (1,0) [0|7] "" XXX
+ SG_ UNKNOWN_100 : 100|1@1+ (1,0) [0|1] "" XXX
+ SG_ UNKNOWN_103 : 103|25@1+ (1,0) [0|33554431] "" XXX
 
 BO_ 390 BRAKE_PRESSURE: 32 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
@@ -173,6 +182,7 @@ CM_ SG_ 183 TORQUE_DEMAND "WEAK: rises with acceleration (r 0.78-0.84), but stay
 CM_ SG_ 182 ACCEL_PEDAL "CONFIRMED by 3 filmed presses in Park, peak 254 each. Scale 0.4 percent per count as in the Leapmotor T03 DBC, so 254 is about 100 percent. One-pedal mode was off for this test.";
 CM_ SG_ 182 BRAKE_PRESSED "CONFIRMED by 3 filmed presses in Park. Ends assist, as the driver says: both logged cases within 0.01 s. One-pedal mode was off for this test. Rarely on while slowing on earlier routes, which the driver says were almost always in one-pedal mode.";
 CM_ SG_ 182 GEAR "CONFIRMED by filmed shifts and the dashboard. Earlier routes agree: 1 moves only backward, 0 and 2 never move, 3 only forward.";
+CM_ SG_ 182 UNKNOWN_16 "Meaning unknown. The UNKNOWN_ fields only cover every bit of the frame, so that a copy sent to the camera keeps them all (see leapmotorcan.create_accel_tap).";
 CM_ SG_ 390 BRAKE_PRESSURE "INFERRED: bytes 2-5 are identical, peaks 51-57 on 3 filmed presses, near 0 otherwise. In filmed braking tests it stayed near 0 for much of the time the pedal was pressed, which suggests blended braking (regen first, friction later). Unit unknown.";
 CM_ SG_ 183 ASSIST_ENGAGED "INFERRED: 1 in all 15 assist periods on 5 routes, including 1 ACC-only period, 0 elsewhere while driving. Also matched a route not used in the search: on 0.6 s after the push, off 0.6 s after the cancel.";
 CM_ SG_ 589 ASSIST_ENGAGED_COPY "INFERRED: same behaviour as 0xB7 bit 30.";

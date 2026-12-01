@@ -15,6 +15,7 @@ from opendbc.safety.tests.common import CANPackerSafety, away_round, round_speed
 
 ADAS_LKA = 0x83
 POWERTRAIN_STATE = 0xB7
+VEHICLE_STATE = 0xB6
 # ADAS_LKA.LCC_RAMP bounds while steering, as in leapmotor.h
 LCC_RAMP_IDLE = 0x7801
 LCC_RAMP_DEEPEST = 0x4A5D
@@ -121,7 +122,7 @@ REAL_FRAMES = {  # 20 consecutive frames per message from a 2025 global B10, rou
 class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   RELAY_MALFUNCTION_ADDRS = {0: (ADAS_LKA,)}
   FWD_BLACKLISTED_ADDRS = {2: [ADAS_LKA]}
-  TX_MSGS = [[ADAS_LKA, 0], [POWERTRAIN_STATE, 2]]
+  TX_MSGS = [[ADAS_LKA, 0], [POWERTRAIN_STATE, 2], [VEHICLE_STATE, 2]]
 
   MAIN_BUS = 0
 
@@ -222,6 +223,25 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
 
         # recover
         self.assertTrue(self._tx(self._angle_cmd_msg(0, True)))
+
+  def _tap_msg(self, pedal_raw: int, brake_bit: bool = False):
+    # own packer: the copy must not advance the counter of the car's VEHICLE_STATE, or its next frame is rejected
+    if not hasattr(self, "tap_packer"):
+      self.tap_packer = CANPackerSafety("leapmotor_b10")
+    return self.tap_packer.make_can_msg_safety("VEHICLE_STATE", 2, {"ACCEL_PEDAL": pedal_raw * 0.4, "BRAKE_PRESSED": brake_bit})
+
+  def _set_speed(self, speed):
+    for _ in range(10):
+      self.assertTrue(self._rx(self._speed_msg(speed)))
+
+  def test_resume_tap_needs_longitudinal(self):
+    # without openpilot longitudinal control, never
+    if self.SAFETY_PARAM & LeapmotorSafetyFlags.LONG_CONTROL:
+      return
+    self._set_speed(0)
+    for allowed in (False, True):
+      self.safety.set_controls_allowed(allowed)
+      self.assertFalse(self._tx(self._tap_msg(30)))
 
   def test_cancel_only(self):
     # the camera copy of POWERTRAIN_STATE may only carry the stalk-up cancel, and only while stock ACC is engaged
@@ -340,6 +360,57 @@ class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAc
       self.assertTrue(self._tx(self._accel_msg(-3.5)))
       self.assertEqual(not hard, self._tx(self._accel_msg(camera_accel + 0.05)), camera_accel)
       self.assertEqual(not hard, self._tx(self._accel_msg(1.0)), camera_accel)
+
+  def test_resume_tap(self):
+    # the camera copy of VEHICLE_STATE: only with controls allowed, at a standstill, with the brake released and at most
+    # LEAPMOTOR_TAP_MAX_PEDAL (raw 30, 12%)
+    for allowed in (False, True):
+      for speed in (0., 0.5, 0.6, 5.):
+        for brake in (False, True):
+          for brake_bit in (False, True):
+            for pedal_raw in (0, 13, 30, 31, 254):
+              self.safety.set_controls_allowed(allowed)
+              self._set_speed(speed)
+              self.assertTrue(self._rx(self._user_brake_msg(brake)))
+              self.safety.set_controls_allowed(allowed)
+              expected = allowed and speed <= 0.5 and not brake and not brake_bit and pedal_raw <= 30
+              self.assertEqual(expected, self._tx(self._tap_msg(pedal_raw, brake_bit)),
+                               (allowed, speed, brake, brake_bit, pedal_raw))
+
+  def test_resume_tap_speed_boundary(self):
+    # 0.500 m/s is a standstill for the tap, 0.501 m/s is not (vehicle_speed in mm/s: 1.80 km/h on every wheel is 500,
+    # one wheel at 1.81 km/h makes the mean 1.8025 km/h, 501)
+    self.safety.set_controls_allowed(True)
+    for rr, allowed in ((1.80, True), (1.81, False)):
+      values = {"WHEEL_SPEED_FL": 1.80, "WHEEL_SPEED_FR": 1.80, "WHEEL_SPEED_RL": 1.80, "WHEEL_SPEED_RR": rr}
+      for _ in range(10):
+        self.assertTrue(self._rx(self.packer.make_can_msg_safety("WHEEL_SPEEDS", self.MAIN_BUS, values)))
+      self.assertEqual(allowed, self._tx(self._tap_msg(30)), rr)
+
+  def test_resume_tap_speed_history(self):
+    # any recent speed sample above the limit blocks it
+    self.safety.set_controls_allowed(True)
+    self._set_speed(0)
+    self.assertTrue(self._tx(self._tap_msg(30)))
+    self.assertTrue(self._rx(self._speed_msg(0.6)))
+    self.assertTrue(self._rx(self._speed_msg(0)))
+    self.assertFalse(self._tx(self._tap_msg(30)))
+
+  def test_resume_tap_holds_back_the_car_frame(self):
+    # while openpilot taps, the car's own VEHICLE_STATE does not reach the camera, for 30 ms after each copy
+    self.safety.set_controls_allowed(True)
+    self._set_speed(0)
+    self.safety.set_timer(1_000_000)
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, VEHICLE_STATE))
+    self.assertTrue(self._tx(self._tap_msg(30)))
+    for dt, fwd in ((0, -1), (29_999, -1), (30_000, 2), (100_000, 2)):
+      self.safety.set_timer(1_000_000 + dt)
+      self.assertEqual(fwd, self.safety.safety_fwd_hook(0, VEHICLE_STATE), dt)
+      self.assertEqual(2, self.safety.safety_fwd_hook(0, POWERTRAIN_STATE), dt)
+    # a copy the safety blocks does not hold anything back
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._tx(self._tap_msg(30)))
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, VEHICLE_STATE))
 
   def test_stock_brake_floor_ramp(self):
     # the camera starts braking hard: openpilot, a frame behind, still sent its own request when it saw -1.95
