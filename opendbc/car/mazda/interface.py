@@ -4,7 +4,9 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.mazda.carcontroller import CarController
 from opendbc.car.mazda.carstate import CarState
-from opendbc.car.mazda.values import CAR, LKAS_LIMITS
+from opendbc.car.mazda.radar_session import radar_session_request
+from opendbc.car.mazda.values import CAR, LKAS_LIMITS, MazdaSafetyFlags
+from opendbc.car.uds import SESSION_TYPE
 
 
 class CarInterface(CarInterfaceBase):
@@ -16,6 +18,12 @@ class CarInterface(CarInterfaceBase):
     ret.brand = "mazda"
     ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.mazda)]
     ret.radarUnavailable = True
+    ret.alphaLongitudinalAvailable = candidate == CAR.MAZDA_CX5_2022
+    ret.openpilotLongitudinalControl = ret.alphaLongitudinalAvailable and alpha_long and not is_release
+    if ret.openpilotLongitudinalControl:
+      ret.safetyConfigs[0].safetyParam |= MazdaSafetyFlags.LONGITUDINAL.value
+      ret.longitudinalActuatorDelay = 0.5
+      ret.stopAccel = -1.0
 
     ret.dashcamOnly = candidate not in (CAR.MAZDA_CX5_2022, CAR.MAZDA_CX9_2021)
 
@@ -30,3 +38,8 @@ class CarInterface(CarInterfaceBase):
     ret.centerToFront = ret.wheelbase * 0.41
 
     return ret
+
+  @staticmethod
+  def deinit(CP, can_recv, can_send):
+    if CP.openpilotLongitudinalControl:
+      can_send([radar_session_request(SESSION_TYPE.DEFAULT)])
