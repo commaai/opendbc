@@ -337,7 +337,7 @@ class CAR(Platforms):
     flags=ToyotaFlags.UNSUPPORTED_DSU,
   )
   LEXUS_IS_TSS2 = ToyotaTSS2PlatformConfig(
-    [ToyotaCarDocs("Lexus IS 2022-24")],
+    [ToyotaCarDocs("Lexus IS 2022-25")],
     LEXUS_IS.specs,
   )
   LEXUS_NX = PlatformConfig(
