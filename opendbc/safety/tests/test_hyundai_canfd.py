@@ -104,6 +104,14 @@ class TestHyundaiCanfdBase(hyundai_common.HyundaiButtonBase, common.CarSafetyTes
     self._rx(self.packer.make_can_msg_safety("SCC_CONTROL", self.SCC_BUS, {"ACCMode": 2}))
     self.assertTrue(self.safety.get_cruise_engaged_prev())
 
+  def test_ccnc_tx(self):
+    # the ccNC messages are only allowed with CANFD_CCNC, also without controls allowed
+    ccnc = bool(self.SAFETY_PARAM & HyundaiSafetyFlags.CANFD_CCNC)
+    for msg, bus in (("CCNC_0x161", 0), ("CCNC_0x162", 0), ("MDPS", 2)):
+      for controls_allowed in (True, False):
+        self.safety.set_controls_allowed(controls_allowed)
+        self.assertEqual(ccnc, self._tx(self.packer.make_can_msg_safety(msg, bus, {})))
+
 
 class TestHyundaiCanfdLFASteeringBase(TestHyundaiCanfdBase):
 
@@ -118,7 +126,7 @@ class TestHyundaiCanfdLFASteeringBase(TestHyundaiCanfdBase):
   @classmethod
   def setUpClass(cls):
     super().setUpClass()
-    if cls.__name__ in ("TestHyundaiCanfdLFASteering", "TestHyundaiCanfdLFASteeringAltButtons"):
+    if cls.__name__ in ("TestHyundaiCanfdLFASteering", "TestHyundaiCanfdLFASteeringAltButtons", "TestHyundaiCanfdLFASteeringCcnc"):
       raise unittest.SkipTest
 
   @property
@@ -172,6 +180,23 @@ class TestHyundaiCanfdLFASteeringAltButtonsBase(TestHyundaiCanfdLFASteeringBase)
 @parameterized_class(ALL_GAS_EV_HYBRID_COMBOS)
 class TestHyundaiCanfdLFASteeringAltButtons(TestHyundaiCanfdLFASteeringAltButtonsBase):
   pass
+
+
+# ccNC with LFA steering, e.g. the 2026 Kia Carnival without HDA II: camera SCC and alt buttons,
+# the camera's cluster HUD and the MDPS status it receives are replaced
+@parameterized_class([c for c in ALL_GAS_EV_HYBRID_COMBOS if c["SCC_BUS"] == 2])
+class TestHyundaiCanfdLFASteeringCcnc(TestHyundaiCanfdLFASteeringAltButtonsBase):
+
+  TX_MSGS = [[0x12A, 0], [0x1A0, 0], [0x1CF, 2], [0x1E0, 0], [0x161, 0], [0x162, 0], [0xEA, 2]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x12A, 0x1E0, 0x161, 0x162), 2: (0xEA,)}  # LFA, LFAHDA_CLUSTER, CCNC HUD, MDPS
+  FWD_BLACKLISTED_ADDRS = {2: [0x12A, 0x1E0, 0x161, 0x162], 0: [0xEA]}
+
+  @property
+  def SAFETY_PARAM(self):
+    return HyundaiSafetyFlags.CANFD_ALT_BUTTONS | HyundaiSafetyFlags.CANFD_CCNC | self.EXTRA_SAFETY_PARAM
+
+  def test_adrv_0x160_not_allowed(self):
+    self.assertFalse(self._tx(self.packer.make_can_msg_safety("ADRV_0x160", 0, {})))
 
 
 class TestHyundaiCanfdLKASteeringEV(TestHyundaiCanfdBase):
