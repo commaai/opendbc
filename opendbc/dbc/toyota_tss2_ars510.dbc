@@ -128,9 +128,8 @@ BO_ 1664 OBJECT_STREAM: 8 XXX
  SG_ LONG_DIST : 15|13@0+ (0.03125,0) [0|255.96875] "m" XXX
  SG_ LAT_DIST : 18|11@0- (0.015,0) [-15.36|15.345] "m" XXX
  SG_ SPEED : 39|10@0+ (0.15,-76.8) [-76.8|76.65] "m/s" XXX
- SG_ STATIONARY : 40|1@0+ (1,0) [0|1] "" XXX
- SG_ ONCOMING : 41|1@0+ (1,0) [0|1] "" XXX
- SG_ SEEN_MOVING : 43|1@0+ (1,0) [0|1] "" XXX
+ SG_ CLASS : 45|3@0+ (1,0) [0|7] "" XXX
+ SG_ MOTION_STATE : 42|3@0+ (1,0) [0|7] "" XXX
  SG_ LAT_SPEED : 55|8@0+ (0.15,-19.2) [-19.2|19.05] "m/s" XXX
 
 CM_ "Continental ARS510 front radar, radar bus. Used on the radar-ACC platforms: RAV4 2022-25 (fwdRadar 8821F0R01100, 8821F0R03100), C-HR 2021-22 (8821FF4102xx-0500) and Yaris (8821F0D0xxxx). The 0x80 object list and 0x85 metadata record are ISO-TP transfers (740 and 144 bytes, CRC32-protected; flow control on 0x81 / 0x86) and are not described here; neither are values that need a computation across frames or signals (a summary's speed from its range slope, LAT_DIST's hidden 13th bit), which the comments explain instead. The radar interface reads ACC_TARGET_1-3 (STATE, REL_SPEED, TARGET_ID, LONG_DIST, LAT_DIST, PRESENT, TIMESTAMP); the other messages and signals are documented for completeness, decoded from recorded drives on two RAV4s and checked on the C-HR and Yaris test routes. Comments say where a unit or meaning is approximate. Camera-sent frames on this bus (0x101, 0x102, 0x180, 0x197, 0x210, 0x240-0x248, 0x24D, 0x500, 0x501) and the constant 0x103 and 0x23D (all zero) and 0x198 (0x10; 0x90 while RADAR_FAULT is set) are left out.";
@@ -201,10 +200,11 @@ CM_ SG_ 1664 SELECTOR "0 / 1 mostly stationary objects, 3 mostly same-direction 
 CM_ SG_ 1664 LONG_DIST "Longitudinal distance.";
 CM_ SG_ 1664 LAT_DIST "Lateral position, left positive; covers +-15.36 m.";
 CM_ SG_ 1664 SPEED "Speed over ground; 0 for stationary objects.";
-CM_ SG_ 1664 STATIONARY "1 for a stationary object.";
-CM_ SG_ 1664 ONCOMING "1 for an oncoming object.";
-CM_ SG_ 1664 SEEN_MOVING "1 once the object has been seen moving (with STATIONARY: a stopped vehicle).";
+CM_ SG_ 1664 CLASS "Target class, exact copy of ACC_TARGET_3.CLASS: 0 narrow stationary, 1 car, 2 truck, 4 unclassified, 5 crossing, 6 wide stationary, 7 idle.";
+CM_ SG_ 1664 MOTION_STATE "3-bit motion state: 0 moving forward, 1 stationary, 2 oncoming, 3 crossing right, 4 crossing left, 6 stopped after moving; 5 and 7 never observed.";
 CM_ SG_ 1664 LAT_SPEED "Lateral speed over ground, left positive (about 0.13-0.18 m/s per code, nominal 0.15).";
 VAL_ 565 STATE 15 "STARTUP" 5 "TARGET" 1 "NO_TARGET" ;
 VAL_ 569 CLASS 0 "STATIONARY_NARROW" 1 "CAR" 2 "TRUCK" 4 "UNCLASSIFIED" 5 "CROSSING" 6 "STATIONARY_WIDE" 7 "NO_TARGET" 15 "STARTUP" ;
 VAL_ 569 STATE 1 "TARGET" 2 "NO_TARGET" ;
+VAL_ 1664 CLASS 0 "STATIONARY_NARROW" 1 "CAR" 2 "TRUCK" 4 "UNCLASSIFIED" 5 "CROSSING" 6 "STATIONARY_WIDE" 7 "NO_TARGET" ;
+VAL_ 1664 MOTION_STATE 0 "MOVING" 1 "STATIONARY" 2 "ONCOMING" 3 "CROSSING_RIGHT" 4 "CROSSING_LEFT" 6 "STOPPED" ;
