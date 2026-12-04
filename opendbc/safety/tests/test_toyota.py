@@ -415,6 +415,26 @@ def fix_toyota_checksum(msg):
   return address, bytes(payload), bus
 
 
+TSS3_DRIVER_UNLATCHED = bytes.fromhex("0000554000000000")
+
+
+def tss3_buttons_msg(*buttons: str, mirror_valid: bool = True):
+  # each of RES, SET and CANCEL is pressed only while its inverted mirror is clear
+  values = {f"{button}_BUTTON_MIRROR_N": 1 for button in ("RES", "SET", "CANCEL")}
+  for button in buttons:
+    values[f"{button}_BUTTON"] = 1
+    if button != "MAIN":
+      values[f"{button}_BUTTON_MIRROR_N"] = int(not mirror_valid)
+  address, dat, bus = TSS3_PACKER.make_can_msg("CRUISE_BUTTONS", 0, values)
+  return libsafety_py.make_CANPacket(address, bus, dat)
+
+
+def tss3_cruise_display(active: bool, initialized: bool, set_speed: int, distance: int) -> bytes:
+  # as the car controller builds it
+  return bytes((0xC0 if active else 0xA0, 0x10 if initialized else 0, set_speed, 0x90 if active else 0x48, 0x80,
+                (distance << 5) | (0x10 if active else 0x08), 0xA0, 0x80))
+
+
 # FRC CONTROL_REQUESTs recorded around a PCS event: stock ACC braking, then two PCS braking frames
 TSS3_FRC_08A = bytes.fromhex("0000000880002d47f0605ef0607fff007fff000c4000100000000a00fc472d50")
 TSS3_FRC_PCS_08A = (bytes.fromhex("0000000cc0002d8bf0605ef0607fff007fff000b4000100000000b003a194b8d"),
@@ -709,14 +729,22 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
     self.assertTrue(self._publish(request))
 
   def test_request_schema(self):
-    request = self._application()
-    flips = [(index, 0x01) for index in (0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 20, 22, 23, 25, 27)] + [(21, 0x40), (21, 0x80)]
-    flips += [(20, 0x40), (20, 0x80), (20, 0xC0)]
-    for index, bit in flips:
-      data = bytearray(request)
-      data[index] ^= bit
-      self.assertFalse(self._request(bytes(data)), (index, bit))
-    self.assertTrue(self._request(request))
+    # with lateral and longitudinal control allowed, so each field is checked rather than the controls
+    self.safety.set_controls_allowed(True)
+    for lat_active in (False, True):
+      request = self._application(lat_active=lat_active)
+      flips = [(index, 0x01) for index in (0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 20, 22, 23, 25, 27)] + [(21, 0x40), (21, 0x80)]
+      flips += [(20, 0x40), (20, 0x80), (20, 0xC0)]
+      # LATERAL_REQUEST_ID must match LATERAL_ASSIST_GAIN, and the upper and lower accel requests must match
+      flips += [(21, 0x01), (24, 0x01), (9, 0x01), (12, 0x01)]
+      for index, bit in flips:
+        data = bytearray(request)
+        data[index] ^= bit
+        if index < 7:
+          # keep the checksum valid, so the field itself is checked
+          data[:8] = fix_toyota_checksum((0x08A, bytes(data[:8]), 0))[1]
+        self.assertFalse(self._request(bytes(data)), (lat_active, index, bit))
+      self.assertTrue(self._request(request))
 
   def test_request_fragments(self):
     request = self._application()
@@ -737,6 +765,10 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
     for data in (bytes((0x7F, 1, 2, 3, 4, 5, 6, 7)), bytes((0xC0, 1, 2, 3, 4, 5, 6, 7))):
       self.assertFalse(self.safety.safety_tx_hook(libsafety_py.make_CANPacket(0x777, 0, data)))
 
+    fd = libsafety_py.make_CANPacket(0x777, 0, bytes(frames[0][0].data)[:8])
+    fd[0].fd = 1
+    self.assertFalse(self.safety.safety_tx_hook(fd))
+
     self.assertTrue(all(self.safety.safety_tx_hook(f) for f in frames))
 
   def test_admin_msgs(self):
@@ -747,6 +779,9 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
       data[index] ^= 1
       self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x777, 1, bytes(data))), index)
     self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x777, 1, bytes((7, 0xC9, 0xA8, 2, 0, 0, 0, 0)))))
+    fd = self._admin_msg(True)
+    fd[0].fd = 1
+    self.assertFalse(self._tx(fd))
 
   def test_gas_pressed_does_not_block_accel(self):
     # 0x08A must never stop, the brake ECU arbitrates driver gas
@@ -803,6 +838,78 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
       msg = libsafety_py.make_CANPacket(0x412, 0, bytes(8))
       msg[0].fd = fd
       self.assertEqual(self._tx(msg), not fd)
+
+  def test_driver_unlatched(self):
+    for fd in (False, True):
+      msg = libsafety_py.make_CANPacket(0x2E5, 2, TSS3_DRIVER_UNLATCHED)
+      msg[0].fd = fd
+      self.assertEqual(self._tx(msg), not fd)
+
+    for index in range(8):
+      for bit in range(8):
+        data = bytearray(TSS3_DRIVER_UNLATCHED)
+        data[index] ^= 1 << bit
+        self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x2E5, 2, bytes(data))), (index, bit))
+
+  def test_cruise_display(self):
+    for active, initialized in ((True, True), (False, True), (False, False)):
+      for set_speed in ((0, 50, 255) if initialized else (0,)):
+        for distance in range(1, 5):
+          frame = tss3_cruise_display(active, initialized, set_speed, distance)
+          with self.subTest(frame=frame.hex()):
+            for fd in (False, True):
+              msg = libsafety_py.make_CANPacket(0x251, 0, frame)
+              msg[0].fd = fd
+              self.assertEqual(self._tx(msg), not fd)
+
+            for index in range(8):
+              for bit in range(8):
+                data = bytearray(frame)
+                data[index] ^= 1 << bit
+                # the set speed is free once initialized, an available display may drop or gain its initialization
+                # without a set speed, and the distance is 1-4
+                expected = ((index == 2 and initialized) or
+                            (index == 1 and bit == 4 and not active and set_speed == 0) or
+                            (index == 5 and bit >= 5 and 1 <= (data[5] >> 5) <= 4))
+                self.assertEqual(self._tx(libsafety_py.make_CANPacket(0x251, 0, bytes(data))), expected, (index, bit))
+
+  def test_enable_on_set_resume_release(self):
+    for button in ("SET", "RES"):
+      for mirror_valid in (True, False):
+        with self.subTest(button=button, mirror_valid=mirror_valid):
+          self.safety.set_controls_allowed(False)
+          self._rx(tss3_buttons_msg())
+          for _ in range(2):
+            self._rx(tss3_buttons_msg(button, mirror_valid=mirror_valid))
+            self.assertFalse(self.safety.get_controls_allowed())
+          self._rx(tss3_buttons_msg())
+          self.assertEqual(self.safety.get_controls_allowed(), mirror_valid)
+
+  def test_cancel_button(self):
+    for mirror_valid in (True, False):
+      with self.subTest(mirror_valid=mirror_valid):
+        self.safety.set_controls_allowed(True)
+        self._rx(tss3_buttons_msg("CANCEL", mirror_valid=mirror_valid))
+        self.assertEqual(self.safety.get_controls_allowed(), not mirror_valid)
+        self._rx(tss3_buttons_msg())
+
+  def test_cancel_overrides_set_resume(self):
+    for button in ("SET", "RES"):
+      with self.subTest(button=button):
+        self.safety.set_controls_allowed(True)
+        self._rx(tss3_buttons_msg(button, "CANCEL"))
+        self.assertFalse(self.safety.get_controls_allowed())
+        self._rx(tss3_buttons_msg())
+        self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_main_button_toggles_controls(self):
+    self._rx(tss3_buttons_msg())
+    for allowed in (True, False, True):
+      for _ in range(2):
+        self._rx(tss3_buttons_msg("MAIN"))
+        self.assertEqual(self.safety.get_controls_allowed(), allowed)
+      self._rx(tss3_buttons_msg())
+      self.assertEqual(self.safety.get_controls_allowed(), allowed)
 
   def _user_brake_msg(self, brake):
     return self.packer.make_can_msg_safety("BRAKE_MODULE", 0, {"BRAKE_PRESSED": brake})
@@ -869,7 +976,7 @@ class TestToyotaTss3SafetyStockLongitudinal(ToyotaTss3SafetyBase):
     self._rx_stock(self.STOCK_08A)
     self.assertTrue(self.safety.safety_tx_hook(self._admin_msg(True)))
 
-    flips = [(index, 0x01) for index in (3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 17, 20, 22, 23, 27)] + [(21, 0x80), (26, 0x80)]
+    flips = [(index, 0x01) for index in (3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 17, 20, 22, 23, 25, 27)] + [(21, 0x80), (26, 0x80)]
     for index, bit in flips:
       with self.subTest(index=index, bit=bit):
         request = bytearray(self._host_request())
@@ -916,6 +1023,18 @@ class TestToyotaTss3SafetyStockLongitudinal(ToyotaTss3SafetyBase):
       request = self._host_request(request_sequence=request_sequence)
       self.assertTrue(self._request(request))
       self.assertTrue(self._publish(request))
+
+  def test_buttons_do_not_engage(self):
+    # stock longitudinal follows the FRC's cruise state
+    for button in ("SET", "RES", "MAIN"):
+      with self.subTest(button=button):
+        self._rx(tss3_buttons_msg(button))
+        self._rx(tss3_buttons_msg())
+        self.assertFalse(self.safety.get_controls_allowed())
+
+  def test_openpilot_longitudinal_msgs_blocked(self):
+    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x2E5, 2, TSS3_DRIVER_UNLATCHED)))
+    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x251, 0, tss3_cruise_display(True, True, 50, 2))))
 
 
 if __name__ == "__main__":
