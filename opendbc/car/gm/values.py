@@ -32,31 +32,35 @@ class CarControllerParams:
   ACCEL_MAX = 2.  # m/s^2
   ACCEL_MIN = -4.  # m/s^2
 
+  AERO_DRAG_COEFF = 0.0003  # 1/m (0.5 * rho * Cd * A / m), aero drag decel = AERO_DRAG_COEFF * v^2; similar across platforms
+  BRAKE_PER_ACCEL = 100.  # command per m/s^2 of braking; brake module tracks and handles road grade/regen/engine braking
+
   def __init__(self, CP):
-    # Gas/brake lookups
     self.MAX_BRAKE = 400  # ~ -4.0 m/s^2 with regen
 
     if CP.carFingerprint in (CAMERA_ACC_CAR | SDGM_CAR):
       self.MAX_GAS = 1346.0
       self.MAX_ACC_REGEN = -540.0
       self.INACTIVE_REGEN = -500.0
-      # Camera ACC vehicles have no regen while enabled.
-      # Camera transitions to MAX_ACC_REGEN from zero gas and uses friction brakes instantly
-      max_regen_acceleration = 0.
-
     else:
       self.MAX_GAS = 1018.0  # Safety limit, not ACC max. Stock ACC >2042 from standstill.
       self.MAX_ACC_REGEN = -650.0  # Max ACC regen is slightly less than max paddle regen
       self.INACTIVE_REGEN = -650.0
-      # ICE has much less engine braking force compared to regen in EVs,
-      # lower threshold removes some braking deadzone
-      max_regen_acceleration = -1. if CP.carFingerprint in EV_CAR else -0.1
 
-    self.GAS_LOOKUP_BP = [max_regen_acceleration, 0., self.ACCEL_MAX]
-    self.GAS_LOOKUP_V = [self.MAX_ACC_REGEN, 0., self.MAX_GAS]
-
-    self.BRAKE_LOOKUP_BP = [self.ACCEL_MIN, max_regen_acceleration]
-    self.BRAKE_LOOKUP_V = [self.MAX_BRAKE, 0.]
+    # Commanded axle torque (Nm) per m/s^2 of wheel acceleration
+    axle_torque_per_accel = {
+      CAR.CHEVROLET_BOLT_EUV: 580.,
+      CAR.CHEVROLET_VOLT: 590.,
+      CAR.CHEVROLET_TRAILBLAZER: 600.,
+      CAR.CHEVROLET_EQUINOX: 630.,
+      CAR.BUICK_LACROSSE: 730.,
+      CAR.GMC_ACADIA: 880.,
+      CAR.CADILLAC_ESCALADE: 1100.,
+      CAR.CHEVROLET_SILVERADO: 1110.,
+      CAR.CADILLAC_ESCALADE_ESV: 1100.,
+      CAR.CADILLAC_ESCALADE_ESV_2019: 1100.,
+    }
+    self.AXLE_TORQUE_PER_ACCEL = axle_torque_per_accel.get(CP.carFingerprint, min(axle_torque_per_accel.values()))
 
 
 class GMSafetyFlags(IntFlag):
