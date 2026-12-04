@@ -64,6 +64,13 @@ class CarState(CarStateBase):
     self.tss3_request_loss_frames = 0
     self.tss3_acc_faulted = False
 
+  def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
+    # TSS3 openpilot longitudinal: panda safety also toggles engagement on the rising edge of MAIN
+    if self.CP.flags & ToyotaFlags.TSS3 and not self.CP.pcmCruise:
+      if any(b.type == ButtonType.mainCruise and b.pressed for b in buttonEvents):
+        return True
+    return super().update_button_enable(buttonEvents)
+
   def _update_angle_offset(self, ret, cp, angle):
     # Offset seems to be invalid for large steering angles and high angle rates
     if abs(ret.steeringAngleDeg) < 90 and abs(ret.steeringRateDeg) < 100 and cp.can_valid:
