@@ -22,7 +22,7 @@ class RadarSession:
     self.restoring = False
     self.failed = False
 
-  def update(self, frame, *, parked, stock_engaged, camera_ready, bus_healthy, radar_age, response):
+  def update(self, frame, *, stock_engaged, camera_ready, bus_healthy, radar_age, response):
     if self.restore_until:
       self.acknowledged |= response is True
       self.restoring = self.acknowledged and radar_age >= 5 and frame < self.restore_until
@@ -38,7 +38,7 @@ class RadarSession:
     elif self.request_frame is not None:
       if response is not None:
         self.acknowledged = response
-      if not (parked and camera_ready and bus_healthy) or stock_engaged or response is False or \
+      if not (camera_ready and bus_healthy) or stock_engaged or response is False or \
          frame - self.request_frame >= RADAR_REQUEST_TIMEOUT:
         self.request_frame = None
         self.restore_until = frame + RADAR_REQUEST_TIMEOUT
@@ -50,7 +50,7 @@ class RadarSession:
         self.replacing = True
       elif not self.acknowledged and (frame - self.request_frame) % RADAR_KEEPALIVE_STEP == 0:
         return radar_session_request(uds.SESSION_TYPE.PROGRAMMING)
-    elif not self.failed and parked and not stock_engaged and camera_ready and bus_healthy and radar_age < RADAR_STOCK_FRESH:
+    elif not self.failed and not stock_engaged and camera_ready and bus_healthy and radar_age < RADAR_STOCK_FRESH:
       # Mazda radar rejects CommunicationControl (UDS 0x28). The programming session silences it,
       # including AEB and FCW. Require a live stock radar before requesting ownership.
       self.request_frame = frame

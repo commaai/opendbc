@@ -9,7 +9,6 @@ from opendbc.car.mazda.values import DBC, LKAS_LIMITS
 
 ButtonType = structs.CarState.ButtonEvent.Type
 CAMERA_FRESH_FRAMES = 150  # CAM_LANEINFO is about 2 Hz
-CAMERA_SETTLE_FRAMES = 100  # 1 s after the forward camera finishes booting
 
 
 class CarState(CarStateBase):
@@ -31,7 +30,7 @@ class CarState(CarStateBase):
     self.radar_age = RADAR_STOCK_FRESH
     self.main_bus_age = RADAR_STOCK_FRESH
     self.camera_age = CAMERA_FRESH_FRAMES
-    self.camera_settled_frames = 0
+    self.camera_ready = False
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -149,8 +148,7 @@ class CarState(CarStateBase):
     self.camera_age = 0 if cp_cam.vl_all["CAM_LANEINFO"]["NO_ERR_BIT"] else self.camera_age + 1
     camera = cp_cam.vl["CAM_LANEINFO"]
     camera_fresh = self.camera_age < CAMERA_FRESH_FRAMES
-    settled = camera_fresh and not (camera["NO_ERR_BIT"] or camera["ERR_BIT"])
-    self.camera_settled_frames = self.camera_settled_frames + 1 if settled else 0
+    self.camera_ready = camera_fresh and not (camera["NO_ERR_BIT"] or camera["ERR_BIT"])
     self.hbc_request = camera_fresh and bool(camera["BIT2"])
 
     self.radar_response = None

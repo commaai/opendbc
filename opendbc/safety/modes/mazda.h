@@ -140,9 +140,9 @@ static bool mazda_radar_track_msg_valid(const CANPacket_t *msg) {
 
 static bool mazda_radar_diagnostic_msg_valid(const CANPacket_t *msg) {
   uint32_t payload = GET_BYTES_BE(msg, 0, 4);
-  bool parked = safety.mazda_speed_seen && (safety_get_ts_elapsed(safety_ts, safety.mazda_speed_ts) < 150000U) &&
-                !safety.vehicle_moving && !safety.cruise_engaged_prev;
-  bool allowed = (payload == 0x023e8000U) || (payload == 0x02100100U) || ((payload == 0x02100200U) && parked);
+  bool can_take_over = safety.mazda_speed_seen && (safety_get_ts_elapsed(safety_ts, safety.mazda_speed_ts) < 150000U) &&
+                       !safety.cruise_engaged_prev;
+  bool allowed = (payload == 0x023e8000U) || (payload == 0x02100100U) || ((payload == 0x02100200U) && can_take_over);
   return allowed && (GET_BYTES_BE(msg, 4, 4) == 0U);
 }
 

@@ -129,10 +129,9 @@ class TestMazdaLongitudinalSafety(common.LongitudinalAccelSafetyTest, TestMazdaS
   def test_radar_diagnostics(self):
     program = make_msg(0, 0x764, dat=bytes.fromhex("0210020000000000"))
     self.assertFalse(self._tx(program))
-    self._rx(self._speed_msg(1))
-    self.assertFalse(self._tx(program))
-    self._rx(self._speed_msg(0))
-    self.assertTrue(self._tx(program))
+    for speed in (0, 45):
+      self._rx(self._speed_msg(speed))
+      self.assertTrue(self._tx(program))
     self._rx(self._pcm_status_msg(True))
     self.assertFalse(self._tx(program))
     self._rx(self._pcm_status_msg(False))
