@@ -51,6 +51,10 @@ class RadarInterface(RadarInterfaceBase):
     if self.rcp is None or not self.CP.flags & ToyotaFlags.TSS3:
       return super().update(can_strings)
 
+    # like CANParser.update, also accept a single (nanos, frames) entry
+    if can_strings and not isinstance(can_strings[0], list | tuple):
+      can_strings = [can_strings]
+
     ret = None
     for nanos, frames in can_strings:
       start = 0
