@@ -111,12 +111,14 @@ class TestMazdaLongitudinalSafety(common.LongitudinalAccelSafetyTest, TestMazdaS
       self._rx(self._button_msg(cancel=True))
       self.assertFalse(self.safety.get_controls_allowed())
 
-    self._rx(self._pcm_status_msg(False))
-    self._rx(self.packer.make_can_msg_safety("CRZ_BTNS", 0, {"SET_P": 1}))
-    for _ in range(10):
-      self._rx(self._button_msg())
-    self._rx(self._pcm_status_msg(True))
-    self.assertFalse(self.safety.get_controls_allowed())
+  def test_cruise_engage_button_window(self):
+    for elapsed_frames, allowed in ((9, True), (10, False)):
+      self._rx(self._pcm_status_msg(False))
+      self._rx(self.packer.make_can_msg_safety("CRZ_BTNS", 0, {"SET_P": 1}))
+      for _ in range(elapsed_frames):
+        self._rx(self._button_msg())
+      self._rx(self._pcm_status_msg(True))
+      self.assertEqual(self.safety.get_controls_allowed(), allowed, f"{elapsed_frames=}")
 
   def test_buttons(self):
     for allowed in (False, True):
@@ -138,14 +140,34 @@ class TestMazdaLongitudinalSafety(common.LongitudinalAccelSafetyTest, TestMazdaS
     self.assertFalse(self._tx(program))
     for payload in ("0210010000000000", "023e800000000000"):
       self.assertTrue(self._tx(make_msg(0, 0x764, dat=bytes.fromhex(payload))))
-    for payload in ("0210030000000000", "023e800000000001", "0234000000000000"):
+    for payload in ("0210030000000000", "0234000000000000"):
       self.assertFalse(self._tx(make_msg(0, 0x764, dat=bytes.fromhex(payload))))
+
+  def test_radar_diagnostic_padding(self):
+    self._rx(self._speed_msg(0))
+    for payload in ("0210020000000000", "0210010000000000", "023e800000000000"):
+      dat = bytes.fromhex(payload)
+      self.assertTrue(self._tx(make_CANPacket(0x764, 0, dat, fill=0xff)))
+      for index in range(4, 8):
+        malformed = bytearray(dat)
+        malformed[index] = 1
+        self.assertFalse(self._tx(make_msg(0, 0x764, dat=malformed)), f"{payload=}, {index=}")
 
   def test_replacement_radar_traffic(self):
     for bus in (0, 2):
       for addr, dat, _ in mazdacan.create_radar_frames(bus, 15):
-        self.assertTrue(self._tx(make_msg(bus, addr, dat=dat)))
-        self.assertFalse(self._tx(make_msg(bus, addr, dat=dat[:3] + bytes([dat[3] ^ 1]) + dat[4:])))
+        self.assertTrue(self._tx(make_CANPacket(addr, bus, dat, fill=0xff)))
+        for index in range(8):
+          malformed = bytearray(dat)
+          malformed[index] ^= 0x10 if index == 7 else 1  # Leave the track counter nibble intact.
+          self.assertFalse(self._tx(make_msg(bus, addr, dat=malformed)), f"{bus=}, {addr=:#x}, {index=}")
+
+  def test_standby_counters(self):
+    for bus in (0, 2):
+      for counter in range(16):
+        addr, dat, _ = mazdacan.create_acc_command(self.packer, bus, counter, 0, engaged=False, available=True,
+                                                  brake_pressed=False, stopping=False, resume=False)
+        self.assertTrue(self._tx(make_msg(bus, addr, dat=dat)), f"{bus=}, {counter=}")
 
   def test_hold_and_release_checks_on_both_buses(self):
     for bus in (0, 2):

@@ -185,7 +185,9 @@ static bool mazda_tx_hook(const CANPacket_t *msg) {
       tx = safety.controls_allowed || !(GET_BIT(msg, 3U) || GET_BIT(msg, 52U));
     } else if (msg->addr == MAZDA_RADAR_STATIC) {
       tx = (GET_BYTES_BE(msg, 0, 4) == 0x0008c000U) && (GET_BYTES_BE(msg, 4, 4) == 0U);
-    } else if ((msg->addr >= MAZDA_RADAR_TRACK_1) && (msg->addr <= MAZDA_RADAR_TRACK_6)) {
+    } else if ((msg->addr == MAZDA_RADAR_TRACK_1) || (msg->addr == (MAZDA_RADAR_TRACK_1 + 1U)) ||
+               (msg->addr == (MAZDA_RADAR_TRACK_1 + 2U)) || (msg->addr == (MAZDA_RADAR_TRACK_1 + 3U)) ||
+               (msg->addr == (MAZDA_RADAR_TRACK_1 + 4U)) || (msg->addr == MAZDA_RADAR_TRACK_6)) {
       tx = mazda_radar_track_msg_valid(msg);
     } else if (msg->addr == MAZDA_RADAR_UDS) {
       tx = mazda_radar_diagnostic_msg_valid(msg);
