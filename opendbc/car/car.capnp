@@ -648,6 +648,7 @@ struct CarParams {
     volvo @36;
     bmw @37;
     mg @38;
+    gac @39;  # TODO: Leapmotor PR #3936 also uses 39
   }
 
   enum SteerControlType {

@@ -42,6 +42,7 @@
 #define SAFETY_PSA 31U
 #define SAFETY_BYD 35U
 #define SAFETY_MG 38U
+#define SAFETY_GAC 39U  // TODO: Leapmotor PR #3936 also uses 39
 #endif
 
 #define GET_FLAG(value, mask) (((value) & (mask)) == (mask))
@@ -418,6 +419,7 @@ extern const safety_hooks subaru_preglobal_hooks;
 extern const safety_hooks volkswagen_mlb_hooks;
 extern const safety_hooks volkswagen_pq_hooks;
 extern const safety_hooks psa_hooks;
+extern const safety_hooks gac_hooks;
 extern const safety_hooks byd_hooks;
 extern const safety_hooks mg_hooks;
 
