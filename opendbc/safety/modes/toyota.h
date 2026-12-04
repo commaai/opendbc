@@ -132,7 +132,10 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
       }
       safety.toyota_tss3_stock_08a_last_ts = safety_ts;
       safety.toyota_tss3_stock_08a_ts[safety.toyota_tss3_stock_08a_idx] = safety.toyota_tss3_stock_08a_last_ts;
-      safety.toyota_tss3_stock_08a_idx = (safety.toyota_tss3_stock_08a_idx + 1U) % TOYOTA_TSS3_STOCK_08A_HISTORY;
+      safety.toyota_tss3_stock_08a_idx++;
+      if (safety.toyota_tss3_stock_08a_idx == TOYOTA_TSS3_STOCK_08A_HISTORY) {
+        safety.toyota_tss3_stock_08a_idx = 0U;
+      }
       if (safety.toyota_tss3_stock_08a_cnt < TOYOTA_TSS3_STOCK_08A_HISTORY) {
         safety.toyota_tss3_stock_08a_cnt++;
       }
@@ -170,7 +173,7 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
     }
 
     // EPS_STATUS.STEER_ANGLE, in LATERAL_REQUEST_PINION_ANGLE units
-    if (msg_matches(msg, 0x30U, 0U, 32U) && toyota_get_quality_flag_valid(msg)) {
+    if (msg_matches(msg, 0x30U, 0U, 32U)) {
       int angle = to_signed((msg->data[20] << 8U) | msg->data[21], 16);
       update_sample(&safety.angle_meas, angle);
     }
@@ -280,8 +283,7 @@ static bool toyota_tss3_08a_match(const uint8_t request[]) {
   return (request[0] == 0U) && (request[1] == 0U) && (request[2] == 0U) && (request[3] == 0x08U) &&
          (request[4] == 0x80U) && (request[5] == 0U) && (request[13] == 0x7FU) && (request[14] == 0xFFU) &&
          (request[15] == 0U) && (request[16] == 0x7FU) && (request[17] == 0xFFU) && (request[20] == 0x40U) &&
-         ((request[21] & 0xC0U) == 0U) && (request[22] == 0x10U) && (request[23] == 0U) &&
-         (request[25] == 0U) && (request[27] == 0U);
+         ((request[21] & 0xC0U) == 0U) && (request[22] == 0x10U) && (request[23] == 0U) && (request[27] == 0U);
 }
 
 static bool toyota_tss3_request_valid(const uint8_t request[], const LongitudinalLimits long_limits, uint32_t now) {
@@ -369,7 +371,10 @@ static bool toyota_tss3_request_fragment(const CANPacket_t *msg, const Longitudi
       }
       safety.toyota_tss3_approved_ts[safety.toyota_tss3_approved_idx] = now;
       safety.toyota_tss3_approved_valid[safety.toyota_tss3_approved_idx] = true;
-      safety.toyota_tss3_approved_idx = (safety.toyota_tss3_approved_idx + 1U) % TOYOTA_TSS3_APPROVED_LEN;
+      safety.toyota_tss3_approved_idx++;
+      if (safety.toyota_tss3_approved_idx == TOYOTA_TSS3_APPROVED_LEN) {
+        safety.toyota_tss3_approved_idx = 0U;
+      }
     }
   }
   return valid;
