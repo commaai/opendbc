@@ -12,11 +12,12 @@ Ecu = CarParams.Ecu
 class CarControllerParams:
   STEER_STEP = 1  # LKAS_CMD is 100 Hz
 
-  # same as PSA until tuned on this car
+  # stock ICA never moves its command more than ~0.8 deg/frame (p95 0.1), the PSA limits (2.5) let low speed model
+  # noise through as a jerky wheel. stricter than the panda limits, which stay as PSA
   ANGLE_LIMITS: AngleSteeringLimits = AngleSteeringLimits(
     480,  # deg, stock ICA was not seen above ~30 deg
-    ([0., 5., 25.], [2.5, 1.5, .2]),
-    ([0., 5., 25.], [5., 2., .3]),
+    ([0., 5., 25.], [.5, .5, .2]),
+    ([0., 5., 25.], [.8, .8, .3]),
   )
   # raw units of STEER_TORQUE_DRIVER: ±1-2 hands off, ±3-4 holding against stock ICA, 16 when stock ICA gave up. tune on the road
   STEER_DRIVER_ALLOWANCE = 4
