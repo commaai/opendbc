@@ -1,14 +1,18 @@
 import math
 import numpy as np
-from opendbc.car import Bus, make_tester_present_msg, rate_limit, structs, ACCELERATION_DUE_TO_GRAVITY, DT_CTRL
-from opendbc.car.lateral import apply_meas_steer_torque_limits, apply_std_steer_angle_limits, common_fault_avoidance
+from opendbc.car import Bus, CanData, make_tester_present_msg, rate_limit, structs, ACCELERATION_DUE_TO_GRAVITY, DT_CTRL
+from opendbc.car.lateral import AngleSteeringLimits, apply_meas_steer_torque_limits, apply_std_steer_angle_limits, \
+                                  apply_steer_angle_limits_vm, common_fault_avoidance
 from opendbc.car.carlog import carlog
+from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.common.filter_simple import FirstOrderFilter, HighPassFilter
 from opendbc.car.common.pid import PIDController
 from opendbc.car.secoc import add_mac, build_sync_mac
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.toyota import toyotacan
+from opendbc.car.toyota.tss3 import TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS, SignerTransport
 from opendbc.car.toyota.values import CAR, CarControllerParams, ToyotaFlags
+from opendbc.car.vehicle_model import VehicleModel
 from opendbc.can import CANPacker
 
 Ecu = structs.CarParams.Ecu
@@ -31,6 +35,12 @@ MAX_STEER_RATE_FRAMES = 17  # tx control frames needed before torque can be cut
 
 # EPS allows user torque above threshold for 50 frames before permanently faulting
 MAX_USER_TORQUE = 500
+
+
+def get_safety_CP():
+  # We use the TOYOTA_CAMRY_TSS3 platform for lateral limiting to match safety
+  from opendbc.car.toyota.interface import CarInterface
+  return CarInterface.get_non_essential_params(CAR.TOYOTA_CAMRY_TSS3)
 
 
 def get_long_tune(CP, params):
@@ -57,6 +67,9 @@ class CarController(CarControllerBase):
     self.permit_braking = True
     self.steer_rate_counter = 0
     self.distance_button = 0
+    self.tss3_cruise_display_enabled = False
+    self.tss3_cruise_display_initialized = False
+    self.tss3_cruise_display_set_speed = 0
 
     # *** start long control state ***
     self.long_pid = get_long_tune(self.CP, self.params)
@@ -75,7 +88,79 @@ class CarController(CarControllerBase):
     self.secoc_acc_message_counter = 0
     self.secoc_prev_reset_counter = 0
 
+    if self.CP.flags & ToyotaFlags.TSS3:
+      self.signer = SignerTransport(self.packer, stock_longitudinal=not self.CP.openpilotLongitudinalControl)
+      # Vehicle model used for lateral limiting
+      self.VM = VehicleModel(get_safety_CP())
+
+  def update_tss3(self, CC, CS, now_nanos):
+    actuators = CC.actuators
+    hud_control = CC.hudControl
+    # panda forwards the FRC's CONTROL_REQUEST while it requests PCS braking
+    enabled = CC.enabled and not CS.tss3_stock_pcs
+    can_sends = self.signer.receive(CS, enabled, now_nanos)
+
+    # *** steer angle ***
+    measured_angle = CS.out.steeringAngleDeg + CS.out.steeringAngleOffsetDeg
+    # the FRC cancels cruise if lateral stays active while the driver turns the wheel past what we can command
+    lat_active = CC.latActive and abs(measured_angle) < self.params.ANGLE_LIMITS.STEER_ANGLE_MAX
+    # only advance the rate limit when a new request will be signed, like panda
+    if not CC.enabled or self.signer.request_due(CS, enabled, now_nanos):
+      if self.signer.angle_reference_reset(now_nanos):
+        self.last_angle = measured_angle
+      self.last_angle = apply_steer_angle_limits_vm(actuators.steeringAngleDeg + CS.out.steeringAngleOffsetDeg, self.last_angle,
+                                                    CS.out.vEgoRaw, measured_angle, lat_active, self.params, self.VM)
+
+    # *** gas and brake ***
+    long_active = self.CP.openpilotLongitudinalControl and CC.longActive
+    self.accel = float(np.clip(actuators.accel, self.params.ACCEL_MIN, self.params.ACCEL_MAX)) if long_active else 0.0
+
+    can_sends.extend(self.signer.send(CS, enabled, lat_active, self.last_angle, long_active, self.accel, now_nanos))
+    if not CC.enabled and self.frame % 100 == 0:
+      can_sends.extend(self.signer.probe(CS, self.last_angle, now_nanos))
+    CS.tss3_signer_available = self.signer.available
+
+    if CC.cruiseControl.cancel:
+      can_sends.append(toyotacan.create_tss3_brake_cancel_command(self.packer, CS.tss3_brake_module, TSS3_SOURCE_BUS))
+
+    if self.CP.openpilotLongitudinalControl and self.frame % 30 == 0:
+      can_sends.append(CanData(0x2E5, bytes.fromhex("0000554000000000"), TSS3_SOURCE_BUS))
+
+    set_speed_valid = CS.out.vCruise < 250
+    set_speed = round(CS.out.vCruise * (1.0 if CS.is_metric else CV.KPH_TO_MPH)) if set_speed_valid else 0
+    set_speed_changed = CC.enabled and set_speed_valid and (not self.tss3_cruise_display_initialized or set_speed != self.tss3_cruise_display_set_speed)
+    if self.CP.openpilotLongitudinalControl and (self.frame % 100 == 0 or CC.enabled != self.tss3_cruise_display_enabled or set_speed_changed):
+      if CC.enabled and set_speed_valid:
+        self.tss3_cruise_display_set_speed = min(max(set_speed, 0), 255)
+        self.tss3_cruise_display_initialized = True
+      display_active = CC.enabled and self.tss3_cruise_display_initialized
+      distance = min(max(4 - hud_control.leadDistanceBars, 1), 4)
+      state = 0x10 if display_active else 0x08
+      cruise_display = bytes((0xC0 if display_active else 0xA0, 0x10 if self.tss3_cruise_display_initialized else 0,
+                              self.tss3_cruise_display_set_speed, 0x90 if display_active else 0x48, 0x80,
+                              (distance << 5) | state, 0xA0, 0x80))
+      can_sends.append(CanData(0x251, cruise_display, TSS3_CHASSIS_BUS))
+      self.tss3_cruise_display_enabled = CC.enabled
+
+    # *** hud ui ***
+    # at 5Hz, or immediately on alert change
+    steer_alert = hud_control.visualAlert in (VisualAlert.steerRequired, VisualAlert.ldw)
+    send_ui = steer_alert != self.alert_active
+    self.alert_active = steer_alert
+    if CS.tss3_lkas_hud and (self.frame % 20 == 0 or send_ui):
+      can_sends.append(toyotacan.create_tss3_lkas_hud(self.packer, TSS3_CHASSIS_BUS, CS.tss3_lkas_hud, steer_alert))
+
+    new_actuators = actuators.as_builder()
+    new_actuators.steeringAngleDeg = self.last_angle
+    new_actuators.accel = self.accel
+
+    self.frame += 1
+    return new_actuators, can_sends
+
   def update(self, CC, CS, now_nanos):
+    if self.CP.flags & ToyotaFlags.TSS3:
+      return self.update_tss3(CC, CS, now_nanos)
+
     actuators = CC.actuators
     stopping = actuators.longControlState == LongCtrlState.stopping
     hud_control = CC.hudControl
@@ -122,6 +207,7 @@ class CarController(CarControllerBase):
         apply_angle = actuators.steeringAngleDeg + CS.out.steeringAngleOffsetDeg
 
         # Angular rate limit based on speed
+        assert isinstance(self.params.ANGLE_LIMITS, AngleSteeringLimits)
         self.last_angle = apply_std_steer_angle_limits(apply_angle, self.last_angle, CS.out.vEgoRaw,
                                                        CS.out.steeringAngleDeg + CS.out.steeringAngleOffsetDeg,
                                                        CC.latActive, self.params.ANGLE_LIMITS)
