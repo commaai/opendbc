@@ -27,4 +27,4 @@ test:
 
     # *** tests ***
     unittest:
-      run: unittest-parallel -j4
+      run: unittest-parallel --level class -j4

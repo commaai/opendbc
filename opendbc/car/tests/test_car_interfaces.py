@@ -7,7 +7,7 @@ from opendbc.car.fingerprints import FW_VERSIONS
 from opendbc.car.fw_versions import FW_QUERY_CONFIGS
 from opendbc.car.interfaces import CarInterfaceBase, get_interface_attr
 from opendbc.car.values import PLATFORMS
-from opendbc.testing import Fuzzy, fuzzy_test
+from opendbc.testing import Fuzzy, fuzzy_test, parameterized_class
 
 ALL_ECUS = tuple(sorted({ecu for ecus in FW_VERSIONS.values() for ecu in ecus} |
                         {ecu for config in FW_QUERY_CONFIGS.values() for ecu in config.extra_ecus}))
@@ -35,10 +35,18 @@ def get_fuzzy_car_interface(car_name: str, fuzzy: Fuzzy) -> CarInterfaceBase:
   return CarInterface(car_params)
 
 
-def _make_car_test(car_name):
+@parameterized_class('car_name', [(c,) for c in sorted(PLATFORMS)])
+class TestCarInterfaces(unittest.TestCase):
+  car_name: str
+
+  @classmethod
+  def setUpClass(cls):
+    if 'car_name' not in cls.__dict__:
+      raise unittest.SkipTest('Base class')
+
   @fuzzy_test(max_examples=15)
-  def test(self, fuzzy):
-    car_interface = get_fuzzy_car_interface(car_name, fuzzy)
+  def test_car_interfaces(self, fuzzy):
+    car_interface = get_fuzzy_car_interface(self.car_name, fuzzy)
     car_params = car_interface.CP.as_reader()
 
     assert car_params.rotationalInertiaPerMass > 0
@@ -96,10 +104,8 @@ def _make_car_test(car_name):
       rr = radar_interface.update(cans)
       assert rr is None or len(rr.errors) > 0
 
-  return test
 
-
-class TestCarInterfaces(unittest.TestCase):
+class TestCarInterfaceAttrs(unittest.TestCase):
   def test_interface_attrs(self):
     """Asserts basic behavior of interface attribute getter"""
     num_brands = len(get_interface_attr('CAR'))
@@ -124,7 +130,3 @@ class TestCarInterfaces(unittest.TestCase):
     ret = get_interface_attr('FINGERPRINTS', ignore_none=True)
     none_brands_in_ret = none_brands.intersection(ret)
     assert len(none_brands_in_ret) == 0, f'Brands with None values in ignore_none=True result: {none_brands_in_ret}'
-
-
-for car_name in sorted(PLATFORMS):
-  setattr(TestCarInterfaces, f'test_car_interfaces_{car_name}', _make_car_test(car_name))
