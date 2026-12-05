@@ -1,6 +1,7 @@
+import math
 import numpy as np
 from opendbc.can import CANPacker
-from opendbc.car import Bus, DT_CTRL, structs
+from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, structs
 from opendbc.car.lateral import apply_driver_steer_torque_limits
 from opendbc.car.gm import gmcan
 from opendbc.car.common.conversions import Conversions as CV
@@ -85,22 +86,28 @@ class CarController(CarControllerBase):
       # Gas/regen, brakes, and UI commands - all at 25Hz
       if self.frame % 4 == 0:
         stopping = actuators.longControlState == LongCtrlState.stopping
+        at_full_stop = CC.longActive and CS.out.standstill
+        near_stop = CC.longActive and (abs(CS.out.vEgo) < self.params.NEAR_STOP_BRAKE_PHASE)
+
         if not CC.longActive:
           # ASCM sends max regen when not enabled
           self.apply_gas = self.params.INACTIVE_REGEN
           self.apply_brake = 0
+        elif stopping:
+          self.apply_gas = self.params.INACTIVE_REGEN
+          min_brake = 60 if at_full_stop else 0  # stock ACC holds a stop with ~60 counts, immediately apply if engaging at a stop
+          self.apply_brake = int(round(np.clip(-self.params.BRAKE_PER_ACCEL * actuators.accel, min_brake, self.params.MAX_BRAKE)))
         else:
-          self.apply_gas = float(np.interp(actuators.accel, self.params.GAS_LOOKUP_BP, self.params.GAS_LOOKUP_V))
-          self.apply_brake = int(round(np.interp(actuators.accel, self.params.BRAKE_LOOKUP_BP, self.params.BRAKE_LOOKUP_V)))
-          # Don't allow any gas above inactive regen while stopping
-          # FIXME: brakes aren't applied immediately when enabling at a stop
-          if stopping:
-            self.apply_gas = self.params.INACTIVE_REGEN
+          # Gas/regen: axle torque for requested accel plus grade and aero drag.
+          pitch = CC.orientationNED[1] if len(CC.orientationNED) == 3 else 0.
+          wheel_accel = actuators.accel + ACCELERATION_DUE_TO_GRAVITY * math.sin(pitch) + self.params.AERO_DRAG_COEFF * CS.out.vEgo ** 2
+          self.apply_gas = float(np.clip(self.params.AXLE_TORQUE_PER_ACCEL * wheel_accel, self.params.MAX_ACC_REGEN, self.params.MAX_GAS))
+
+          # Friction brake: closed-loop decel setpoint accounts for regen and grade, so direct accel request as long as gas not requested
+          self.apply_brake = int(round(np.clip(-self.params.BRAKE_PER_ACCEL * actuators.accel, 0, self.params.MAX_BRAKE))) if wheel_accel < 0 else 0
 
         idx = (self.frame // 4) % 4
 
-        at_full_stop = CC.longActive and CS.out.standstill
-        near_stop = CC.longActive and (abs(CS.out.vEgo) < self.params.NEAR_STOP_BRAKE_PHASE)
         friction_brake_bus = CanBus.CHASSIS
         # GM Camera exceptions
         # TODO: can we always check the longControlState?
