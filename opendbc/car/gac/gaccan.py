@@ -27,10 +27,12 @@ def gac_checksum(address: int, sig, d: bytearray) -> int:
 
 def create_lkas_cmd(packer, lkas_cmd: dict, lat_active: bool, apply_angle: float, counter: int):
   # copy the camera's frame (it also carries the ACC state) and replace only the steering part.
-  # not steering: standby like the stock camera when ICA is off (0x40, command = measured angle)
+  # not steering: keep the camera's own state (0x00 off / 0x40 standby) and command, any mismatch makes
+  # the car report the front safety assist (AEB) as unavailable
   values = {k: v for k, v in lkas_cmd.items() if k not in ("CHECKSUM", "COUNTER")}
-  values["LKAS_STATE"] = 0x80 if lat_active else 0x40
-  values["LKAS_FLAGS_ICA"] = 1 if lat_active else 0
-  values["STEER_ANGLE_CMD"] = apply_angle
+  if lat_active:
+    values["LKAS_STATE"] = 0x80
+    values["LKAS_FLAGS_ICA"] = 1
+    values["STEER_ANGLE_CMD"] = apply_angle
   values["COUNTER"] = counter
   return packer.make_can_msg("LKAS_CMD", 0, values)
