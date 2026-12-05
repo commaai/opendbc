@@ -108,7 +108,7 @@ static void gac_rx_hook(const CANPacket_t *msg) {
 
 static bool gac_tx_hook(const CANPacket_t *msg) {
   static const AngleSteeringLimits GAC_STEERING_LIMITS = {
-    .max_angle = 4800,
+    .max_angle = 5300,  // full lock is ~513 deg: a lower limit blocks the standby frames there and the EPS faults
     .angle_deg_to_can = 10.0f,
     .angle_rate_up_lookup = {
       {0.f, 5.f, 25.f},

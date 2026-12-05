@@ -15,7 +15,7 @@ class CarControllerParams:
   # stock ICA never moves its command more than ~0.8 deg/frame (p95 0.1), the PSA limits (2.5) let low speed model
   # noise through as a jerky wheel. stricter than the panda limits, which stay as PSA
   ANGLE_LIMITS: AngleSteeringLimits = AngleSteeringLimits(
-    480,  # deg, stock ICA was not seen above ~30 deg
+    530,  # deg, full lock is ~513. stock ICA was not seen above ~30 deg
     ([0., 5., 25.], [.5, .5, .2]),
     ([0., 5., 25.], [.8, .8, .3]),
   )

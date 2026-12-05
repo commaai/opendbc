@@ -18,7 +18,7 @@ class TestGacSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   MAIN_BUS = 0
   CAM_BUS = 2
 
-  STEER_ANGLE_MAX = 480
+  STEER_ANGLE_MAX = 530
   STEER_ANGLE_TEST_MAX = 775  # the CAN field holds at most +780 deg
   DEG_TO_CAN = 10
 
