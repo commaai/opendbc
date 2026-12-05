@@ -157,6 +157,12 @@ BO_ 760 WHEEL_BUTTONS: 8 XXX
  SG_ COUNTER : 48|4@1+ (1,0) [0|15] "" XXX
  SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
 
+BO_ 835 EPB_STATUS: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ EPB_APPLIED : 140|1@1+ (1,0) [0|1] "" XXX
+ SG_ EPB_RELEASED : 142|1@1+ (1,0) [0|1] "" XXX
+
 BO_ 885 BODY_LIGHTS: 8 XXX
  SG_ DOOR_OPEN_DRIVER : 14|1@1+ (1,0) [0|1] "" XXX
  SG_ BRAKE_LIGHT : 15|1@1+ (1,0) [0|1] "" XXX
@@ -173,6 +179,7 @@ BO_ 939 SRS_STATUS: 8 XXX
 CM_ "GAC AION UT (Thailand, EEA2.5). ACANFD seen at the ADAS camera connector. Reverse engineered from stock drives 2026-12-04/05.";
 CM_ SG_ 411 BSD_RIGHT_OBJECT "mirror lamp steady: vehicle in the right blind spot";
 CM_ SG_ 411 BSD_RIGHT_WARNING "mirror lamp flashing + chime: right blinker on with a vehicle there";
+CM_ SG_ 835 EPB_APPLIED "both 0 while the caliper motors move";
 CM_ SG_ 363 STEER_TORQUE_DRIVER "coarse, left positive, zero ~174 raw";
 CM_ SG_ 363 STEER_RATE_ABS "magnitude only";
 CM_ SG_ 363 EPS_HANDS_ON "set while the driver holds the wheel";
