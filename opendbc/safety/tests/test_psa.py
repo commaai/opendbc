@@ -50,6 +50,22 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     values = {"P002_Com_rAPP": int(gas * 100)}
     return self.packer.make_can_msg_safety("Dyn_CMM", self.MAIN_BUS, values)
 
+  def test_rx_quality_flag(self):
+    # VITESSE_VEHICULE_ROUES == 0xFFFF is Invalid
+    for raw in (0, 1, 0x00FF, 0xFF00, 0xFEFF, 0xFFFE, 0xFFFF):
+      err_msg = f"HS2_DYN_ABR_38D VITESSE_VEHICULE_ROUES={raw:#x}"
+      self._reset_safety_hooks()
+      msg = self._raw_msg("HS2_DYN_ABR_38D", self.MAIN_BUS, {"VITESSE_VEHICULE_ROUES": raw})
+      if raw == 0xFFFF:
+        self.assertTrue(self._rx_invalid(msg, err_msg), err_msg)
+        self.assertTrue(self._rx(self._raw_msg("HS2_DYN_ABR_38D", self.MAIN_BUS, {"VITESSE_VEHICULE_ROUES": 0})), err_msg)
+      else:
+        self.assertTrue(self._rx(msg), err_msg)
+
+  def test_vehicle_moving_bits(self):
+    self._test_signal_bits(self._vehicle_moving_msg, self.safety.get_vehicle_moving, self.STANDSTILL_THRESHOLD,
+                           invalid_raws={"VITESSE_VEHICULE_ROUES": {0xFFFF}})
+
 
 class TestPsaIgnition(common.CanIgnitionSafetyTest):
   IGNITION_VALUES = range(4)
