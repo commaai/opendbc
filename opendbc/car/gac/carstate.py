@@ -64,7 +64,7 @@ class CarState(CarStateBase):
     ret.leftBlinker, ret.rightBlinker = self.update_blinker_from_lamp(50, cp.vl['BODY_LIGHTS']['LEFT_BLINKER'] == 1,
                                                                       cp.vl['BODY_LIGHTS']['RIGHT_BLINKER'] == 1)
     ret.doorOpen = bool(cp.vl['BODY_LIGHTS']['DOOR_OPEN_DRIVER'])
-    ret.parkingBrake = bool(cp.vl['EPB_STATUS']['EPB_APPLIED'])
+    ret.parkingBrake = cp.vl['EPB_STATUS']['EPB_STATE'] == 5
     ret.seatbeltUnlatched = bool(cp.vl['SRS_STATUS']['SEATBELT_DRIVER_UNLATCHED'])
 
     # cruise, from the camera

@@ -156,11 +156,9 @@ BO_ 760 WHEEL_BUTTONS: 8 XXX
  SG_ COUNTER : 48|4@1+ (1,0) [0|15] "" XXX
  SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
 
-BO_ 835 EPB_STATUS: 64 XXX
- SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
- SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
- SG_ EPB_APPLIED : 140|1@1+ (1,0) [0|1] "" XXX
- SG_ EPB_RELEASED : 142|1@1+ (1,0) [0|1] "" XXX
+BO_ 455 EPB_STATUS: 32 XXX
+ SG_ EPB_STATE : 24|4@1+ (1,0) [0|15] "" XXX
+ SG_ EPB_CLAMP_FORCE : 80|8@1+ (1,0) [0|255] "" XXX
 
 BO_ 885 BODY_LIGHTS: 8 XXX
  SG_ DOOR_OPEN_DRIVER : 14|1@1+ (1,0) [0|1] "" XXX
@@ -178,7 +176,7 @@ BO_ 939 SRS_STATUS: 8 XXX
 CM_ "GAC AION UT (Thailand, EEA2.5). ACANFD seen at the ADAS camera connector. Reverse engineered from stock drives 2026-12-04/05.";
 CM_ SG_ 411 BSD_RIGHT_OBJECT "mirror lamp steady: vehicle in the right blind spot";
 CM_ SG_ 411 BSD_RIGHT_WARNING "mirror lamp flashing + chime: right blinker on with a vehicle there";
-CM_ SG_ 835 EPB_APPLIED "both 0 while the caliper motors move";
+CM_ SG_ 455 EPB_STATE "5 applied, 0 released, 0xB/0xF while the motors move";
 CM_ SG_ 380 ACC_STATE "1 off?, 2 standby, 3 active, 5 resuming/override, 7 stopping/held, 6 held >~6 s waiting for the driver (gas) to resume";
 CM_ SG_ 363 STEER_TORQUE_DRIVER "coarse, left positive, zero ~174 raw";
 CM_ SG_ 363 STEER_RATE_ABS "magnitude only";
