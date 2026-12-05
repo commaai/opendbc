@@ -29,11 +29,12 @@ def create_lkas_cmd(packer, lkas_cmd: dict, lat_active: bool, apply_angle: float
   # copy the camera's frame (it also carries the ACC state) and replace only the steering part.
   # not steering: keep the camera's own state (0x00 off / 0x40 standby) and command, any mismatch makes
   # the car report the front safety assist (AEB) as unavailable
-  # the command is always ours (the measured angle while not steering), the camera's lags and the panda blocks it
+  # not steering: send the camera's frame unchanged. the car flags front assist unavailable (and pulses the left
+  # blinker) when this frame differs from what the camera would send, even only in the standby angle
   values = {k: v for k, v in lkas_cmd.items() if k not in ("CHECKSUM", "COUNTER")}
-  values["STEER_ANGLE_CMD"] = apply_angle
   if lat_active:
     values["LKAS_STATE"] = 0x80
     values["LKAS_FLAGS_ICA"] = 1
+    values["STEER_ANGLE_CMD"] = apply_angle
   values["COUNTER"] = counter
   return packer.make_can_msg("LKAS_CMD", 0, values)
