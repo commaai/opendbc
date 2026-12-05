@@ -39,7 +39,8 @@ class RadarInterface(RadarInterfaceBase):
     if not rcp.can_valid:
       ret.errors.canError = True
 
-    if rcp.vl['STATUS_MSG']['RADAR_STATUS'] != 1 or rcp.vl['STATUS_MSG']['RADAR_PRE_FAULT'] != 0:
+    # RADAR_PRE_FAULT is not checked: it can be set while frames keep arriving (#3738)
+    if rcp.vl['STATUS_MSG']['RADAR_STATUS'] != 1:
       ret.errors.radarUnavailableTemporary = True
 
     for ii in sorted(updated_messages):
