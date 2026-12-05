@@ -54,6 +54,8 @@ class CarState(CarStateBase):
     ret.steeringTorque = cp.vl['EPS_STEERING']['STEER_TORQUE_DRIVER']
     ret.steeringTorqueEps = cp.vl['EPS_STEERING']['STEER_TORQUE_EPS']
     ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > CarControllerParams.STEER_DRIVER_ALLOWANCE, 5)
+    # 0x80 following, 0x40 standby, 0xC0 LKA refused: latches until the next ignition cycle (seen after the driver fought a 0x80 command)
+    ret.steerFaultTemporary = cp.vl['EPS_STEERING']['EPS_LKA_STATE_A'] == 0xC0
 
     # gear
     ret.gearShifter = GEAR_MAP.get(int(cp.vl['GEAR_STATUS']['GEAR']), GearShifter.unknown)
