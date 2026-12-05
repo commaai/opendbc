@@ -321,6 +321,32 @@ class TestCarModelBase(unittest.TestCase):
     CC = structs.CarControl(cruiseControl=structs.CarControl.CruiseControl(resume=True))
     test_car_controller(CC.as_reader())
 
+  def test_panda_safety_tx_brake_pre_enable(self):
+    """Asserts we can transmit while pre-enabled at a standstill with the brake held, where openpilot is always stopping."""
+    if self.CP.dashcamOnly or self.CP.notCar or not self.CP.openpilotLongitudinalControl:
+      self.skipTest("only for openpilot longitudinal")
+    if self.CP.flags & ToyotaFlags.SECOC:
+      self.skipTest("SecOC transmit tests require the vehicle key")
+
+    # longcontrol enters stopping at 0 m/s^2 or just under, then ramps down to stopAccel
+    for start_accel in (0.0, -0.01):
+      self.safety.init_tests()
+      self.safety.set_controls_allowed(True)
+      self.safety.set_brake_pressed_prev(True)
+      CI = self.CarInterface(self.CP)
+      now_nanos = 0
+      accel = start_accel
+      for _ in range(round(5.0 / DT_CTRL)):
+        actuators = structs.CarControl.Actuators(accel=accel, longControlState=structs.CarControl.Actuators.LongControlState.stopping)
+        CC = structs.CarControl(enabled=True, longActive=True, actuators=actuators).as_reader()
+        CI.update([])
+        _, sendcan = CI.apply(CC, now_nanos)
+        now_nanos += int(DT_CTRL * 1e9)
+        for addr, dat, bus in sendcan:
+          packet = libsafety_py.make_CANPacket(addr, bus % 4, dat)
+          self.assertTrue(self.safety.safety_tx_hook(packet), (start_accel, accel, addr, dat, bus))
+        accel = max(accel - DT_CTRL, self.CP.stopAccel)
+
   @fuzzy_test(max_examples=300)
   def test_panda_safety_carstate_fuzzy(self, fuzzy):
     if self.CP.dashcamOnly:

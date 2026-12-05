@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import itertools
 import unittest
 import numpy as np
 from collections.abc import Callable
@@ -230,11 +231,13 @@ class TestHondaNidecSafetyBase(HondaBase):
     self.assertTrue(self.safety.get_brake_pressed_prev())
 
   def test_acc_hud_safety_check(self):
-    for controls_allowed in [True, False]:
+    for controls_allowed, brake_pressed_prev in itertools.product([True, False], [False, True]):
       self.safety.set_controls_allowed(controls_allowed)
+      self.safety.set_brake_pressed_prev(brake_pressed_prev)
+      max_gas = 0 if brake_pressed_prev else self.MAX_GAS
       for pcm_gas in range(255):
         for pcm_speed in range(100):
-          send = (controls_allowed and pcm_gas <= self.MAX_GAS) or (pcm_gas == 0 and pcm_speed == 0)
+          send = (controls_allowed and pcm_gas <= max_gas) or (pcm_gas == 0 and pcm_speed == 0)
           self.assertEqual(send, self._tx(self._send_acc_hud_msg(pcm_gas, pcm_speed)))
 
   def test_fwd_hook(self):
@@ -435,11 +438,13 @@ class TestHondaBoschLongSafety(HondaButtonEnableBase, TestHondaBoschSafetyBase):
     self.assertFalse(self._tx(not_tester_present))
 
   def test_gas_safety_check(self):
-    for controls_allowed in [True, False]:
+    for controls_allowed, brake_pressed_prev in itertools.product([True, False], [False, True]):
+      max_gas = 0 if brake_pressed_prev else self.MAX_GAS
       for gas in np.arange(self.NO_GAS, self.MAX_GAS + 2000, 100):
         accel = 0 if gas < 0 else gas / 1000
         self.safety.set_controls_allowed(controls_allowed)
-        send = (controls_allowed and 0 <= gas <= self.MAX_GAS) or gas == self.NO_GAS
+        self.safety.set_brake_pressed_prev(brake_pressed_prev)
+        send = (controls_allowed and 0 <= gas <= max_gas) or gas == self.NO_GAS
         self.assertEqual(send, self._tx(self._send_gas_brake_msg(gas, accel)), (controls_allowed, gas, accel))
 
   def test_brake_safety_check(self):
