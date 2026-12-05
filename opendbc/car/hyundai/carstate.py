@@ -63,6 +63,13 @@ class CarState(CarStateBase):
 
     self.params = CarControllerParams(CP)
 
+  def update_button_cancel(self, buttonEvents: list[structs.CarState.ButtonEvent]):
+    # On some Hyundai cars, the cancel button is also the pause/resume button,
+    # so only use it for cancel when running openpilot longitudinal
+    if not self.CP.pcmCruise:
+      return super().update_button_cancel(buttonEvents)
+    return False
+
   def recent_button_interaction(self) -> bool:
     # On some newer model years, the CANCEL button acts as a pause/resume button based on the PCM state
     # To avoid re-engaging when openpilot cancels, check user engagement intention via buttons

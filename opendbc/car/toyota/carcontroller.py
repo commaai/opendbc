@@ -13,6 +13,7 @@ from opendbc.can import CANPacker
 
 Ecu = structs.CarParams.Ecu
 LongCtrlState = structs.CarControl.Actuators.LongControlState
+ManualStandstillResume = structs.CarParams.ManualStandstillResume
 SteerControlType = structs.CarParams.SteerControlType
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
@@ -176,7 +177,7 @@ class CarController(CarControllerBase):
       # brakes can take a while to ramp up causing a lurch forward. prevent resume press until planner wants to move.
       # don't use CC.cruiseControl.resume since it is gated on CS.cruiseState.standstill which goes false for 3s after resume press
       # whitelist hybrids as they do not have this issue and can stay stopped after resume press
-      if not self.CP.flags & ToyotaFlags.HYBRID.value:
+      if self.CP.manualStandstillResume == ManualStandstillResume.whenMoving:
         should_resume = actuators.accel > 0
         if should_resume:
           self.standstill_req = False
