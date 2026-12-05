@@ -17,6 +17,11 @@ class CanBus(CanBusBase):
   def camera(self) -> int:
     return self.offset + 2
 
+  @property
+  def lead_request(self) -> int:
+    # TRON alpha longitudinal: the panda's safety mode reads this bus and never sends it
+    return self.offset + 3
+
 
 def create_lka_msg(packer, CAN: CanBus):
   """
@@ -343,3 +348,18 @@ def ford_checksum(address: int, sig, d: bytearray) -> int:
     value = field.get_raw_value(d)
     checksum += value + (value >> 8)
   return ~checksum & 0xFF
+
+
+def create_lead_request_msg(packer, CAN: CanBus, lead):
+  """
+  Creates openpilot's request for the made-up lead, straight ahead. Bus 3 is never sent: the Ford safety mode keeps
+  the request and adds it to the front radar's next frame, and drops it after 100 ms without one.
+
+  Frequency is 100Hz.
+  """
+  values = {
+    "Lead_Range": lead.range,
+    "Lead_RangeRate": lead.range_rate,
+    "Lead_Azimuth": 0.0,
+  }
+  return packer.make_can_msg("Lead_Request", CAN.lead_request, values)

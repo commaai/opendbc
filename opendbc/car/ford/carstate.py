@@ -2,6 +2,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.fordcan import CanBus
+from opendbc.car.ford.lead import FOLLOW_TABLE
 from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags
 from opendbc.car.interfaces import CarStateBase
 
@@ -19,6 +20,11 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
+    self.pca_off = False
+    self.acc_adaptive = False
+    self.acc_gap = 3
+    self.stop_lamp = False
+    self.ford_accel = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -108,6 +114,19 @@ class CarState(CarStateBase):
     # Stock values from IPMA so that we can retain some stock functionality
     self.acc_tja_status_stock_values = cp_cam.vl["ACCDATA_3"]
     self.lkas_status_stock_values = cp_cam.vl["IPMA_Data"]
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      # Pre-Collision Assist off and adaptive cruise on gate the made-up lead
+      self.pca_off = cp_cam.vl["ACCDATA_3"]["FcwMemStat_B_Actl"] == 0
+      self.acc_adaptive = cp_cam.vl["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] == 1
+      self.ford_accel = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
+      # the gap setting and the stop lamps pick the lead's tables
+      self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
+      self.stop_lamp = bool(cp.vl["BrakeSnData_5"]["StopLamp_B_RqBrk"])
+      # a hold isn't a cruise standstill: openpilot pulls away by moving its lead off, not with a resume press
+      ret.cruiseState.standstill = False
+      # openpilot can't drive the truck with Pre-Collision Assist on or without a gap setting, so it doesn't engage (nor
+      # below the speed a new lead is born at with no lead kept: CarInterface.update)
+      ret.carNotReady = not self.pca_off or self.acc_gap not in FOLLOW_TABLE
 
     ret.buttonEvents = [
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
@@ -118,7 +137,9 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    # the stop lamps' request comes twice a second
+    long = [("BrakeSnData_5", float('nan'))] if CP.openpilotLongitudinalControl and CP.flags & FordFlags.TRON else []
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).main),
+      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], long, CanBus(CP).main),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).camera),
     }
