@@ -75,6 +75,8 @@ class CarState(CarStateBase):
       if cp_cam.vl['ACC_HUD']['ACC_STATUS'] == 0x60:
         self.set_speed = cp_cam.vl['ACC_HUD']['SET_SPEED_OR_CLUSTER_SPEED'] * CV.KPH_TO_MS
       ret.cruiseState.speed = self.set_speed
+      # 6: stopped for a few seconds, stock ACC only resumes on the gas pedal
+      ret.cruiseState.standstill = cp_cam.vl['LKAS_CMD']['ACC_STATE'] == 6
     else:
       self.set_speed = 0.
       ret.vEgoCluster = cp_cam.vl['ACC_HUD']['SET_SPEED_OR_CLUSTER_SPEED'] * CV.KPH_TO_MS

@@ -84,7 +84,6 @@ BO_ 380 LKAS_CMD: 64 CAMERA
  SG_ BYTE_48 : 384|8@1+ (1,0) [0|255] "" XXX
  SG_ BYTE_49 : 392|8@1+ (1,0) [0|255] "" XXX
  SG_ BYTE_50 : 400|8@1+ (1,0) [0|255] "" XXX
- SG_ BYTE_51 : 408|8@1+ (1,0) [0|255] "" XXX
  SG_ BYTE_52 : 416|8@1+ (1,0) [0|255] "" XXX
  SG_ BYTE_53 : 424|8@1+ (1,0) [0|255] "" XXX
  SG_ BYTE_54 : 432|8@1+ (1,0) [0|255] "" XXX
@@ -97,6 +96,8 @@ BO_ 380 LKAS_CMD: 64 CAMERA
  SG_ BYTE_61 : 488|8@1+ (1,0) [0|255] "" XXX
  SG_ BYTE_62 : 496|8@1+ (1,0) [0|255] "" XXX
  SG_ BYTE_63 : 504|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_51_LOW : 408|4@1+ (1,0) [0|15] "" XXX
+ SG_ ACC_STATE : 412|4@1+ (1,0) [0|15] "" XXX
 
 BO_ 388 COLUMN_STALK: 8 XXX
  SG_ TURN_STALK_RAW : 8|8@1+ (1,0) [0|255] "" XXX
@@ -180,6 +181,7 @@ CM_ "GAC AION UT (Thailand, EEA2.5). ACANFD seen at the ADAS camera connector. R
 CM_ SG_ 411 BSD_RIGHT_OBJECT "mirror lamp steady: vehicle in the right blind spot";
 CM_ SG_ 411 BSD_RIGHT_WARNING "mirror lamp flashing + chime: right blinker on with a vehicle there";
 CM_ SG_ 835 EPB_APPLIED "both 0 while the caliper motors move";
+CM_ SG_ 380 ACC_STATE "1 off?, 2 standby, 3 active, 5 resuming/override, 7 stopping/held, 6 held >~6 s waiting for the driver (gas) to resume";
 CM_ SG_ 363 STEER_TORQUE_DRIVER "coarse, left positive, zero ~174 raw";
 CM_ SG_ 363 STEER_RATE_ABS "magnitude only";
 CM_ SG_ 363 EPS_HANDS_ON "set while the driver holds the wheel";
