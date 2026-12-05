@@ -3,7 +3,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.tesla.carcontroller import CarController
 from opendbc.car.tesla.carstate import CarState
 from opendbc.car.tesla.values import TeslaSafetyFlags, TeslaFlags, CANBUS, CAR, DBC
-from opendbc.car.tesla.radar_interface import RadarInterface, RADAR_START_ADDR
+from opendbc.car.tesla.radar_interface import RadarInterface, RADAR_START_ADDR, BOSCH_RADAR_CAN_ADDR
 
 
 class CarInterface(CarInterfaceBase):
@@ -22,6 +22,9 @@ class CarInterface(CarInterfaceBase):
     ret.steerAtStandstill = True
 
     ret.steerControlType = structs.CarParams.SteerControlType.angle
+
+    if ret.flags & TeslaFlags.HW1:
+      return CarInterface._get_params_hw1(ret, fingerprint, alpha_long, docs)
 
     # Model X and HW 2.5 vehicles are missing DAS_settings
     if 0x293 not in fingerprint[CANBUS.autopilot_party]:
@@ -49,5 +52,27 @@ class CarInterface(CarInterfaceBase):
 
     ret.dashcamOnly = (candidate in (CAR.TESLA_MODEL_X,) or  # dashcam only, pending find invalidLkasSetting signal
                        (not das_steering_3_bit and not docs))  # the car's software needs to be updated
+
+    return ret
+
+  @staticmethod
+  def _get_params_hw1(ret: structs.CarParams, fingerprint, alpha_long: bool, docs: bool) -> structs.CarParams:
+    ret.safetyConfigs[0].safetyParam |= TeslaSafetyFlags.HW1.value
+
+    # Some HW1 cars don't send SDM1 (0x201), the seatbelt is in RCM_status instead
+    if 0x201 not in fingerprint[CANBUS.party]:
+      ret.flags |= TeslaFlags.NO_SDM1.value
+
+    # The camera intercept harness sees the Bosch radar's private CAN on bus 1
+    ret.radarUnavailable = BOSCH_RADAR_CAN_ADDR not in fingerprint[1]
+
+    # Alpha like the other Teslas. Stock AEB is kept: safety forwards the camera's DAS_control while AEB is active
+    ret.alphaLongitudinalAvailable = True
+    if alpha_long:
+      ret.openpilotLongitudinalControl = True
+      ret.safetyConfigs[0].safetyParam |= TeslaSafetyFlags.LONG_CONTROL.value
+
+    # Model S without Autopilot hardware can share EPS firmware, but has no Autopilot camera
+    ret.dashcamOnly = 0x488 not in fingerprint[CANBUS.autopilot_party] and not docs
 
     return ret
