@@ -72,9 +72,9 @@ static uint32_t gac_compute_checksum(const CANPacket_t *msg) {
   return (uint32_t)crc ^ xor_out;
 }
 
-// raw is 0.1 deg, 7800 at center, right positive. returns 0.1 deg, left positive like openpilot
+// raw is 0.1 deg, 7800 at center, left positive like openpilot (checked against the comma IMU yaw)
 static int gac_angle_from_raw(uint32_t raw) {
-  return 7800 - (int)raw;
+  return (int)raw - 7800;
 }
 
 static void gac_rx_hook(const CANPacket_t *msg) {
