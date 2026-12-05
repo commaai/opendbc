@@ -55,9 +55,11 @@ def match_fw_to_car_fuzzy(live_fw_versions: LiveFwVersions, match_brand: str | N
   """Do a fuzzy FW match. This function will return a match, and the number of firmware version
   that were matched uniquely to that specific car. If multiple ECUs uniquely match to different cars
   the match is rejected."""
+  if not live_fw_versions:
+    return set()
 
-  # Build lookup table from (addr, sub_addr, fw) to list of candidate cars
-  all_fw_versions = defaultdict(list)
+  # Build lookup table from (addr, sub_addr, fw) to list of candidate cars for live FW responses only
+  all_fw_versions: defaultdict[tuple[int, int | None, bytes], list[str]] = defaultdict(list)
   for candidate, fw_by_addr in FW_VERSIONS.items():
     if not is_brand(MODEL_TO_BRAND[candidate], match_brand):
       continue
@@ -72,8 +74,14 @@ def match_fw_to_car_fuzzy(live_fw_versions: LiveFwVersions, match_brand: str | N
       # time and only one is in our database.
       if addr[0] in FUZZY_EXCLUDE_ECUS:
         continue
-      for f in fws:
-        all_fw_versions[(addr[1], addr[2], f)].append(candidate)
+      ecu_key = (addr[1], addr[2])
+      versions = live_fw_versions.get(ecu_key)
+      if not versions:
+        continue
+      for version in versions:
+        count = fws.count(version)
+        if count:
+          all_fw_versions[(*ecu_key, version)].extend([candidate] * count)
 
   matched_ecus = set()
   match: str | None = None
@@ -81,9 +89,8 @@ def match_fw_to_car_fuzzy(live_fw_versions: LiveFwVersions, match_brand: str | N
     ecu_key = (addr[0], addr[1])
     for version in versions:
       # All cars that have this FW response on the specified address
-      candidates = all_fw_versions[(*ecu_key, version)]
-
-      if len(candidates) == 1:
+      candidates = all_fw_versions.get((*ecu_key, version))
+      if candidates and len(candidates) == 1:
         matched_ecus.add(ecu_key)
         if match is None:
           match = candidates[0]
@@ -101,71 +108,83 @@ def match_fw_to_car_fuzzy(live_fw_versions: LiveFwVersions, match_brand: str | N
     return set()
 
 
+def _candidate_matches_exact(candidate: str, fws: dict, live_fw_versions: LiveFwVersions,
+                             non_essential_ecus: dict, extra_candidate: dict | None = None) -> bool:
+  for ecu, expected_versions in fws.items():
+    ecu_type = ecu[0]
+    # Virtual debug ecu doesn't need to match the database
+    if ecu_type == Ecu.debug:
+      continue
+
+    found_versions = live_fw_versions.get(ecu[1:])
+    if not found_versions:
+      # Some models can sometimes miss an ecu, or show on two different addresses
+      # FIXME: this logic can be improved to be more specific, should require one of the two addresses
+      if ecu_type not in ESSENTIAL_ECUS or candidate in non_essential_ecus.get(ecu_type, ()):
+        continue
+      return False
+
+    if extra_candidate:
+      extra = extra_candidate.get(ecu)
+      if extra and any(found_version in extra for found_version in found_versions):
+        continue
+
+    if not any(found_version in expected_versions for found_version in found_versions):
+      return False
+
+  return True
+
+
 def match_fw_to_car_exact(live_fw_versions: LiveFwVersions, match_brand: str | None = None,
                           log: bool = True, extra_fw_versions: dict | None = None) -> set[str]:
   """Do an exact FW match. Returns all cars that match the given
   FW versions for a list of "essential" ECUs. If an ECU is not considered
   essential the FW version can be missing to get a fingerprint, but if it's present it
   needs to match the database."""
-  if extra_fw_versions is None:
-    extra_fw_versions = {}
+  matches = set()
+  for candidate, fws in FW_VERSIONS.items():
+    brand = MODEL_TO_BRAND[candidate]
+    if not is_brand(brand, match_brand):
+      continue
+    extra_candidate = extra_fw_versions.get(candidate) if extra_fw_versions else None
+    if _candidate_matches_exact(candidate, fws, live_fw_versions, FW_QUERY_CONFIGS[brand].non_essential_ecus, extra_candidate):
+      matches.add(candidate)
 
-  invalid = set()
-  candidates = {c: f for c, f in FW_VERSIONS.items() if
-                is_brand(MODEL_TO_BRAND[c], match_brand)}
-
-  for candidate, fws in candidates.items():
-    config = FW_QUERY_CONFIGS[MODEL_TO_BRAND[candidate]]
-    for ecu, expected_versions in fws.items():
-      expected_versions = expected_versions + extra_fw_versions.get(candidate, {}).get(ecu, [])
-      ecu_type = ecu[0]
-      addr = ecu[1:]
-
-      found_versions = live_fw_versions.get(addr, set())
-      if not len(found_versions):
-        # Some models can sometimes miss an ecu, or show on two different addresses
-        # FIXME: this logic can be improved to be more specific, should require one of the two addresses
-        if candidate in config.non_essential_ecus.get(ecu_type, []):
-          continue
-
-        # Ignore non essential ecus
-        if ecu_type not in ESSENTIAL_ECUS:
-          continue
-
-      # Virtual debug ecu doesn't need to match the database
-      if ecu_type == Ecu.debug:
-        continue
-
-      if not any(found_version in expected_versions for found_version in found_versions):
-        invalid.add(candidate)
-        break
-
-  return set(candidates.keys()) - invalid
+  return matches
 
 
 def match_fw_to_car(fw_versions: list[CarParams.CarFw], vin: str, allow_exact: bool = True,
                     allow_fuzzy: bool = True, log: bool = True) -> tuple[bool, set[str]]:
-  # Try exact matching first
-  exact_matches: list[tuple[bool, MatchFwToCar]] = []
-  if allow_exact:
-    exact_matches = [(True, match_fw_to_car_exact)]
-  if allow_fuzzy:
-    exact_matches.append((False, match_fw_to_car_fuzzy))
+  fw_by_brand: defaultdict[str, defaultdict[AddrType, set[bytes]]] = defaultdict(lambda: defaultdict(set))
+  for fw in fw_versions:
+    if not fw.logging:
+      sub_addr = fw.subAddress if fw.subAddress != 0 else None
+      fw_by_brand[fw.brand][(fw.address, sub_addr)].add(fw.fwVersion)
 
-  for exact_match, match_func in exact_matches:
-    # For each brand, attempt to fingerprint using all FW returned from its queries
+  # Try exact matching first
+  if allow_exact:
     matches: set[str] = set()
+    for candidate, fws in FW_VERSIONS.items():
+      brand = MODEL_TO_BRAND[candidate]
+      if brand not in VERSIONS:
+        continue
+      if _candidate_matches_exact(candidate, fws, fw_by_brand.get(brand, {}), FW_QUERY_CONFIGS[brand].non_essential_ecus):
+        matches.add(candidate)
+    if matches:
+      return True, matches
+
+  if allow_fuzzy:
+    matches = set()
     for brand in VERSIONS.keys():
-      fw_versions_dict = build_fw_dict(fw_versions, filter_brand=brand)
-      matches |= match_func(fw_versions_dict, match_brand=brand, log=log)
+      fw_versions_dict = fw_by_brand.get(brand, {})
+      matches |= match_fw_to_car_fuzzy(fw_versions_dict, match_brand=brand, log=log)
 
       # If specified and no matches so far, fall back to brand's fuzzy fingerprinting function
       config = FW_QUERY_CONFIGS[brand]
-      if not exact_match and not len(matches) and config.match_fw_to_car_fuzzy is not None:
+      if not matches and config.match_fw_to_car_fuzzy is not None:
         matches |= config.match_fw_to_car_fuzzy(fw_versions_dict, vin, VERSIONS[brand])
-
-    if len(matches):
-      return exact_match, matches
+    if matches:
+      return False, matches
 
   return True, set()
 
