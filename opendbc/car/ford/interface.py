@@ -1,15 +1,21 @@
 import numpy as np
-from opendbc.car import Bus, get_safety_config, structs
+from opendbc.car import Bus, get_safety_config, structs, uds
+from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.common.conversions import Conversions as CV
+from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.fordcan import CanBus
+from opendbc.car.ford.lead import BIRTH_SPEED, lead_holds
 from opendbc.car.ford.radar_interface import RadarInterface
-from opendbc.car.ford.values import CarControllerParams, DBC, Ecu, FordFlags, RADAR, FordSafetyFlags
+from opendbc.car.ford.values import CarControllerParams, DBC, Ecu, FordFlags, RADAR, FordSafetyFlags, TRON_RADAR_ADDR
 from opendbc.car.interfaces import CarInterfaceBase
 
 TransmissionType = structs.CarParams.TransmissionType
+
+# TRON radar silence: the radar is silenced at start
+RADAR_SILENCE_REQUEST = bytes([uds.SERVICE_TYPE.DIAGNOSTIC_SESSION_CONTROL, uds.SESSION_TYPE.PROGRAMMING])
 
 
 class CarInterface(CarInterfaceBase):
@@ -51,17 +57,28 @@ class CarInterface(CarInterfaceBase):
       cfgs.insert(0, get_safety_config(structs.CarParams.SafetyModel.noOutput))
     ret.safetyConfigs = cfgs
 
+    # TRON: ACCDATA is signed, so alpha longitudinal silences the front radar and drives the truck with a made-up lead
     ret.alphaLongitudinalAvailable = ret.radarUnavailable
-    if alpha_long or not ret.radarUnavailable:
+    if (alpha_long and ret.alphaLongitudinalAvailable) or not ret.radarUnavailable:
       ret.safetyConfigs[-1].safetyParam |= FordSafetyFlags.LONG_CONTROL.value
       ret.openpilotLongitudinalControl = True
 
     if ret.flags & FordFlags.CANFD:
       ret.safetyConfigs[-1].safetyParam |= FordSafetyFlags.CANFD.value
 
-      # TRON (SecOC) platforms are not supported
-      # LateralMotionControl2, ACCDATA are 16 bytes on these platforms
-      if len(fingerprint[CAN.camera]):
+      # LateralMotionControl2, ACCDATA are 16 bytes on TRON platforms
+      if ret.flags & FordFlags.TRON:
+        ret.dashcamOnly = is_release
+        if fingerprint[CAN.camera].get(0x3d6) == 16:
+          ret.safetyConfigs[-1].safetyParam |= FordSafetyFlags.TRON.value
+          if ret.openpilotLongitudinalControl:
+            ret.flags |= FordFlags.RADAR_SILENCE.value
+            ret.safetyConfigs[-1].safetyParam |= FordSafetyFlags.RADAR_SILENCE.value
+        else:
+          carlog.error('dashcamOnly: expected 16 byte messages from the camera')
+          ret.dashcamOnly = True
+      # Other platforms with these cameras are not supported
+      elif len(fingerprint[CAN.camera]):
         if fingerprint[CAN.camera].get(0x3d6) != 8 or fingerprint[CAN.camera].get(0x186) != 8:
           carlog.error('dashcamOnly: SecOC is unsupported')
           ret.dashcamOnly = True
@@ -99,3 +116,20 @@ class CarInterface(CarInterfaceBase):
     ret.autoResumeSng = ret.minEnableSpeed == -1.
     ret.centerToFront = ret.wheelbase * 0.44
     return ret
+
+  def update(self, can_packets: list[tuple[int, list[CanData]]]) -> structs.CarState:
+    assert isinstance(self.CC, CarController) and isinstance(self.CS, CarState)
+    ret = super().update(can_packets)
+    ret.longitudinalLost = self.CC.lost_lead_cancel
+    # with the radar silenced, openpilot engages below the speed a new lead is born at only with a lead kept from earlier
+    # no farther than the following gap for it
+    if self.CP.flags & FordFlags.RADAR_SILENCE and not self.CS.radar_live and ret.vEgo < BIRTH_SPEED and \
+       not lead_holds(self.CC.lead, ret.vEgo, self.CS.acc_gap):
+      ret.carNotReady = True
+    return ret
+
+  @staticmethod
+  def init(CP: structs.CarParams, can_recv: CanRecvCallable, can_send: CanSendCallable):
+    # the programming session silences the radar, and tester present keeps it there
+    if CP.flags & FordFlags.RADAR_SILENCE:
+      disable_ecu(can_recv, can_send, bus=CanBus(CP).radar, addr=TRON_RADAR_ADDR, com_cont_req=RADAR_SILENCE_REQUEST)
