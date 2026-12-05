@@ -1043,9 +1043,11 @@ FW_VERSIONS = {
   CAR.HONDA_E_ADVANCE: {
     (Ecu.fwdCamera, 0x18dab5f1, None): [
       b'36161-TYF-E020\x00\x00',
+      b'36161-TYF-J020\x00\x00',
     ],
     (Ecu.fwdRadar, 0x18dab0f1, None): [
       b'36802-TYF-E050\x00\x00',
+      b'36802-TYF-J020\x00\x00',
     ],
   },
   CAR.HONDA_CIVIC_2022: {
