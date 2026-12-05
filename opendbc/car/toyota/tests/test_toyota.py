@@ -166,3 +166,91 @@ class TestToyotaFingerprint(unittest.TestCase):
         platforms_with_shared_codes |= {str(platform), *matches}
 
     assert platforms_with_shared_codes == FUZZY_EXCLUDED_PLATFORMS, (len(platforms_with_shared_codes), len(FW_VERSIONS))
+
+
+class TestToyotaLongitudinal(unittest.TestCase):
+  """drives CarController.update() at 33 Hz with a fake PCM readback: ACCEL_NET = last command + offset"""
+  def setUp(self):
+    from opendbc.car.toyota.interface import CarInterface
+    self.CI = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
+    assert self.CI.CP.openpilotLongitudinalControl
+    self.t = 0
+
+  def step(self, accel, stopping, v, standstill, pitch=0.0, offset=-0.5, acc_braking=True, readback=True, active=True):
+    from opendbc.car.structs import CarControl
+    CS = self.CI.CS
+    CS.out.vEgo, CS.out.standstill = v, standstill
+    CS.pcm_accel_net = self.CI.CC.accel_hist[1] + offset if readback else None
+    CS.pcm_acc_braking = acc_braking if readback else None
+    CC = CarControl()
+    CC.enabled = CC.longActive = active
+    CC.actuators.accel = accel
+    CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if stopping else CarControl.Actuators.LongControlState.pid
+    CC.orientationNED = [0.0, pitch, 0.0]
+    for _ in range(3):  # ACC_CONTROL is computed every third frame
+      actuators, _ = self.CI.apply(CC.as_reader(), self.t)
+      self.t += 10_000_000
+    return actuators.accel, self.CI.CC.permit_braking
+
+  def hold(self, offset=-0.5, frames=30):
+    for _ in range(frames):
+      out = self.step(-2.0, True, 0.0, True, offset=offset)
+    return out
+
+  def test_standstill_hold(self):
+    from opendbc.car.toyota.carcontroller import STANDSTILL_ACCEL
+    assert self.hold() == (STANDSTILL_ACCEL, True)
+
+  def test_hard_braking_passes_through_at_speed(self):
+    for stopping in (True, False):
+      accel, pb = self.step(-3.5, stopping, 3.0, False)
+      assert abs(accel + 3.5) < 1e-5 and pb
+
+  def test_stop_floor_near_zero_speed(self):
+    from opendbc.car.toyota.carcontroller import STANDSTILL_ACCEL
+    assert self.step(-3.5, True, 0.5, False)[0] == STANDSTILL_ACCEL
+
+  def test_hold_without_go(self):
+    self.hold()
+    # out of the stopping gate but not asking to go, on an uphill: no grade feedforward at a standstill
+    accel, pb = self.step(-0.2, False, 0.0, True, pitch=0.08)
+    assert abs(accel + 0.2) < 1e-5 and pb
+
+  def test_launch_releases_hold_brake(self):
+    from opendbc.car.toyota.carcontroller import LAUNCH_MARGIN
+    self.hold(offset=-0.6)
+    # small request: no ramp, and enough to put ACCEL_NET above zero despite the frozen -0.6 offset
+    accel, pb = self.step(0.2, False, 0.0, True, offset=-0.6)
+    assert abs(accel - (LAUNCH_MARGIN + 0.6)) < 0.02 and pb
+    # hold brake released while still stopped: keep a small positive command
+    accel, _ = self.step(0.2, False, 0.0, True, offset=0.0, acc_braking=False)
+    assert abs(accel - max(0.2, LAUNCH_MARGIN)) < 1e-6
+    # moving: the plain request
+    for _ in range(3):
+      accel, _ = self.step(0.2, False, 0.1, False, offset=0.0, acc_braking=False)
+    assert abs(accel - 0.2) < 0.05
+
+  def test_gate_closes_back_to_hold(self):
+    from opendbc.car.toyota.carcontroller import STANDSTILL_ACCEL
+    self.hold()
+    assert self.step(0.3, False, 0.0, True)[0] > 0.5
+    assert self.step(-0.5, True, 0.0, True) == (STANDSTILL_ACCEL, True)
+
+  def test_launch_uphill_adds_grade(self):
+    from opendbc.car.toyota.carcontroller import LAUNCH_MARGIN
+    self.hold()
+    assert self.step(0.2, False, 0.0, True, pitch=0.05)[0] > LAUNCH_MARGIN + 0.5 + 0.4
+
+  def test_no_readback_fallback(self):
+    from opendbc.car.toyota.carcontroller import LAUNCH_MARGIN, DEFAULT_HOLD_OFFSET
+    for _ in range(30):
+      self.step(-2.0, True, 0.0, True, readback=False)
+    accel, _ = self.step(0.2, False, 0.0, True, readback=False)
+    assert abs(accel - (LAUNCH_MARGIN - DEFAULT_HOLD_OFFSET)) < 1e-6
+    for _ in range(5):
+      accel, _ = self.step(0.2, False, 0.6, False, readback=False)
+    assert abs(accel - 0.2) < 0.05
+
+  def test_inactive_passthrough(self):
+    accel, pb = self.step(0.7, False, 10.0, False, active=False)
+    assert abs(accel - 0.7) < 1e-5 and pb
