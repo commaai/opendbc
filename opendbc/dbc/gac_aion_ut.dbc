@@ -116,6 +116,14 @@ BO_ 403 ACC_HUD: 64 CAMERA
  SG_ SET_SPEED_OR_CLUSTER_SPEED : 232|8@1+ (1,0) [0|255] "kph" XXX
  SG_ ACC_STATUS : 240|8@1+ (1,0) [0|255] "" XXX
 
+BO_ 411 CAM_BSD: 64 CAMERA
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ BSD_RIGHT_OBJECT : 171|1@1+ (1,0) [0|1] "" XXX
+ SG_ BSD_RIGHT_WARNING : 172|1@1+ (1,0) [0|1] "" XXX
+ SG_ BSD_LEFT_OBJECT : 173|1@1+ (1,0) [0|1] "" XXX
+ SG_ BSD_LEFT_WARNING : 174|1@1+ (1,0) [0|1] "" XXX
+
 BO_ 453 BRAKE_STATUS: 64 XXX
  SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
  SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
@@ -163,6 +171,8 @@ BO_ 939 SRS_STATUS: 8 XXX
  SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
 
 CM_ "GAC AION UT (Thailand, EEA2.5). ACANFD seen at the ADAS camera connector. Reverse engineered from stock drives 2026-12-04/05.";
+CM_ SG_ 411 BSD_RIGHT_OBJECT "mirror lamp steady: vehicle in the right blind spot";
+CM_ SG_ 411 BSD_RIGHT_WARNING "mirror lamp flashing + chime: right blinker on with a vehicle there";
 CM_ SG_ 363 STEER_TORQUE_DRIVER "coarse, left positive, zero ~174 raw";
 CM_ SG_ 363 STEER_RATE_ABS "magnitude only";
 CM_ SG_ 363 EPS_HANDS_ON "set while the driver holds the wheel";

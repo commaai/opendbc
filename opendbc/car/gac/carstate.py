@@ -79,6 +79,11 @@ class CarState(CarStateBase):
       ret.vEgoCluster = cp_cam.vl['ACC_HUD']['SET_SPEED_OR_CLUSTER_SPEED'] * CV.KPH_TO_MS
     self.lkas_cmd = copy.copy(cp_cam.vl['LKAS_CMD'])
 
+    # blind spot, from the camera (it fuses the rear corner radars and drives the mirror lamps)
+    bsd = cp_cam.vl['CAM_BSD']
+    ret.leftBlindspot = bool(bsd['BSD_LEFT_OBJECT'] or bsd['BSD_LEFT_WARNING'])
+    ret.rightBlindspot = bool(bsd['BSD_RIGHT_OBJECT'] or bsd['BSD_RIGHT_WARNING'])
+
     # buttons
     prev_speed_btn, prev_distance_btn, prev_lever = self.speed_btn, self.distance_btn, self.lever
     self.speed_btn = int(cp.vl['WHEEL_BUTTONS']['SPEED_BTN'])
