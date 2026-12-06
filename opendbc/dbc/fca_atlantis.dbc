@@ -190,7 +190,9 @@ BO_ 1449 ENGINE_3: 8 XXX
 BO_ 1508 ACC_4: 8 CAMERA
  SG_ ACC_SET_SPEED_KPH : 31|8@0+ (1,0) [0|255] "km/h" XXX
  SG_ ACC_SET_SPEED_MPH : 39|8@0+ (1,0) [0|255] "mph" XXX
- SG_ CRUISE_MODE : 61|3@0+ (1,0) [0|3] "" XXX
+ SG_ CRUISE_ENGAGED : 61|1@0+ (1,0) [0|1] "" XXX
+ SG_ CRUISE_READY : 60|1@0+ (1,0) [0|1] "" XXX
+ SG_ CRUISE_MANUAL : 59|1@0+ (1,0) [0|1] "" XXX
 
 BO_ 1854 BCM_1: 4 BCM
  SG_ RIGHT_BLINKER : 16|1@0+ (1,0) [0|1] "" XXX
@@ -217,4 +219,3 @@ CM_ SG_ 1442 LANE_CENTER_SIGNAL_1 "maybe a take-over alert; set briefly when ACC
 CM_ SG_ 1442 LANE_CENTER_STATUS "0 off, 1 available, 2 active, 5 and 7 active w/warn, others yet unseen";
 VAL_ 262 LKA_STATUS 0 "standby" 2 "lka_active";
 VAL_ 1449 GEAR 1 "park" 2 "reverse" 3 "neutral" 4 "drive" 6 "manual";
-VAL_ 1508 CRUISE_MODE 0 "off" 3 "manual" 2 "acc-available" 4 "acc-enabled" 6 "acc-override";

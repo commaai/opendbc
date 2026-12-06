@@ -49,9 +49,12 @@ class CarState(CarStateBase):
 
     ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(int(pt_cp.vl["ENGINE_3"]["GEAR"])))
 
-    # NOTE: CRUISE_MODE glitches to zero for a frame on ACC enable
+    # CRUISE_STATUS is set for both ACC and manual (non-adaptive) cruise.
+    # CRUISE_READY and CRUISE_ENGAGED both clear briefly on engage, and are both set briefly on disengage.
     ret.cruiseState.enabled = bool(pt_cam.vl["ACC_2"]["CRUISE_STATUS"])
-    ret.cruiseState.available = pt_cam.vl["ACC_4"]["CRUISE_MODE"] == 2 or ret.cruiseState.enabled
+    ret.cruiseState.available = bool(pt_cam.vl["ACC_4"]["CRUISE_READY"] or pt_cam.vl["ACC_4"]["CRUISE_ENGAGED"]) or \
+                                ret.cruiseState.enabled
+    ret.cruiseState.nonAdaptive = bool(pt_cam.vl["ACC_4"]["CRUISE_MANUAL"])
     ret.cruiseState.speed = pt_cam.vl["ACC_4"]["ACC_SET_SPEED_KPH"] * CV.KPH_TO_MS
     # Stock ACC resumes by itself only from stops under ~3 s. After that it needs RESUME, though no signal changes.
     ret.cruiseState.standstill = bool(pt_cam.vl["ACC_5"]["ACC_STANDSTILL"])
