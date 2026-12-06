@@ -1,3 +1,5 @@
+import unittest
+
 from opendbc.car.fca_atlantis.fingerprints import FW_VERSIONS
 from opendbc.car.fca_atlantis.values import CAR, ABS_ADDR, CAMERA_ADDR, EPS_ADDR, match_fw_to_car_fuzzy
 from opendbc.car.fw_versions import match_fw_to_car
@@ -23,7 +25,7 @@ def car_fw(versions):
           for addr, v in versions.items()]
 
 
-class TestFcaAtlantis:
+class TestFcaAtlantis(unittest.TestCase):
   def test_exact(self):
     exact, matches = match_fw_to_car(car_fw({EPS_ADDR: EPS_2022, ABS_ADDR: ABS_2022, CAMERA_ADDR: CAM_2022}), '')
     assert exact and matches == {CAR.RAM_PROMASTER}
