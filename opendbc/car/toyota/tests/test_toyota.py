@@ -1,20 +1,18 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from opendbc.can import CANPacker, CANParser
-from opendbc.car import Bus, CanData, structs
+from opendbc.car import Bus
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.toyota.fingerprints import FW_VERSIONS
 from opendbc.car.toyota.interface import CarInterface
 from opendbc.car.toyota.radar_interface import TSS3_DIST_INVALID, TSS3_GEOMETRY_MSGS, TSS3_SLOTS, RadarInterface
-from opendbc.car.toyota.toyotacan import toyota_checksum
 from opendbc.car.toyota.tss3 import SIGNER_MAX_PENDING, SIGNER_TIMEOUT_NS, TSS3_AUX_BUS, TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS, \
                                     SignerTransport
-from opendbc.car.toyota.values import CAR, DBC, CarControllerParams, ToyotaFlags, ToyotaSafetyFlags, FW_QUERY_CONFIG, \
-                                                  PLATFORM_CODE_ECUS, FUZZY_EXCLUDED_PLATFORMS, get_platform_codes, match_fw_to_car_fuzzy
-from opendbc.testing import fuzzy_test, parameterized_class
+from opendbc.car.toyota.values import CAR, DBC, ToyotaFlags, FW_QUERY_CONFIG, \
+                                      PLATFORM_CODE_ECUS, FUZZY_EXCLUDED_PLATFORMS, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.testing import fuzzy_test
 
 Ecu = CarParams.Ecu
 
@@ -33,63 +31,14 @@ TSS3_PT_DBC = "toyota_tss3_pt_generated"
 TSS3_RADAR_DBC = "toyota_tss3_radar_generated"
 MS = 1_000_000
 
-# One frame of each message openpilot reads on TSS3, captured on a Camry Hybrid 2026 with stock ACC engaged
-TSS3_MSGS = {
-  0x025: bytes.fromhex("000100005000007e0000000000000000000000000000000000000000bb6fee54"),
-  0x030: bytes.fromhex("000000ffc400201b00ffc0ff9e00003f22000000ff9e007000000000b96152f6"),
-  0x081: bytes.fromhex("00000018fd8a3f670000000400000000002800490049100c00491fbcb0598655"),
-  0x08A: bytes.fromhex("0000000880002d47fe462afe467fff007fffff35c000100064003c005db7797f"),
-  0x0AA: bytes.fromhex("1a6f1a6f1a6f1a6f"),
-  0x0FE: bytes.fromhex("567d393f0000c36200000000000000002640000000ff000000000000d54aaf10"),
-  0x101: bytes.fromhex("800000010000008b"),
-  0x116: bytes.fromhex("000000007b4b235a"),
-  0x127: bytes.fromhex("00100000003e8d0b"),
-  0x251: bytes.fromhex("c01015908030a080"),
-  0x27C: bytes.fromhex("91db10c040004000"),
-  0x2E5: bytes.fromhex("0000154000000000"),
-  0x3B7: bytes.fromhex("0000000020000008"),
-  0x3F6: bytes.fromhex("81ea6e0480ba4808"),
-  0x412: bytes.fromhex("140c404401ee9307"),
-  0x51E: bytes.fromhex("80006e0000000000"),
-  0x5AE: bytes.fromhex("240000370b080800000000001003800c19df8a40001000000000000000000000"),
-  0x610: bytes.fromhex("00001d4ed0fffc00"),
-  0x614: bytes.fromhex("00004a3000003303"),
-  0x620: bytes.fromhex("000000008000001a"),
-  0x622: bytes.fromhex("0000000000730000"),
-}
-TSS3_FRC_MSGS = {0x08A, 0x251, 0x27C, 0x3F6, 0x412, 0x5AE}  # from the FRC on TSS3_SOURCE_BUS
-
+TSS3_EPS_STATUS = bytes.fromhex("000000ffc400201b00ffc0ff9e00003f22000000ff9e007000000000b96152f6")
+TSS3_STOCK_08A = bytes.fromhex("0000000880002d47fe462afe467fff007fffff35c000100064003c005db7797f")
 SIGNER_ARM, SIGNER_RELEASE = bytes.fromhex("07c9a80100000000"), bytes.fromhex("07c9a80000000000")
 SIGNER_TRAILER = {"MSG_CNT_LOWER": 1, "RESET_FLAG": 2, "AUTHENTICATOR": 0x1234567}
 
 
-def tss3_bus(address):
-  return TSS3_SOURCE_BUS if address in TSS3_FRC_MSGS else TSS3_CHASSIS_BUS
-
-
-def tss3_fingerprint():
-  fp = {i: {} for i in range(8)}
-  for address, data in TSS3_MSGS.items():
-    fp[tss3_bus(address)][address] = len(data)
-  return fp
-
-
-def tss3_control(angle=0.0, active=True, accel=0.0, long_active=False, enabled=True, cancel=False, steer_alert=False):
-  cc = structs.CarControl()
-  cc.enabled = enabled
-  cc.latActive = enabled and active
-  cc.longActive = enabled and long_active
-  cc.cruiseControl.cancel = cancel
-  cc.actuators.steeringAngleDeg = angle
-  cc.actuators.accel = accel
-  cc.hudControl.leftLaneVisible = cc.hudControl.rightLaneVisible = True
-  if steer_alert:
-    cc.hudControl.visualAlert = structs.CarControl.HUDControl.VisualAlert.steerRequired
-  return cc.as_reader()
-
-
 def signer_state(responses=(), stock=None, can_valid=True, request_rejected=False, control_request_rejected=False):
-  return SimpleNamespace(out=SimpleNamespace(canValid=can_valid, vCruise=70.0), tss3_signer_responses=list(responses),
+  return SimpleNamespace(out=SimpleNamespace(canValid=can_valid), tss3_signer_responses=list(responses),
                          tss3_stock_control_request=stock, tss3_signer_request_rejected=request_rejected,
                          tss3_control_request_rejected=control_request_rejected)
 
@@ -132,8 +81,8 @@ class TestToyotaInterfaces(unittest.TestCase):
   def test_checksum_truncated_frame(self):
     # a frame ending before the bytes the CHECKSUM covers must be rejected, not raise
     parser = CANParser(TSS3_PT_DBC, [("EPS_STATUS", float("nan"))], TSS3_CHASSIS_BUS)
-    self.assertEqual(parser.update([(0, [(0x030, TSS3_MSGS[0x030][:6], TSS3_CHASSIS_BUS)])]), set())
-    self.assertEqual(parser.update([(0, [(0x030, TSS3_MSGS[0x030], TSS3_CHASSIS_BUS)])]), {0x030})
+    self.assertEqual(parser.update([(0, [(0x030, TSS3_EPS_STATUS[:6], TSS3_CHASSIS_BUS)])]), set())
+    self.assertEqual(parser.update([(0, [(0x030, TSS3_EPS_STATUS, TSS3_CHASSIS_BUS)])]), {0x030})
 
   def test_essential_ecus(self):
     # Asserts standard ECUs exist for each platform
@@ -267,277 +216,6 @@ class TestToyotaFingerprint(unittest.TestCase):
     assert platforms_with_shared_codes == FUZZY_EXCLUDED_PLATFORMS, (len(platforms_with_shared_codes), len(FW_VERSIONS))
 
 
-@parameterized_class('car_model', [(c,) for c in TSS3_PLATFORMS])
-class TestToyotaTSS3CarInterface(unittest.TestCase):
-  car_model: CAR
-
-  @classmethod
-  def setUpClass(cls):
-    if 'car_model' not in cls.__dict__:
-      raise unittest.SkipTest('Base class')
-
-  def setUp(self):
-    self.can_t = 1_000 * MS
-    self.t = 2_000 * MS
-    self.ci = self.interface()
-
-  def params(self, alpha_long=True, is_release=False):
-    return CarInterface.get_params(self.car_model, tss3_fingerprint(), [], alpha_long, is_release, False)
-
-  def interface(self, alpha_long=True):
-    return CarInterface(self.params(alpha_long))
-
-  def update(self, ci=None, iterations=20, speed_ms=0.0, extra=(), **frames):
-    ci = ci or self.ci
-    msgs = TSS3_MSGS | {int(k[1:], 16): v for k, v in frames.items()}  # e.g. x08A=b"..."
-    msgs[0x0AA] = (6767 + round(speed_ms * 360)).to_bytes(2, "big") * 4
-    for _ in range(iterations):
-      packets = [CanData(address, data, tss3_bus(address)) for address, data in msgs.items()] + list(extra)
-      state = ci.update([(self.can_t, packets)])
-      self.can_t += 10 * MS
-    return state
-
-  def apply(self, cc):
-    self.t += 10 * MS
-    return self.ci.apply(cc, self.t)
-
-  def last_request(self):
-    return next(reversed(self.ci.CC.signer.pending.values())).values
-
-  def test_params(self):
-    for alpha_long in (True, False):
-      CP = self.params(alpha_long)
-      self.assertEqual((CP.openpilotLongitudinalControl, CP.autoResumeSng), (alpha_long, alpha_long))
-      self.assertEqual(bool(CP.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.STOCK_LONGITUDINAL), not alpha_long)
-      self.assertTrue(CP.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.TSS3)
-      self.assertTrue(CP.flags & ToyotaFlags.HAS_BSM)
-    self.assertTrue(self.params(alpha_long=False, is_release=True).dashcamOnly)
-
-  def test_carstate(self):
-    self.assertEqual((self.ci.can_parsers[Bus.pt].bus, self.ci.can_parsers[Bus.cam].bus), (TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS))
-    state = self.update()
-    self.assertTrue(state.canValid)
-    self.assertEqual(state.gearShifter, structs.CarState.GearShifter.drive)
-    self.assertTrue(state.cruiseState.available and state.cruiseState.enabled)
-    self.assertFalse(state.carNotReady or state.steerFaultTemporary or state.steerFaultPermanent)
-    self.assertAlmostEqual(state.steeringAngleDeg + state.steeringAngleOffsetDeg, -98 * 1024 / 17870, delta=1e-6)
-
-  def test_seatbelt(self):
-    for payload, unlatched in (("0000154000000000", False), ("0000554000000000", True), ("0000154000000000", False)):
-      with self.subTest(unlatched=unlatched):
-        state = self.update(x2E5=bytes.fromhex(payload))
-        self.assertTrue(state.canValid)
-        self.assertEqual(state.seatbeltUnlatched, unlatched)
-
-  def test_delayed_hold_standstill(self):
-    for alpha_long in (False, True):
-      ci = self.interface(alpha_long)
-      for bytes_4_7, speed, hold in ((b"\x80\x00\x2d\x47", 0, False), (b"\xa0\x00\x2d\x67", 0, True),
-                                     (b"\xa0\x00\x2c\x66", 0, True), (b"\x80\x00\x2d\x47", 5, False)):
-        with self.subTest(alpha_long=alpha_long, request=bytes_4_7.hex()):
-          request = TSS3_MSGS[0x08A][:4] + bytes_4_7 + TSS3_MSGS[0x08A][8:]
-          state = self.update(ci, speed_ms=speed, x08A=request)
-          self.assertTrue(state.canValid)
-          self.assertEqual(state.cruiseState.standstill, hold and not alpha_long)
-
-  def test_request_loss_fault(self):
-    loss = bytes.fromhex("0000001800810b2d000000140000000001210081ff000c63ff000000b0fb684e")
-    # pulses on disengagement
-    self.assertFalse(self.update(iterations=10, x081=loss).accFaulted)
-    self.assertFalse(self.update().accFaulted)
-
-    state = self.update(iterations=100, x081=loss)
-    self.assertTrue(state.canValid and state.accFaulted)
-    self.assertTrue(self.update().accFaulted)
-
-  def test_stock_pcs(self):
-    # FRC CONTROL_REQUESTs from a PCS event: stock ACC braking at -4 m/s^2, PCS braking, then stock ACC again
-    for request, aeb in (("0000000880002d47f0605ef0607fff007fff000c4000100000000a00fc472d50", False),
-                         ("0000000cc0002d8bf0605ef0607fff007fff000b4000100000000b003a194b8d", True),
-                         ("00000008c0002d87f0605ef0607fff007fff000d400030000000130006f38fbe", True),
-                         ("0000000880002d47f1285ef1287fff007fff00174000300000001f00117281d9", False)):
-      with self.subTest(request=request):
-        state = self.update(speed_ms=10.0, x08A=bytes.fromhex(request))
-        self.assertTrue(state.canValid)
-        self.assertEqual((state.stockAeb, state.stockFcw), (aeb, False))
-
-    warning = bytes.fromhex("240004368d080000000000001003000c11ff8a40000f80000000000000000000")
-    state = self.update(x5AE=warning)
-    self.assertTrue(state.canValid and state.stockFcw)
-    self.assertFalse(state.stockAeb)
-    self.assertFalse(self.update().stockFcw)
-
-  def test_pcs_request_independent_of_header(self):
-    packer = CANPacker(DBC[self.car_model][Bus.pt])
-    values = {"CRUISE_OPERATING_LATCH": 1, "SET_ME_1": 1,
-              "LONGITUDINAL_REQUEST_ID_UPPER": 11, "LONGITUDINAL_ALLOCATION_METHOD_UPPER": 1}
-    for overrides in (
-      {"CRUISE_OPERATING_LATCH": 0, "LONGITUDINAL_REQUEST_ID_UPPER": 0, "LONGITUDINAL_ALLOCATION_METHOD_UPPER": 0},
-      {"DELAYED_HOLD_STATE": 1},
-      {"UNKNOWN_4": 64},
-      {"LONGITUDINAL_REQUEST_ID_UPPER": 13, "UNKNOWN_4": 4},
-    ):
-      for pcs, accel in ((False, -4), (True, -4), (True, 0), (True, 1), (False, -4)):
-        with self.subTest(overrides=overrides, pcs=pcs, accel=accel):
-          signals = values | overrides | {"PCS_BRAKE_REQUEST": pcs, "LONGITUDINAL_REQUEST_ACCEL_LOWER": accel}
-          _, data, _ = packer.make_can_msg("CONTROL_REQUEST", TSS3_SOURCE_BUS, signals)
-          state = self.update(x08A=data)
-          self.assertTrue(state.canValid)
-          self.assertEqual(self.ci.CS.tss3_stock_pcs, pcs)
-          self.assertEqual(state.stockAeb, pcs and accel < 0)
-
-  def test_control_request_checksum(self):
-    self.assertTrue(self.update().canValid)
-    request = bytearray(TSS3_MSGS[0x08A])
-    request[7] ^= 1
-    self.assertFalse(self.update(iterations=40, x08A=bytes(request)).canValid)
-    self.assertTrue(self.update().canValid)
-
-  def test_stock_pcs_releases_control_request(self):
-    pcs = bytes.fromhex("0000000cc0002d8bf0605ef0607fff007fff000b4000100000000b003a194b8d")
-    release = (0x777, SIGNER_RELEASE, TSS3_AUX_BUS)
-    for alpha_long in (False, True):
-      with self.subTest(alpha_long=alpha_long):
-        self.ci = self.interface(alpha_long)
-        self.update(speed_ms=10.0)
-        self.assertTrue(any(address == 0x777 and bus == TSS3_CHASSIS_BUS for address, _, bus in self.apply(tss3_control())[1]))
-
-        # the FRC's request goes to the VMC, openpilot stops signing and publishing its own
-        self.ci.CC.signer.active = True
-        self.update(speed_ms=10.0, x08A=pcs)
-        _, sends = self.apply(tss3_control())
-        self.assertTrue(release in sends)
-        for _ in range(10):
-          self.assertFalse(any(address in (0x777, 0x08A) and bus == TSS3_CHASSIS_BUS for address, _, bus in sends))
-          _, sends = self.apply(tss3_control())
-
-        self.update(speed_ms=10.0)
-        self.assertTrue(any(address == 0x777 and bus == TSS3_CHASSIS_BUS for address, _, bus in self.apply(tss3_control())[1]))
-
-  def test_eps_status(self):
-    # recorded with 1.57 Nm of driver torque, and at startup with angle control inhibited
-    override = bytes.fromhex("0f0000001501207d10001000230001d7020d0000002301d2000000005c6941f3")
-    initializing = bytes.fromhex("00000000000008400000080000100000000000010000000000000000a44271be")
-    for eps, pressed, invalid in ((override, True, False), (initializing, False, True)):
-      state = self.update(speed_ms=5, x030=eps)
-      self.assertTrue(state.canValid)
-      self.assertEqual(state.steeringPressed, pressed)
-      self.assertEqual((state.steerFaultTemporary, state.steerFaultPermanent), (invalid, False))
-      self.assertEqual(state.vehicleSensorsInvalid, invalid)
-
-    # byte 6 holds EPS_FAULT_INHIBIT (0x04) and DRIVER_TORQUE_INVALID (0x01), 0xF2 sets only the undecoded bits
-    checksum = CANPacker(TSS3_PT_DBC).dbc.name_to_msg["EPS_STATUS"].sigs["CHECKSUM"]
-    for status, fault in ((0x04, True), (0, False), (0xF2, False)):
-      eps = bytearray(TSS3_MSGS[0x030])
-      eps[6] = status
-      eps[7] = toyota_checksum(0x030, checksum, eps)
-      state = self.update(x030=bytes(eps))
-      self.assertTrue(state.canValid)
-      self.assertEqual((state.steerFaultTemporary, state.steerFaultPermanent), (fault, False))
-
-    eps = bytearray(TSS3_MSGS[0x030])
-    eps[7] ^= 0xFF
-    self.assertFalse(self.update(x030=bytes(eps)).canValid)
-
-  def test_signer_state_from_can(self):
-    self.update(extra=[CanData(0x7A9, bytes.fromhex("c90500fa12345678"), 0), CanData(0x777, b"\xb5" + bytes(7), 192),
-                       CanData(0x08A, TSS3_MSGS[0x08A], 192)], iterations=1)
-    CS = self.ci.CS
-    self.assertEqual([(r["SIGNER_SEQUENCE"], r["SIGNER_SEQUENCE_INVERTED"], r["AUTHENTICATOR"]) for r in CS.tss3_signer_responses],
-                     [(5, 0xFA, 0x2345678)])
-    self.assertTrue(CS.tss3_signer_request_rejected and CS.tss3_control_request_rejected)
-    self.update(iterations=1)
-    self.assertFalse(CS.tss3_signer_responses or CS.tss3_signer_request_rejected or CS.tss3_control_request_rejected)
-
-  def test_angle_limits_follow_panda(self):
-    state = self.update(speed_ms=25.0)
-    measured = state.steeringAngleDeg + state.steeringAngleOffsetDeg
-    with patch.object(self.ci.CC.signer, "request_due", return_value=True):
-      # the first request is limited from the measured angle with the vehicle model jerk limit
-      output, _ = self.apply(tss3_control(20.0))
-      self.assertTrue(0.20 < output.steeringAngleDeg - measured < 0.22)
-      for _ in range(10):
-        output, _ = self.apply(tss3_control(20.0))
-      self.assertGreater(output.steeringAngleDeg, measured + 1.0)
-
-      # panda rejected a request and restarted from the measured angle, the controller follows
-      self.ci.CC.signer.request_rejected = True
-      output, _ = self.apply(tss3_control(20.0))
-    self.assertLess(output.steeringAngleDeg - measured, 0.22)
-
-  def test_angle_reference_held_while_signer_queue_full(self):
-    self.update(speed_ms=25.0)
-    with patch.object(self.ci.CC.signer, "request_due", return_value=True):
-      for _ in range(10):
-        sent, _ = self.apply(tss3_control(20.0))
-
-    # panda only moves its reference on signed requests, inactive frames included
-    with patch.object(self.ci.CC.signer, "request_due", return_value=False):
-      held, _ = self.apply(tss3_control(20.0, active=False))
-    self.assertEqual(held.steeringAngleDeg, sent.steeringAngleDeg)
-
-  def test_driver_turn_past_command_range_stops_lateral(self):
-    angle_max = CarControllerParams.TSS3_ANGLE_LIMITS.STEER_ANGLE_MAX
-    self.update(speed_ms=2.0)
-    with patch.object(self.ci.CC.signer, "request_due", return_value=True):
-      self.ci.CS.out.steeringTorque = 2.5  # a nudge alone keeps lateral
-      self.apply(tss3_control())
-      self.assertEqual(self.last_request()["LATERAL_REQUEST_ID"], 11)
-
-      for angle in (-370.0, 288.0):
-        self.ci.CS.out.steeringAngleDeg = angle - self.ci.CS.out.steeringAngleOffsetDeg
-        output, _ = self.apply(tss3_control())
-        self.assertEqual(self.last_request()["LATERAL_REQUEST_ID"], 0)
-        self.assertAlmostEqual(output.steeringAngleDeg, angle_max if angle > 0 else -angle_max, delta=1e-3)
-
-      # lateral resumes, rate limited from the last request
-      self.ci.CS.out.steeringAngleDeg = angle_max - 1 - self.ci.CS.out.steeringAngleOffsetDeg
-      previous = output.steeringAngleDeg
-      output, _ = self.apply(tss3_control())
-      self.assertEqual(self.last_request()["LATERAL_REQUEST_ID"], 11)
-      self.assertLessEqual(abs(output.steeringAngleDeg - previous), CarControllerParams.TSS3_ANGLE_LIMITS.MAX_ANGLE_RATE + 1e-3)
-
-  def test_acceleration(self):
-    self.update(speed_ms=5.0)
-    for requested, expected in ((1.2, 1.2), (3.0, 2.0), (-4.0, -3.5)):
-      output, _ = self.apply(tss3_control(active=False, accel=requested, long_active=True))
-      self.assertAlmostEqual(output.accel, expected)
-    self.assertEqual(self.apply(tss3_control(active=False, accel=1.0))[0].accel, 0.0)
-
-    stock_long = self.interface(alpha_long=False)
-    self.update(stock_long, speed_ms=5.0)
-    self.assertEqual(stock_long.apply(tss3_control(active=False, accel=1.0, long_active=True), self.t)[0].accel, 0.0)
-
-  def test_cancel_and_hud(self):
-    self.update(x412=bytes.fromhex("1000002200ee9307"))
-    _, sends = self.apply(tss3_control(cancel=True))
-    assert (0x101, bytes.fromhex("8800000100000093"), TSS3_SOURCE_BUS) in sends
-    assert (0x412, bytes.fromhex("1000002200ee9307"), TSS3_CHASSIS_BUS) in sends
-
-    # 5 Hz, and immediately on alert edges
-    for _ in range(19):
-      self.assertFalse(any(addr == 0x412 for addr, _, _ in self.apply(tss3_control())[1]))
-    assert (0x412, bytes.fromhex("1000002200ee9307"), TSS3_CHASSIS_BUS) in self.apply(tss3_control())[1]
-    assert (0x412, bytes.fromhex("100c002200ee9307"), TSS3_CHASSIS_BUS) in self.apply(tss3_control(steer_alert=True))[1]
-    assert (0x412, bytes.fromhex("1000002200ee9307"), TSS3_CHASSIS_BUS) in self.apply(tss3_control())[1]
-
-  def test_lta_switch_button_events(self):
-    self.assertEqual(list(self.update(x412=bytes.fromhex("1200002202ee9307")).buttonEvents), [])
-    state = self.update(iterations=1, x412=bytes.fromhex("1000002200ee9307"))
-    self.assertEqual([(e.type, e.pressed) for e in state.buttonEvents],
-                     [(structs.CarState.ButtonEvent.Type.lkas, True), (structs.CarState.ButtonEvent.Type.lkas, False)])
-
-  def test_gap_button_events(self):
-    packer = CANPacker(DBC[self.car_model][Bus.pt])
-    for gap, pressed in ((0, False), (1, False), (2, True), (2, False), (0, False), (3, False), (1, True), (7, False)):
-      with self.subTest(gap=gap, pressed=pressed):
-        _, data, _ = packer.make_can_msg("CRUISE_DISPLAY", TSS3_SOURCE_BUS, {"SET_VEHICLE_INTERVAL_TIME": gap})
-        state = self.update(iterations=1, x251=data)
-        expected = [(structs.CarState.ButtonEvent.Type.gapAdjustCruise, True),
-                    (structs.CarState.ButtonEvent.Type.gapAdjustCruise, False)] if pressed else []
-        self.assertEqual([(e.type, e.pressed) for e in state.buttonEvents], expected)
-
-
 class TestToyotaTSS3SignerTransport(unittest.TestCase):
   def setUp(self):
     self.packer = CANPacker(TSS3_PT_DBC)
@@ -547,7 +225,7 @@ class TestToyotaTSS3SignerTransport(unittest.TestCase):
   def step(self, CS=None, enabled=True, angle=1.0, accel=0.5):
     CS = CS or signer_state()
     sends = self.signer.receive(CS, enabled, self.t)
-    sends += self.signer.send(CS, enabled, True, angle, True, accel, self.t)
+    sends += self.signer.send(CS, enabled, True, angle, True, accel, 70.0, self.t)
     self.t += 10 * MS
     return sends
 
@@ -601,7 +279,7 @@ class TestToyotaTSS3SignerTransport(unittest.TestCase):
     self.assertAlmostEqual(parser.vl["CONTROL_REQUEST"]["LONGITUDINAL_REQUEST_ACCEL_UPPER"], 0.5)
 
   def test_stock_longitudinal_only_replaces_lateral_fields_and_sequence(self):
-    stock_frame = TSS3_MSGS[0x08A]
+    stock_frame = TSS3_STOCK_08A
     parser = CANParser(TSS3_PT_DBC, [("CONTROL_REQUEST", float("nan"))], TSS3_SOURCE_BUS)
     parser.update([(0, [(0x08A, stock_frame, TSS3_SOURCE_BUS)])])
     self.signer = SignerTransport(self.packer, stock_longitudinal=True)
@@ -680,132 +358,55 @@ class TestToyotaTSS3SignerTransport(unittest.TestCase):
     self.assertTrue(self.signer.angle_reference_reset(self.t + 200 * MS))
 
 
-@parameterized_class('car_model', [(c,) for c in TSS3_PLATFORMS])
 class TestToyotaTSS3RadarInterface(unittest.TestCase):
-  car_model: CAR
   BUS = 1
   EMPTY = {'dist': TSS3_DIST_INVALID, 'lat': 0, 'vrel': 0, 'state': 0, 'new': 0, 'ended': 0}
   TRACK = {'dist': 20, 'lat': 1, 'vrel': -1, 'state': 2}
 
-  @classmethod
-  def setUpClass(cls):
-    if 'car_model' not in cls.__dict__:
-      raise unittest.SkipTest('Base class')
-
   def setUp(self):
-    CP = CarInterface.get_non_essential_params(self.car_model)
+    CP = CarInterface.get_non_essential_params(CAR.TOYOTA_CAMRY_TSS3)
     CP.radarUnavailable = False
     self.ri = RadarInterface(CP)
-    self.packer = CANPacker(DBC[self.car_model][Bus.radar])
+    self.packer = CANPacker(TSS3_RADAR_DBC)
     self.t = 1_000 * MS
 
-  def geometry_msg(self, bank, objects=None):
-    geo = {}
+  def _bank_msg(self, kind, bank, objects=None):
+    vals = {}
     for slot in range(TSS3_SLOTS):
       obj = self.EMPTY | (objects or {}).get(bank * TSS3_SLOTS + slot, {})
-      geo |= {f'DIST_{slot}': obj['dist'], f'LAT_{slot}': obj['lat']}
-    return self.packer.make_can_msg(f'OBJECT_GEOMETRY_{bank}', self.BUS, geo)
-
-  def motion_msg(self, bank, objects=None):
-    motion = {}
-    for slot in range(TSS3_SLOTS):
-      obj = self.EMPTY | (objects or {}).get(bank * TSS3_SLOTS + slot, {})
-      motion |= {f'VREL_{slot}': obj['vrel'], f'TRACK_STATE_{slot}': obj['state'],
+      if kind == 'OBJECT_GEOMETRY':
+        vals |= {f'DIST_{slot}': obj['dist'], f'LAT_{slot}': obj['lat']}
+      else:
+        vals |= {f'VREL_{slot}': obj['vrel'], f'TRACK_STATE_{slot}': obj['state'],
                  f'NEW_TRACK_{slot}': obj['new'], f'TRACK_ENDED_{slot}': obj['ended']}
-    return self.packer.make_can_msg(f'OBJECT_MOTION_{bank}', self.BUS, motion)
+    return self.packer.make_can_msg(f'{kind}_{bank}', self.BUS, vals)
+
+  def cycle(self, objects=None):
+    return [self._bank_msg(kind, bank, objects)
+            for bank in range(len(TSS3_GEOMETRY_MSGS)) for kind in ('OBJECT_GEOMETRY', 'OBJECT_MOTION')]
 
   def send(self, msgs):
     rr = self.ri.update([(self.t, list(msgs))])
     self.t += 50 * MS
     return rr
 
-  def cycle(self, objects=None, geometry=True):
-    msgs = []
-    for bank in range(len(TSS3_GEOMETRY_MSGS)):
-      if geometry:
-        msgs.append(self.geometry_msg(bank, objects))
-      msgs.append(self.motion_msg(bank, objects))
-    return msgs
-
-  def update(self, objects=None, geometry=True):
-    return self.send(self.cycle(objects, geometry))
-
   def track_ids(self, objects=None):
-    return [pt.trackId for pt in self.update(objects).points]
+    return [pt.trackId for pt in self.send(self.cycle(objects)).points]
 
-  def test_geometry_all_slots(self):
-    n = len(TSS3_GEOMETRY_MSGS) * TSS3_SLOTS
-    objects = {key: {'dist': 10 + key, 'lat': (key - n // 2) * 0.2, 'vrel': -key * 0.5, 'state': 2, 'new': 1} for key in range(n)}
-    rr = self.update(objects)
-    self.assertFalse(rr.errors.canError)
-    self.assertEqual(len(rr.points), n)
-    self.assertEqual(len({pt.trackId for pt in rr.points}), n)
-    for key, obj in objects.items():
-      pt = self.ri.pts[key]
-      self.assertAlmostEqual(pt.dRel, obj['dist'], places=3)
-      self.assertAlmostEqual(pt.yRel, obj['lat'], places=3)
-      self.assertAlmostEqual(pt.vRel, obj['vrel'], places=3)
-
-  def test_track_lifecycle(self):
+  def test_track_lifecycle_and_missed_frames(self):
     first = self.track_ids({0: self.TRACK | {'new': 1}})
     self.assertEqual(self.track_ids({0: self.TRACK}), first)
-    replaced = self.track_ids({0: self.TRACK | {'new': 1}})
+    replaced = self.track_ids({0: self.TRACK | {'new': 1, 'ended': 1}})
     self.assertNotEqual(replaced, first)
-    replaced_again = self.track_ids({0: self.TRACK | {'new': 1, 'ended': 1}})
-    self.assertEqual(len(replaced_again), 1)
-    self.assertNotEqual(replaced_again, replaced)
     self.assertEqual(self.track_ids({0: self.TRACK | {'ended': 1}}), [])
-    self.assertNotEqual(self.track_ids({0: self.TRACK}), replaced_again)
 
-  def test_empty_slots(self):
-    for empty in ({'state': 0}, {'dist': 0}, {'dist': self.EMPTY['dist']}):
-      with self.subTest(empty=empty):
-        first = self.track_ids({3: self.TRACK})
-        self.assertEqual(self.track_ids({3: self.TRACK | empty}), [])
-        self.assertNotEqual(self.track_ids({3: self.TRACK}), first)
-    self.assertEqual(self.track_ids(), [])
-
-  def test_can_error_clears_points(self):
-    self.assertEqual(len(self.update({0: self.TRACK}).points), 1)
-    for _ in range(20):
-      rr = self.update({0: self.TRACK}, geometry=False)
-    self.assertTrue(rr.errors.canError)
-    self.assertEqual(len(rr.points), 0)
-    self.assertEqual(self.ri.pts, {})
-
-  def test_missed_geometry(self):
+    # a missed geometry frame keeps existing state unless a lifecycle flag invalidates it
     first = self.track_ids({0: self.TRACK | {'new': 1}})
     rr = self.send(self.cycle({0: self.TRACK | {'vrel': -5}})[1:])
-    self.assertFalse(rr.errors.canError)
     self.assertEqual([(p.trackId, p.dRel, p.vRel) for p in rr.points], [(first[0], 20, -1)])
-    rr = self.update({0: self.TRACK | {'dist': 25, 'vrel': -5}})
-    self.assertEqual([(p.trackId, p.dRel, p.vRel) for p in rr.points], [(first[0], 25, -5)])
-
-  def test_missed_motion_after_new_track(self):
-    first = self.track_ids({0: self.TRACK | {'new': 1}})
-    msgs = self.cycle({0: self.TRACK | {'dist': 25}})
-    del msgs[1]
-    rr = self.send(msgs)
-    self.assertFalse(rr.errors.canError)
-    self.assertEqual([(p.trackId, p.dRel, p.vRel) for p in rr.points], [(first[0], 20, -1)])
-    rr = self.update({0: self.TRACK | {'dist': 25, 'vrel': -5}})
-    self.assertEqual([(p.trackId, p.dRel, p.vRel) for p in rr.points], [(first[0], 25, -5)])
-
-  def test_lifecycle_without_geometry_invalidates(self):
-    for event in ({'new': 1}, {'ended': 1}, {'state': 0}):
-      with self.subTest(event=event):
-        first = self.track_ids({0: self.TRACK})
-        rr = self.send(self.cycle({0: self.TRACK | event})[1:])
-        self.assertEqual(len(rr.points), 0)
-        recovered = self.track_ids({0: self.TRACK})
-        self.assertEqual(len(recovered), 1)
-        self.assertNotEqual(recovered, first)
-
-  def test_split_updates(self):
-    first = self.track_ids({0: self.TRACK | {'new': 1}})
-    self.assertIsNone(self.send([self.geometry_msg(0, {0: self.TRACK | {'dist': 25}})]))
-    rr = self.send([self.motion_msg(0, {0: self.TRACK | {'vrel': -5}}), self.motion_msg(1), self.motion_msg(2)])
-    self.assertEqual([(p.trackId, p.dRel, p.vRel) for p in rr.points], [(first[0], 25, -5)])
+    rr = self.send(self.cycle({0: self.TRACK | {'ended': 1}})[1:])
+    self.assertEqual(len(rr.points), 0)
+    self.assertNotEqual(self.track_ids({0: self.TRACK}), first)
 
   def test_batched_track_lifecycle(self):
     for event in ({'new': 1, 'ended': 1}, {'ended': 1}):

@@ -129,7 +129,7 @@ class SignerTransport:
     if not CS.out.canValid:
       return []
     stock_request = CS.tss3_stock_control_request if self.stock_longitudinal else None
-    values = toyotacan.create_tss3_control_request_values(stock_request, False, target_angle_deg_to_raw(angle_deg), False, 0.0, CS.out.vCruise, 0)
+    values = toyotacan.create_tss3_control_request_values(stock_request, False, target_angle_deg_to_raw(angle_deg), False, 0.0, 0.0, 0)
     application = self.packer.make_can_msg("CONTROL_REQUEST", TSS3_CHASSIS_BUS, values)[1][:28]
     self.probe_sequence = self.next_signer_sequence
     self.next_signer_sequence = self.probe_sequence % SIGNER_SEQUENCE_MAX + 1
@@ -159,7 +159,8 @@ class SignerTransport:
       return False
     return len(self.pending) - int(self._publish_ready(now_ns)) < SIGNER_MAX_PENDING
 
-  def send(self, CS, enabled: bool, lat_active: bool, angle_deg: float, long_active: bool, accel: float, now_ns: int) -> list[CanData]:
+  def send(self, CS, enabled: bool, lat_active: bool, angle_deg: float, long_active: bool, accel: float,
+           set_speed_kph: float, now_ns: int) -> list[CanData]:
     """Publish the next signed request and sign the latest one, call after receive()."""
     sends: list[CanData] = []
     if not enabled or not CS.out.canValid:
@@ -182,7 +183,7 @@ class SignerTransport:
     if len(self.pending) < SIGNER_MAX_PENDING:
       stock_request = CS.tss3_stock_control_request if self.stock_longitudinal else None
       values = toyotacan.create_tss3_control_request_values(
-        stock_request, lat_active, target_angle_deg_to_raw(angle_deg), long_active, accel, CS.out.vCruise, self.next_request_sequence
+        stock_request, lat_active, target_angle_deg_to_raw(angle_deg), long_active, accel, set_speed_kph, self.next_request_sequence
       )
       application = self.packer.make_can_msg("CONTROL_REQUEST", TSS3_CHASSIS_BUS, values)[1][:28]
       seq = self.next_signer_sequence
