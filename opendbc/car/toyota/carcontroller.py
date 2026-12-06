@@ -1,6 +1,7 @@
 import math
 import numpy as np
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, make_tester_present_msg, structs
+from opendbc.car.common.filter_simple import FirstOrderFilter, HighPassFilter
 from opendbc.car.lateral import apply_meas_steer_torque_limits, apply_std_steer_angle_limits, common_fault_avoidance
 from opendbc.car.carlog import carlog
 from opendbc.car.secoc import add_mac, build_sync_mac
@@ -16,22 +17,31 @@ VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
 # Longitudinal, built on a measured model of the PCM (ACC_CONTROL -> PCM_CRUISE->ACCEL_NET, Toyota's ACCREQ):
 # - moving: ACCEL_NET ~= ACCEL_CMD + offset within ~60 ms. The offset comes from the PCM's own integrator on
-#   (aEgo - ACCEL_CMD) at ~0.4 /s (PCM_CRUISE_2 INTG), so the PCM already learns road load and grade over ~3 s.
+#   (aEgo - ACCEL_CMD) (PCM_CRUISE_2 INTG) plus a coarse slope term, so the PCM absorbs road load and grade within ~1-2 s.
 # - standstill: the offset freezes at its value from the moment the car stopped (typically -0.45, more negative after a
-#   harder final request) and the integrator resets. When the hold brake releases the offset jumps to ~0 (ICE) / ~+0.5 (hybrid).
-# - friction brakes are applied iff PERMIT_BRAKING and ACCEL_NET < 0; PERMIT_BRAKING does nothing on the drive side.
-# So from the hold the brake only releases once ACCEL_CMD > -(frozen offset), ~+0.45: small launch requests sit on the
-# brakes, and ramping up from the hold costs ~0.5 s. We launch straight to what puts ACCEL_NET just above zero instead.
+#   harder final request) and the integrator resets. When the hold brake releases, the offset jumps to what the PCM needs
+#   from there (median ~0 ICE, ~+0.65 hybrid) and keeps building as the car rolls.
+# - friction brakes are applied iff PERMIT_BRAKING and ACCEL_NET < 0.
+# - with PERMIT_BRAKING the PCM also stays in brake mode (PCM_CRUISE->ACC_BRAKING, no drive torque: the transmission
+#   doesn't engage) until ACCEL_NET clears a threshold that grows at low speed (~+0.05 above 5 m/s, ~+0.4 at 1-5 m/s, more
+#   when stopped). Without PERMIT_BRAKING it is in drive mode as soon as ACCEL_NET > 0.
+# So from the hold the brake only releases once ACCEL_CMD > -(frozen offset), ~+0.45, and with PERMIT_BRAKING set the car
+# then waits in brake mode: small launch requests sit still for seconds. To launch we drop PERMIT_BRAKING and cancel the
+# frozen offset until the PCM leaves brake mode, then send the plain request (plus the uphill grade while the PCM's
+# integrator, reset at the stop, catches up).
+# Otherwise PERMIT_BRAKING follows the request the PCM will actually make (ours plus its integrator and slope terms): it is
+# set when that goes negative, which covers creeping faster than asked and descents, where the PCM's integrator has gone
+# negative, and cleared when positive so larger requests at low speed aren't held in brake mode.
 STANDSTILL_ACCEL = -2.0   # m/s^2, command while holding at a standstill
 # Below STOP_FLOOR_SPEED the planner's stopping request is floored at STANDSTILL_ACCEL: a harder final request freezes a
 # much more negative offset (-1.4 at -3.5) that ACCEL_MAX can't overcome on a steep uphill launch.
 STOP_FLOOR_SPEED = 1.0    # m/s
-LAUNCH_MARGIN = 0.15      # m/s^2, how far above zero ACCEL_NET is pushed to release the hold brake
-LAUNCH_TIMEOUT = 2.0      # s, give up on the launch boost if the PCM never reports the brake released
-LAUNCH_EXIT_SPEED = 0.5   # m/s, also leave the launch boost above this speed (no ACC_BRAKING readback, e.g. SecOC)
+LAUNCH_MARGIN = 0.15      # m/s^2, minimum ACCEL_NET asked for when launching
+LAUNCH_MOVING_SPEED = 0.1  # m/s, wheels turning: start handing the launch back to the PCM
+LAUNCH_FADE_TIME = 1.0    # s, fade out the uphill grade compensation as the PCM's integrator takes over
 DEFAULT_HOLD_OFFSET = -0.5  # m/s^2, assumed frozen offset when ACCEL_NET can't be read
-PCM_GRADE_TAU = 3.0       # s, time constant of the PCM's own integrator (1 / (0.8 * 0.4 /s))
-MAX_GRADE_FF = 1.5        # m/s^2
+MAX_PITCH_COMPENSATION = 1.5  # m/s^2
+LAUNCH_PB_SPEED = 0.5     # m/s, PERMIT_BRAKING stays off during a launch until rolling this fast
 PB_ON, PB_OFF = -0.05, 0.10  # m/s^2, predicted ACCEL_NET thresholds for PERMIT_BRAKING
 OFFSET_TAU = 0.15         # s, filter on the ACCEL_NET - ACCEL_CMD readback
 
@@ -57,15 +67,17 @@ class CarController(CarControllerBase):
     self.distance_button = 0
 
     # *** start long control state ***
-    self.pitch = 0.0
+    self.pitch = FirstOrderFilter(0, 0.5, DT_CTRL)
+    # Toyota's PCM slowly responds to changes in pitch (its integrator catches up over ~1-2 s), so we feed forward
+    # only the change: a band-pass of pitch
+    self.pitch_hp = HighPassFilter(0.0, 0.25, 1.5, DT_CTRL)
     self.accel = 0
     self.accel_hist = [0.0, 0.0, 0.0]  # last sent ACCEL_CMDs, newest last; ACCEL_NET lags ~2 frames
     self.pcm_offset = None             # filtered ACCEL_NET - ACCEL_CMD
     self.hold_offset = None            # offset frozen by the PCM at the stop, read while the hold brake is on
-    self.grade_learned = 0.0           # mirror of the grade the PCM's integrator has absorbed
     self.launching = False
-    self.launch_used = False           # one launch boost per standstill
-    self.launch_t = 0.0
+    self.launch_released = False       # the PCM has left brake mode (or the wheels turned) since the launch started
+    self.launch_fade = 1.0             # 1 while stopped, falls to 0 over LAUNCH_FADE_TIME once the wheels turn
     # *** end long control state ***
 
     self.packer = CANPacker(dbc_names[Bus.pt])
@@ -83,7 +95,8 @@ class CarController(CarControllerBase):
     lat_active = CC.latActive and abs(CS.out.steeringTorque) < MAX_USER_TORQUE
 
     if len(CC.orientationNED) == 3:
-      self.pitch = CC.orientationNED[1]
+      self.pitch.update(CC.orientationNED[1])
+      self.pitch_hp.update(CC.orientationNED[1])
 
     # *** control msgs ***
     can_sends = []
@@ -207,59 +220,60 @@ class CarController(CarControllerBase):
           if standstill and CS.pcm_acc_braking and not self.launching:
             self.hold_offset = self.pcm_offset
 
-        # feed forward the part of the grade the PCM's integrator hasn't learned yet (it resets at a standstill)
-        grade = math.sin(self.pitch) * ACCELERATION_DUE_TO_GRAVITY
-        if standstill:
-          self.grade_learned = 0.0
-        else:
-          self.grade_learned += (grade - self.grade_learned) * DT_CTRL * 3 / PCM_GRADE_TAU
-        grade_ff = float(np.clip(grade - self.grade_learned, -MAX_GRADE_FF, MAX_GRADE_FF))
+        grade = math.sin(self.pitch.x) * ACCELERATION_DUE_TO_GRAVITY
+        pitch_compensation = float(np.clip(math.sin(self.pitch_hp.x) * ACCELERATION_DUE_TO_GRAVITY,
+                                           -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
 
         if not CC.longActive:
           pcm_accel_cmd = accel
-          self.launching = self.launch_used = False
+          self.launching = False
         elif stopping:
           # longcontrol's stopping state is the gate: hold at the standstill accel, unchanged from before
           pcm_accel_cmd = STANDSTILL_ACCEL if standstill else accel
           if v_ego < STOP_FLOOR_SPEED:
             pcm_accel_cmd = max(pcm_accel_cmd, STANDSTILL_ACCEL)
-          self.launching = self.launch_used = False
+          self.launching = False
         else:
-          pcm_accel_cmd = accel + grade_ff
-          if not standstill and v_ego > LAUNCH_EXIT_SPEED:
-            self.launch_used = False
+          pcm_accel_cmd = accel + pitch_compensation
 
-          # out of the gate at a standstill and asked to go: launch once, without a ramp
-          if standstill and accel > 0.0 and not self.launching and not self.launch_used:
-            self.launching, self.launch_used, self.launch_t = True, True, 0.0
+          # out of the gate at a standstill and asked to go: launch without a ramp
+          if standstill and accel > 0.0 and not self.launching:
+            self.launching, self.launch_released, self.launch_fade = True, False, 1.0
           if self.launching:
-            self.launch_t += DT_CTRL * 3
-            if CS.pcm_acc_braking is False or v_ego > LAUNCH_EXIT_SPEED or self.launch_t > LAUNCH_TIMEOUT or accel <= 0.0:
+            if CS.pcm_acc_braking is False or v_ego > LAUNCH_MOVING_SPEED:
+              self.launch_released = True
+            if v_ego > LAUNCH_MOVING_SPEED:
+              self.launch_fade = max(self.launch_fade - DT_CTRL * 3 / LAUNCH_FADE_TIME, 0.0)
+            if self.launch_fade <= 0.0 or accel <= 0.0:
               self.launching = False
 
           if standstill and accel <= 0.0:
-            # not asking to go: keep holding, and no grade feedforward that could release it on an uphill
+            # not asking to go: keep holding, and no pitch feedforward that could release it on an uphill
             pcm_accel_cmd = min(accel, 0.0)
           elif self.launching:
-            # put ACCEL_NET just above zero given the frozen offset (plus the uphill grade) so the hold brake lets go
-            hold_offset = self.hold_offset if self.hold_offset is not None else DEFAULT_HOLD_OFFSET
-            pcm_accel_cmd = max(pcm_accel_cmd, LAUNCH_MARGIN - hold_offset + max(grade, 0.0))
-          elif standstill and self.launch_used:
-            # hold brake released, not rolling yet: the offset is now ~0 / +0.5, keep ACCEL_NET above zero
-            pcm_accel_cmd = max(pcm_accel_cmd, LAUNCH_MARGIN + max(grade, 0.0))
+            # the request (at least LAUNCH_MARGIN) plus the uphill grade, which the PCM's integrator restarts without;
+            # until the hold brake lets go also cancel the offset the PCM froze at the stop
+            pcm_accel_cmd = max(accel, LAUNCH_MARGIN) + self.launch_fade * max(grade, 0.0)
+            if not self.launch_released:
+              pcm_accel_cmd -= self.hold_offset if self.hold_offset is not None else DEFAULT_HOLD_OFFSET
 
         pcm_accel_cmd = float(np.clip(pcm_accel_cmd, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
 
         # friction brakes are used iff PERMIT_BRAKING and ACCEL_NET < 0: decide on the predicted ACCEL_NET
-        if self.pcm_offset is not None:
+        if self.launching and v_ego < LAUNCH_PB_SPEED:
+          # at a standstill PERMIT_BRAKING keeps the PCM in brake mode, where the transmission doesn't engage. Not left to
+          # the prediction: when the hold brake lets go the PCM's offset jumps (-0.2 -> -0.5 seen), which would briefly
+          # predict a negative ACCEL_NET for a small request and drop the car back into brake mode
+          self.permit_braking = False
+        elif self.pcm_offset is not None:
           predicted_accel_net = pcm_accel_cmd + self.pcm_offset
-          if stopping or standstill or not CC.longActive or predicted_accel_net < PB_ON:
+          if stopping or not CC.longActive or (standstill and not self.launching) or predicted_accel_net < PB_ON:
             self.permit_braking = True
           elif predicted_accel_net > PB_OFF:
             self.permit_braking = False
         else:
           # no ACCEL_NET readback (SecOC): requested accel including downhill pitch
-          net_accel = min(accel, pcm_accel_cmd) + math.sin(min(self.pitch, 0.0)) * ACCELERATION_DUE_TO_GRAVITY
+          net_accel = min(accel, pcm_accel_cmd) + math.sin(min(self.pitch.x, 0.0)) * ACCELERATION_DUE_TO_GRAVITY
           if net_accel < 0.2 or stopping or not CC.longActive:
             self.permit_braking = True
           elif net_accel > 0.3:

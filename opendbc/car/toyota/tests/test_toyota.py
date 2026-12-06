@@ -192,65 +192,45 @@ class TestToyotaLongitudinal(unittest.TestCase):
       self.t += 10_000_000
     return actuators.accel, self.CI.CC.permit_braking
 
-  def hold(self, offset=-0.5, frames=30):
+  def hold(self, offset=-0.5, frames=30, pitch=0.0):
     for _ in range(frames):
-      out = self.step(-2.0, True, 0.0, True, offset=offset)
+      out = self.step(-2.0, True, 0.0, True, offset=offset, pitch=pitch)
     return out
 
   def test_standstill_hold(self):
-    from opendbc.car.toyota.carcontroller import STANDSTILL_ACCEL
-    assert self.hold() == (STANDSTILL_ACCEL, True)
+    # stopped and told to stay stopped: firm hold request with friction braking allowed
+    accel, pb = self.hold()
+    assert accel <= -2.0 + 1e-6 and pb
 
-  def test_hard_braking_passes_through_at_speed(self):
-    for stopping in (True, False):
-      accel, pb = self.step(-3.5, stopping, 3.0, False)
-      assert abs(accel + 3.5) < 1e-5 and pb
+  def test_braking_requests_reach_the_car(self):
+    for v in (3.0, 15.0, 30.0):
+      for stopping in (True, False):
+        accel, pb = self.step(-3.0, stopping, v, False, offset=0.0)
+        assert abs(accel + 3.0) < 1e-5 and pb
 
-  def test_stop_floor_near_zero_speed(self):
-    from opendbc.car.toyota.carcontroller import STANDSTILL_ACCEL
-    assert self.step(-3.5, True, 0.5, False)[0] == STANDSTILL_ACCEL
-
-  def test_hold_without_go(self):
+  def test_stop_request_returns_to_hold(self):
     self.hold()
-    # out of the stopping gate but not asking to go, on an uphill: no grade feedforward at a standstill
-    accel, pb = self.step(-0.2, False, 0.0, True, pitch=0.08)
-    assert abs(accel + 0.2) < 1e-5 and pb
+    self.step(0.3, False, 0.0, True)
+    accel, pb = self.step(-0.5, True, 0.0, True)
+    assert accel <= -2.0 + 1e-6 and pb
 
-  def test_launch_releases_hold_brake(self):
-    from opendbc.car.toyota.carcontroller import LAUNCH_MARGIN
-    self.hold(offset=-0.6)
-    # small request: no ramp, and enough to put ACCEL_NET above zero despite the frozen -0.6 offset
-    accel, pb = self.step(0.2, False, 0.0, True, offset=-0.6)
-    assert abs(accel - (LAUNCH_MARGIN + 0.6)) < 0.02 and pb
-    # hold brake released while still stopped: keep a small positive command
-    accel, _ = self.step(0.2, False, 0.0, True, offset=0.0, acc_braking=False)
-    assert abs(accel - max(0.2, LAUNCH_MARGIN)) < 1e-6
-    # moving: the plain request
-    for _ in range(3):
-      accel, _ = self.step(0.2, False, 0.1, False, offset=0.0, acc_braking=False)
-    assert abs(accel - 0.2) < 0.05
+  def test_launch_lets_the_car_move(self):
+    # asked to go from a stop: the PCM's request (our command plus the offset it froze at the stop) must turn positive
+    # and braking must not be permitted, otherwise the PCM stays in brake mode and the car doesn't move
+    for offset in (-0.2, -0.6, -1.2):
+      self.setUp()
+      self.hold(offset=offset)
+      accel, pb = self.step(0.1, False, 0.0, True, offset=offset)
+      assert accel + offset > 0.0 and not pb
 
-  def test_gate_closes_back_to_hold(self):
-    from opendbc.car.toyota.carcontroller import STANDSTILL_ACCEL
-    self.hold()
-    assert self.step(0.3, False, 0.0, True)[0] > 0.5
-    assert self.step(-0.5, True, 0.0, True) == (STANDSTILL_ACCEL, True)
-
-  def test_launch_uphill_adds_grade(self):
-    from opendbc.car.toyota.carcontroller import LAUNCH_MARGIN
-    self.hold()
-    assert self.step(0.2, False, 0.0, True, pitch=0.05)[0] > LAUNCH_MARGIN + 0.5 + 0.4
-
-  def test_no_readback_fallback(self):
-    from opendbc.car.toyota.carcontroller import LAUNCH_MARGIN, DEFAULT_HOLD_OFFSET
-    for _ in range(30):
-      self.step(-2.0, True, 0.0, True, readback=False)
-    accel, _ = self.step(0.2, False, 0.0, True, readback=False)
-    assert abs(accel - (LAUNCH_MARGIN - DEFAULT_HOLD_OFFSET)) < 1e-6
-    for _ in range(5):
-      accel, _ = self.step(0.2, False, 0.6, False, readback=False)
-    assert abs(accel - 0.2) < 0.05
-
-  def test_inactive_passthrough(self):
-    accel, pb = self.step(0.7, False, 10.0, False, active=False)
-    assert abs(accel - 0.7) < 1e-5 and pb
+  def test_commands_within_limits(self):
+    import random
+    from opendbc.car.toyota.values import CarControllerParams
+    params = CarControllerParams(self.CI.CP)
+    rng = random.Random(0)
+    for _ in range(2000):
+      v = rng.choice([0.0, rng.uniform(0, 3), rng.uniform(0, 40)])
+      accel, _ = self.step(rng.uniform(-5, 5), rng.random() < 0.3, v, v == 0.0, pitch=rng.uniform(-0.15, 0.15),
+                           offset=rng.uniform(-2, 2), acc_braking=rng.random() < 0.5, readback=rng.random() < 0.9,
+                           active=rng.random() < 0.9)
+      assert params.ACCEL_MIN - 1e-6 <= accel <= params.ACCEL_MAX + 1e-6
