@@ -145,6 +145,16 @@ BO_ 900 BCM_3: 8 XXX
  SG_ PARKING_BRAKE_ENABLED : 27|1@0+ (1,0) [0|1] "" XXX
  SG_ LKA_BUTTON : 30|1@0+ (1,0) [0|1] "" XXX
 
+BO_ 1046 VIN: 8 XXX
+ SG_ VIN_INDEX : 7|8@0+ (1,0) [0|2] "" XXX
+ SG_ VIN_CHAR_1 : 15|8@0+ (1,0) [0|255] "" XXX
+ SG_ VIN_CHAR_2 : 23|8@0+ (1,0) [0|255] "" XXX
+ SG_ VIN_CHAR_3 : 31|8@0+ (1,0) [0|255] "" XXX
+ SG_ VIN_CHAR_4 : 39|8@0+ (1,0) [0|255] "" XXX
+ SG_ VIN_CHAR_5 : 47|8@0+ (1,0) [0|255] "" XXX
+ SG_ VIN_CHAR_6 : 55|8@0+ (1,0) [0|255] "" XXX
+ SG_ VIN_CHAR_7 : 63|8@0+ (1,0) [0|255] "" XXX
+
 BO_ 1199 ACC_3: 8 XXX
  SG_ CRUISE_STATUS : 11|1@0+ (1,0) [0|1] "" XXX
  SG_ BRAKE_HOLD : 26|1@0+ (1,0) [0|1] "" XXX
@@ -201,6 +211,7 @@ CM_ SG_ 554 ACC_TORQUE_REQUEST "scale and offset unknown, 0 when cruise is off";
 CM_ SG_ 762 UNKNOWN_1 "always 3";
 CM_ SG_ 762 CHECKSUM "covers the first two bytes only";
 CM_ SG_ 762 UNKNOWN_2 "always 0x0E, not covered by checksum";
+CM_ BO_ 1046 "VIN as ASCII over three frames, chars 1-7, 8-14 and 15-17 (zero padded)";
 CM_ SG_ 1199 BRAKE_HOLD "probably the brakes acknowledging ACC_5.ACC_STANDSTILL; follows it by ~0.3 s";
 CM_ SG_ 1442 LANE_CENTER_SIGNAL_1 "maybe a take-over alert; set briefly when ACC turns off while LANE_CENTER_HANDS_OFF is 1";
 CM_ SG_ 1442 LANE_CENTER_STATUS "0 off, 1 available, 2 active, 5 and 7 active w/warn, others yet unseen";
