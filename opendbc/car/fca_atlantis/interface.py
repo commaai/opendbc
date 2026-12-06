@@ -10,6 +10,8 @@ from opendbc.car.fca_atlantis.values import CAR, CarControllerParams
 class CarInterface(CarInterfaceBase):
   CarState = CarState
   CarController = CarController
+  # stock ACC stays engaged in manual gear selection
+  DRIVABLE_GEARS = (structs.CarState.GearShifter.manumatic,)
 
   @staticmethod
   def _get_params(ret: structs.CarParams, candidate: CAR, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
