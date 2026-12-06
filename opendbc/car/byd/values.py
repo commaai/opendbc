@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, CarSpecs, DbcDict, PlatformConfig, Platforms
 from opendbc.car.lateral import AngleSteeringLimitsVM, ISO_LATERAL_ACCEL
 from opendbc.car.docs_definitions import CarDocs, CarHarness, CarParts
-from opendbc.car.fw_query_definitions import FwQueryConfig
+from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
 
 
 # Add extra tolerance for average banked road since safety doesn't have the roll
@@ -51,9 +51,18 @@ class CAR(Platforms):
   )
 
 
+# The Atto 3's CAN message set changes with the car's own software updates, which silently
+# breaks a CAN fingerprint. These two addresses answer a plain UDS version request on the
+# chassis bus and their versions were unchanged across one such update, so fingerprint on them.
 FW_QUERY_CONFIG = FwQueryConfig(
-  requests=[],
-  fw_version_regex=b"",
+  requests=[
+    Request(
+      [StdQueries.UDS_VERSION_REQUEST],
+      [StdQueries.UDS_VERSION_RESPONSE],
+      bus=0,
+    ),
+  ],
+  fw_version_regex=br"[\x00-\xff]+",
 )
 
 
