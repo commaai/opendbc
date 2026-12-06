@@ -1,5 +1,6 @@
 import copy
 
+from opendbc.car import CanData
 from opendbc.car.crc import CRC16_XMODEM
 from opendbc.car.structs import CarParams
 
@@ -69,10 +70,10 @@ def create_accel_command_2(packer, accel):
 def create_tss3_brake_cancel_command(packer, stock_brake, bus):
   """Clone live 0x101 state and assert only the native brake-cancel bit."""
   values = {
-    "SET_ME_1": stock_brake["SET_ME_1"],
+    "SET_ME_1": 1,
     "BRAKE_PRESSED": 1,
-    "BRAKE_BYTE_1": stock_brake["BRAKE_BYTE_1"],
-    "BRAKE_BYTE_3": stock_brake["BRAKE_BYTE_3"],
+    "BRAKE_BYTE_1": stock_brake.get("BRAKE_BYTE_1", 0),
+    "BRAKE_BYTE_3": stock_brake.get("BRAKE_BYTE_3", 0),
   }
   return packer.make_can_msg("BRAKE_MODULE", bus, values)
 
@@ -124,6 +125,13 @@ def create_tss3_signer_requests(packer, bus: int, signer_sequence: int, applicat
 def create_tss3_signer_arm(packer, bus: int, arm: bool):
   # arm: panda publishes openpilot's CONTROL_REQUEST instead of the FRC's, release: the FRC's again
   return packer.make_can_msg("SIGNER_REQUEST", bus, {"HEADER": 0x07, "DATA_1": 0xC9A800 | int(arm)})
+
+
+def create_tss3_cruise_display(bus: int, active: bool, initialized: bool, set_speed: int, distance: int) -> CanData:
+  state = 0x10 if active else 0x08
+  data = bytes((0xC0 if active else 0xA0, 0x10 if initialized else 0, set_speed, 0x90 if active else 0x48, 0x80,
+                (distance << 5) | state, 0xA0, 0x80))
+  return CanData(0x251, data, bus)
 
 
 def create_tss3_lkas_hud(packer, bus, stock_hud, steer_alert: bool):
@@ -235,7 +243,9 @@ def create_ui_command(packer, steer, chime, left_line, right_line, left_lane_dep
 
 def toyota_checksum(address: int, sig, d: bytearray) -> int:
   # covers the frame up to the checksum byte, which isn't always the last one (TSS3 EPS_STATUS has it in byte 7 of 32)
-  length = min(sig.msb // 8 + 1, len(d))
+  length = sig.msb // 8 + 1
+  if len(d) < length:
+    return -1
   s = length
   addr = address
   while addr:
