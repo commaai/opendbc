@@ -43,8 +43,11 @@
   {0x08A, 0, 32, .check_relay = true, .disable_static_blocking = true},  /* CONTROL_REQUEST */ \
   {0x412, 0, 8, .check_relay = true},  /* LKAS_HUD */ \
   {0x101, 2, 8, .check_relay = false},  /* BRAKE_MODULE cancel */ \
-  {0x2E5, 2, 8, .check_relay = false},  /* synthetic driver unlatched */ \
-  {0x251, 0, 8, .check_relay = false},  /* synthetic cruise display */ \
+
+#define TOYOTA_TSS3_LONG_TX_MSGS \
+  TOYOTA_TSS3_TX_MSGS \
+  {0x2E5, 2, 8, .check_relay = true},  /* synthetic driver unlatched */ \
+  {0x251, 0, 8, .check_relay = true},  /* synthetic cruise display */ \
 
 #define TOYOTA_COMMON_RX_CHECKS(lta)                                                                                                       \
   {.msg = {{ 0xaa, 0, 8, 83U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},      \
@@ -127,26 +130,26 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
   if (safety_setup.toyota_tss3) {
     // CONTROL_REQUEST from the FRC
     if (msg_matches(msg, 0x8AU, 2U, 32U)) {
-      for (uint8_t i = 0U; i < TOYOTA_TSS3_08A_LEN; i++) {
-        safety.toyota_tss3_stock_08a[safety.toyota_tss3_stock_08a_idx][i] = msg->data[i];
-      }
-      safety.toyota_tss3_stock_08a_last_ts = safety_ts;
-      safety.toyota_tss3_stock_08a_ts[safety.toyota_tss3_stock_08a_idx] = safety.toyota_tss3_stock_08a_last_ts;
-      safety.toyota_tss3_stock_08a_idx++;
-      if (safety.toyota_tss3_stock_08a_idx == TOYOTA_TSS3_STOCK_08A_HISTORY) {
-        safety.toyota_tss3_stock_08a_idx = 0U;
-      }
-      if (safety.toyota_tss3_stock_08a_cnt < TOYOTA_TSS3_STOCK_08A_HISTORY) {
-        safety.toyota_tss3_stock_08a_cnt++;
+      safety.toyota_tss3.stock_pcs = GET_BIT(msg, 38U);  // CONTROL_REQUEST.PCS_BRAKE_REQUEST
+      if (safety.toyota_tss3.stock_pcs) {
+        safety.toyota_tss3.tx_active = false;
+      } else {
+        for (uint8_t i = 0U; i < TOYOTA_TSS3_08A_LEN; i++) {
+          safety.toyota_tss3.stock_08a[safety.toyota_tss3.stock_08a_idx][i] = msg->data[i];
+        }
+        safety.toyota_tss3.stock_08a_last_ts = safety_ts;
+        safety.toyota_tss3.stock_08a_ts[safety.toyota_tss3.stock_08a_idx] = safety.toyota_tss3.stock_08a_last_ts;
+        safety.toyota_tss3.stock_08a_idx++;
+        if (safety.toyota_tss3.stock_08a_idx == TOYOTA_TSS3_STOCK_08A_HISTORY) {
+          safety.toyota_tss3.stock_08a_idx = 0U;
+        }
+        if (safety.toyota_tss3.stock_08a_cnt < TOYOTA_TSS3_STOCK_08A_HISTORY) {
+          safety.toyota_tss3.stock_08a_cnt++;
+        }
       }
 
       if (safety_setup.toyota_stock_longitudinal) {
         pcm_cruise_check(GET_BIT(msg, 27U));  // CONTROL_REQUEST.CRUISE_OPERATING_LATCH
-      }
-
-      safety.toyota_tss3_stock_pcs = GET_BIT(msg, 38U);  // CONTROL_REQUEST.PCS_BRAKE_REQUEST
-      if (safety.toyota_tss3_stock_pcs) {
-        safety.toyota_tss3_08a_active = false;
       }
     }
 
@@ -158,13 +161,14 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
 
       if ((button != safety.cruise_button_prev) && ((safety.cruise_button_prev == 2U) || (safety.cruise_button_prev == 3U))) {
         enter_controls();
-      }
-      if ((button == 4U) && (safety.cruise_button_prev != 4U)) {
+      } else if ((button == 4U) && (safety.cruise_button_prev != 4U)) {
         if (safety.controls_allowed) {
           exit_controls();
         } else {
           enter_controls();
         }
+      } else {
+        // no enable/toggle transition
       }
       if (cancel) {
         exit_controls();
@@ -174,7 +178,7 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
 
     // EPS_STATUS.STEER_ANGLE, in LATERAL_REQUEST_PINION_ANGLE units
     if (msg_matches(msg, 0x30U, 0U, 32U)) {
-      int angle = to_signed((msg->data[20] << 8U) | msg->data[21], 16);
+      int angle = to_signed(GET_BYTES_BE(msg, 20, 2), 16);
       update_sample(&safety.angle_meas, angle);
     }
   }
@@ -260,8 +264,8 @@ static bool toyota_torque_over_limit(const struct sample_t *sample, const int li
 static bool toyota_tss3_stock_08a_match(const uint8_t request[], uint32_t now) {
   // with stock longitudinal, only the lateral request and sequence of the latest FRC requests may change
   bool match = false;
-  for (uint8_t j = 0U; j < safety.toyota_tss3_stock_08a_cnt; j++) {
-    bool candidate = safety_get_ts_elapsed(now, safety.toyota_tss3_stock_08a_ts[j]) <= TOYOTA_TSS3_08A_TIMEOUT_US;
+  for (uint8_t j = 0U; j < safety.toyota_tss3.stock_08a_cnt; j++) {
+    bool candidate = safety_get_ts_elapsed(now, safety.toyota_tss3.stock_08a_ts[j]) <= TOYOTA_TSS3_08A_TIMEOUT_US;
     for (uint8_t i = 0U; i < TOYOTA_TSS3_08A_LEN; i++) {
       uint8_t mask = 0xFFU;
       if ((i == 18U) || (i == 19U) || (i == 24U) || (i == 25U)) {
@@ -271,7 +275,7 @@ static bool toyota_tss3_stock_08a_match(const uint8_t request[], uint32_t now) {
       } else {
         // compare the whole byte
       }
-      candidate = candidate && (((request[i] ^ safety.toyota_tss3_stock_08a[j][i]) & mask) == 0U);
+      candidate = candidate && (((request[i] ^ safety.toyota_tss3.stock_08a[j][i]) & mask) == 0U);
     }
     match = match || candidate;
   }
@@ -283,7 +287,8 @@ static bool toyota_tss3_08a_match(const uint8_t request[]) {
   return (request[0] == 0U) && (request[1] == 0U) && (request[2] == 0U) && (request[3] == 0x08U) &&
          (request[4] == 0x80U) && (request[5] == 0U) && (request[13] == 0x7FU) && (request[14] == 0xFFU) &&
          (request[15] == 0U) && (request[16] == 0x7FU) && (request[17] == 0xFFU) && (request[20] == 0x40U) &&
-         ((request[21] & 0xC0U) == 0U) && (request[22] == 0x10U) && (request[23] == 0U) && (request[27] == 0U);
+         ((request[21] & 0xC0U) == 0U) && (request[22] == 0x10U) && (request[23] == 0U) &&
+         ((request[26] & 0xC0U) == 0U) && (request[27] == 0U);
 }
 
 static bool toyota_tss3_request_valid(const uint8_t request[], const LongitudinalLimits long_limits, uint32_t now) {
@@ -312,11 +317,13 @@ static bool toyota_tss3_request_valid(const uint8_t request[], const Longitudina
 
   if (valid) {
     // requests are only sent while openpilot is engaged, start from the measured angle after a gap
-    if (safety_get_ts_elapsed(now, safety.toyota_tss3_last_request_ts) > TOYOTA_TSS3_08A_TIMEOUT_US) {
+    if (safety_get_ts_elapsed(now, safety.toyota_tss3.last_request_ts) > TOYOTA_TSS3_08A_TIMEOUT_US) {
       safety.desired_angle_last = safety_clamp_int(safety.angle_meas.values[0], -TOYOTA_TSS3_ANGLE_STEERING_LIMITS.max_angle,
                                         TOYOTA_TSS3_ANGLE_STEERING_LIMITS.max_angle);
     }
-    safety.toyota_tss3_last_request_ts = now;
+    if (safety.controls_allowed) {
+      safety.toyota_tss3.last_request_ts = now;
+    }
 
     // LATERAL_REQUEST_PINION_ANGLE
     int angle = to_signed((request[18] << 8U) | request[19], 16);
@@ -346,34 +353,34 @@ static bool toyota_tss3_request_fragment(const CANPacket_t *msg, const Longitudi
   // the header's high nibble is the fragment index (8-B), the low nibble alternates the low and high sequence nibbles
   const uint8_t fragment = (msg->data[0] >> 4U) & 0x3U;
   const uint8_t seq_nibble = msg->data[0] & 0xFU;
-  bool valid = !msg->fd && ((msg->data[0] & 0xC0U) == 0x80U) && ((fragment == 0U) || (fragment == safety.toyota_tss3_request_next_fragment));
-  valid = valid && ((fragment < 2U) || (seq_nibble == safety.toyota_tss3_request_seq[fragment - 2U]));
+  bool valid = ((msg->data[0] & 0xC0U) == 0x80U) && ((fragment == 0U) || (fragment == safety.toyota_tss3.request_next_fragment));
+  valid = valid && ((fragment < 2U) || (seq_nibble == safety.toyota_tss3.request_seq[fragment - 2U]));
 
   if (valid) {
     if (fragment < 2U) {
-      safety.toyota_tss3_request_seq[fragment] = seq_nibble;
+      safety.toyota_tss3.request_seq[fragment] = seq_nibble;
     }
     for (uint8_t i = 0U; i < TOYOTA_TSS3_FRAGMENT_LEN; i++) {
-      safety.toyota_tss3_request[(fragment * TOYOTA_TSS3_FRAGMENT_LEN) + i] = msg->data[i + 1U];
+      safety.toyota_tss3.request[(fragment * TOYOTA_TSS3_FRAGMENT_LEN) + i] = msg->data[i + 1U];
     }
-    safety.toyota_tss3_request_next_fragment = fragment + 1U;
+    safety.toyota_tss3.request_next_fragment = fragment + 1U;
   } else {
-    safety.toyota_tss3_request_next_fragment = 0U;
+    safety.toyota_tss3.request_next_fragment = 0U;
   }
 
   // the signer only signs complete requests, so the last fragment carries the check
   if (valid && (fragment == 3U)) {
-    safety.toyota_tss3_request_next_fragment = 0U;
-    valid = toyota_tss3_request_valid(safety.toyota_tss3_request, long_limits, now);
+    safety.toyota_tss3.request_next_fragment = 0U;
+    valid = toyota_tss3_request_valid(safety.toyota_tss3.request, long_limits, now);
     if (valid) {
       for (uint8_t i = 0U; i < TOYOTA_TSS3_08A_LEN; i++) {
-        safety.toyota_tss3_approved[safety.toyota_tss3_approved_idx][i] = safety.toyota_tss3_request[i];
+        safety.toyota_tss3.approved[safety.toyota_tss3.approved_idx][i] = safety.toyota_tss3.request[i];
       }
-      safety.toyota_tss3_approved_ts[safety.toyota_tss3_approved_idx] = now;
-      safety.toyota_tss3_approved_valid[safety.toyota_tss3_approved_idx] = true;
-      safety.toyota_tss3_approved_idx++;
-      if (safety.toyota_tss3_approved_idx == TOYOTA_TSS3_APPROVED_LEN) {
-        safety.toyota_tss3_approved_idx = 0U;
+      safety.toyota_tss3.approved_ts[safety.toyota_tss3.approved_idx] = now;
+      safety.toyota_tss3.approved_valid[safety.toyota_tss3.approved_idx] = true;
+      safety.toyota_tss3.approved_idx++;
+      if (safety.toyota_tss3.approved_idx == TOYOTA_TSS3_APPROVED_LEN) {
+        safety.toyota_tss3.approved_idx = 0U;
       }
     }
   }
@@ -384,14 +391,14 @@ static bool toyota_tss3_publish_approved(const CANPacket_t *msg, uint32_t now) {
   // each approved request can be published once
   bool approved = false;
   for (uint8_t j = 0U; j < TOYOTA_TSS3_APPROVED_LEN; j++) {
-    bool match = !approved && safety.toyota_tss3_approved_valid[j] &&
-                 (safety_get_ts_elapsed(now, safety.toyota_tss3_approved_ts[j]) <= TOYOTA_TSS3_08A_TIMEOUT_US);
+    bool match = !approved && safety.toyota_tss3.approved_valid[j] &&
+                 (safety_get_ts_elapsed(now, safety.toyota_tss3.approved_ts[j]) <= TOYOTA_TSS3_08A_TIMEOUT_US);
     for (uint8_t i = 0U; i < TOYOTA_TSS3_08A_LEN; i++) {
-      match = match && (msg->data[i] == safety.toyota_tss3_approved[j][i]);
+      match = match && (msg->data[i] == safety.toyota_tss3.approved[j][i]);
     }
     if (match) {
       approved = true;
-      safety.toyota_tss3_approved_valid[j] = false;
+      safety.toyota_tss3.approved_valid[j] = false;
     }
   }
   return approved;
@@ -403,20 +410,20 @@ static bool toyota_tss3_tx_hook(const CANPacket_t *msg, const LongitudinalLimits
 
   // signer admin: arm or release openpilot's CONTROL_REQUEST
   if (msg_matches(msg, 0x777U, 1U)) {
-    bool admin = !msg->fd && (msg->data[0] == 7U) && (msg->data[1] == 0xC9U) && (msg->data[2] == 0xA8U) && (msg->data[3] <= 1U) &&
+    bool admin = (msg->data[0] == 7U) && (msg->data[1] == 0xC9U) && (msg->data[2] == 0xA8U) && (msg->data[3] <= 1U) &&
                  (msg->data[4] == 0U) && (msg->data[5] == 0U) && (msg->data[6] == 0U) && (msg->data[7] == 0U);
     if (!admin) {
       tx = false;
     } else if (msg->data[3] == 0U) {
-      safety.toyota_tss3_08a_active = false;
+      safety.toyota_tss3.tx_active = false;
     } else {
       // with stock longitudinal, openpilot needs a recent FRC request to copy
-      bool stock_08a_recent = (safety.toyota_tss3_stock_08a_cnt > 0U) &&
-                              (safety_get_ts_elapsed(now, safety.toyota_tss3_stock_08a_last_ts) <= TOYOTA_TSS3_08A_TIMEOUT_US);
-      tx = !safety.toyota_tss3_stock_pcs && (!safety_setup.toyota_stock_longitudinal || stock_08a_recent);
+      bool stock_08a_recent = (safety.toyota_tss3.stock_08a_cnt > 0U) &&
+                              (safety_get_ts_elapsed(now, safety.toyota_tss3.stock_08a_last_ts) <= TOYOTA_TSS3_08A_TIMEOUT_US);
+      tx = !safety.toyota_tss3.stock_pcs && (!safety_setup.toyota_stock_longitudinal || stock_08a_recent);
       if (tx) {
-        safety.toyota_tss3_08a_active = true;
-        safety.toyota_tss3_08a_last_tx_ts = now;
+        safety.toyota_tss3.tx_active = true;
+        safety.toyota_tss3.tx_last_ts = now;
       }
     }
   }
@@ -428,12 +435,12 @@ static bool toyota_tss3_tx_hook(const CANPacket_t *msg, const LongitudinalLimits
 
   // CONTROL_REQUEST with the SecOC trailer from the signer
   if (msg_matches(msg, 0x8AU, 0U)) {
-    tx = safety.toyota_tss3_08a_active && msg->fd && toyota_tss3_publish_approved(msg, now);
+    tx = safety.toyota_tss3.tx_active && toyota_tss3_publish_approved(msg, now);
     if (tx) {
-      safety.toyota_tss3_08a_last_tx_ts = now;
+      safety.toyota_tss3.tx_last_ts = now;
     } else {
       // the car always needs a CONTROL_REQUEST, forward the FRC's again
-      safety.toyota_tss3_08a_active = false;
+      safety.toyota_tss3.tx_active = false;
     }
   }
 
@@ -443,27 +450,9 @@ static bool toyota_tss3_tx_hook(const CANPacket_t *msg, const LongitudinalLimits
          (msg->data[2] == 0U) && (msg->data[4] == 0U) && (msg->data[5] == 0U) && (msg->data[6] == 0U);
   }
 
-  // LKAS_HUD
-  if (msg_matches(msg, 0x412U, 0U)) {
-    tx = !msg->fd;
-  }
-
-  if (msg_matches(msg, 0x2E5U, 2U, 8U)) {
-    tx = !safety_setup.toyota_stock_longitudinal && !msg->fd &&
-         (GET_BYTES_64_LE(msg, 0, 8) == 0x0000000040550000ULL);
-  }
-
-  if (msg_matches(msg, 0x251U, 0U, 8U)) {
-    bool active = msg->data[0] == 0xC0U;
-    bool available = msg->data[0] == 0xA0U;
-    bool initialized = msg->data[1] == 0x10U;
-    bool uninitialized = available && (msg->data[1] == 0U) && (msg->data[2] == 0U);
-    uint8_t distance = msg->data[5] >> 5U;
-    tx = !safety_setup.toyota_stock_longitudinal && !msg->fd && (active || available) && (initialized || uninitialized) &&
-         (msg->data[3] == (active ? 0x90U : 0x48U)) && (msg->data[4] == 0x80U) &&
-         (distance >= 1U) && (distance <= 4U) &&
-         ((msg->data[5] & 0x1FU) == (active ? 0x10U : 0x08U)) &&
-         (msg->data[6] == 0xA0U) && (msg->data[7] == 0x80U);
+  // synthetic driver unlatched to inhibit stock ACC
+  if (msg_matches(msg, 0x2E5U, 2U)) {
+    tx = GET_BYTES_64_LE(msg, 0, 8) == 0x0000000040550000ULL;
   }
 
   return tx;
@@ -651,12 +640,12 @@ static bool toyota_fwd_hook(int bus_num, int addr) {
   // block the FRC's CONTROL_REQUEST while openpilot sends it, forward it again if openpilot stops
   bool block = false;
   if (safety_setup.toyota_tss3 && !safety_setup.toyota_stock_longitudinal &&
-      (((bus_num == 0) && (addr == 0x2E5)) || ((bus_num == 2) && ((addr == 0x1B2) || (addr == 0x251) || (addr == 0x252))))) {
+      (bus_num == 2) && ((addr == 0x1B2) || (addr == 0x252))) {
     block = true;
   }
-  if (safety.toyota_tss3_08a_active && (bus_num == 2) && (addr == 0x8A)) {
-    if (safety_get_ts_elapsed(safety_ts, safety.toyota_tss3_08a_last_tx_ts) > TOYOTA_TSS3_08A_TIMEOUT_US) {
-      safety.toyota_tss3_08a_active = false;
+  if (safety.toyota_tss3.tx_active && (bus_num == 2) && (addr == 0x8A)) {
+    if (safety_get_ts_elapsed(safety_ts, safety.toyota_tss3.tx_last_ts) > TOYOTA_TSS3_08A_TIMEOUT_US) {
+      safety.toyota_tss3.tx_active = false;
     } else {
       block = true;
     }
@@ -667,6 +656,10 @@ static bool toyota_fwd_hook(int bus_num, int addr) {
 static safety_config toyota_init(uint16_t param) {
   static const CanMsg TOYOTA_TSS3_TX_MSGS_ARR[] = {
     TOYOTA_TSS3_TX_MSGS
+  };
+
+  static const CanMsg TOYOTA_TSS3_LONG_TX_MSGS_ARR[] = {
+    TOYOTA_TSS3_LONG_TX_MSGS
   };
 
   static const CanMsg TOYOTA_TX_MSGS[] = {
@@ -710,7 +703,11 @@ static safety_config toyota_init(uint16_t param) {
 
   safety_config ret;
   if (safety_setup.toyota_tss3) {
-    SET_TX_MSGS(TOYOTA_TSS3_TX_MSGS_ARR, ret);
+    if (safety_setup.toyota_stock_longitudinal) {
+      SET_TX_MSGS(TOYOTA_TSS3_TX_MSGS_ARR, ret);
+    } else {
+      SET_TX_MSGS(TOYOTA_TSS3_LONG_TX_MSGS_ARR, ret);
+    }
   } else if (safety_setup.toyota_secoc) {
     if (safety_setup.toyota_stock_longitudinal) {
       SET_TX_MSGS(TOYOTA_SECOC_TX_MSGS, ret);

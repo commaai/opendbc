@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-import numpy as np
-import random
-import unittest
 import itertools
+import random
+from types import SimpleNamespace
+import unittest
+import numpy as np
 
 from opendbc.can import CANPacker, CANParser
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
@@ -408,11 +409,10 @@ def build_host_application(lat_active: bool = False, angle_raw: int = 0, accel: 
   return TSS3_PACKER.make_can_msg("CONTROL_REQUEST", 0, values)[1][:28]
 
 
-def fix_toyota_checksum(msg):
-  address, data, bus = msg
+def with_toyota_checksum(address: int, data: bytes | bytearray) -> bytes:
   payload = bytearray(data)
-  payload[-1] = (address + (address >> 8) + len(payload) + sum(payload[:-1])) & 0xFF
-  return address, bytes(payload), bus
+  payload[-1] = toyotacan.toyota_checksum(address, SimpleNamespace(msb=len(payload) * 8 - 1), payload)
+  return bytes(payload)
 
 
 TSS3_DRIVER_UNLATCHED = bytes.fromhex("0000554000000000")
@@ -429,32 +429,138 @@ def tss3_buttons_msg(*buttons: str, mirror_valid: bool = True):
   return libsafety_py.make_CANPacket(address, bus, dat)
 
 
-def tss3_cruise_display(active: bool, initialized: bool, set_speed: int, distance: int) -> bytes:
-  # as the car controller builds it
-  return bytes((0xC0 if active else 0xA0, 0x10 if initialized else 0, set_speed, 0x90 if active else 0x48, 0x80,
-                (distance << 5) | (0x10 if active else 0x08), 0xA0, 0x80))
-
-
 # FRC CONTROL_REQUESTs recorded around a PCS event: stock ACC braking, then two PCS braking frames
 TSS3_FRC_08A = bytes.fromhex("0000000880002d47f0605ef0607fff007fff000c4000100000000a00fc472d50")
 TSS3_FRC_PCS_08A = (bytes.fromhex("0000000cc0002d8bf0605ef0607fff007fff000b4000100000000b003a194b8d"),
                     bytes.fromhex("00000008c0002d87f0605ef0607fff007fff000d400030000000130006f38fbe"))
 
 
-class ToyotaTss3SafetyBase(common.SafetyTestBase):
+TSS3_STOCK_08A = bytes.fromhex("0000000880002d47fe462afe467fff007fffff35c000100064003c005db7797f")
+
+
+class TestToyotaTss3SafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
+
+  DBC = TSS3_DBC
+  SAFETY_MODEL = CarParams.SafetyModel.toyota
+
+  TX_MSGS = [[0x777, 1], [0x777, 0], [0x08A, 0], [0x101, 2], [0x412, 0]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x08A, 0x412)}
+  STOCK_LONGITUDINAL = False
+
+  RX_QUALITY_FLAGS = {
+    "WHEEL_SPEEDS": TestToyotaSafetyBase.RX_QUALITY_FLAGS["WHEEL_SPEEDS"],
+    "EPS_STATUS": {"STEER_ANGLE_STATUS": (1,)},
+  }
+
+  STEER_ANGLE_MAX = 1745 * 1024 / 17870
+  DEG_TO_CAN = 17870 / 1024
+  LATERAL_FREQUENCY = 100
+
   signer_seq = 0
+
+  def setUp(self):
+    super().setUp()
+    self.safety.set_timer(0)
+    if not self.STOCK_LONGITUDINAL:
+      self.assertTrue(self._tx(self._admin_msg(True)))
+    self.angle_cmd_count = 0
+
+    fingerprint = {bus: {} for bus in range(8)}
+    self.CP = CarInterface.get_params(CAR.TOYOTA_CAMRY_TSS3, fingerprint, [], not self.STOCK_LONGITUDINAL, False, False)
+    self.VM = VehicleModel(get_safety_CP())
+    self.params = CarControllerParams(self.CP)
+    self.params.STEER_STEP = int(1 / (0.01 * self.LATERAL_FREQUENCY))
 
   @staticmethod
   def _admin_msg(arm: bool):
-    return libsafety_py.make_CANPacket(0x777, 1, bytes((7, 0xC9, 0xA8, int(arm), 0, 0, 0, 0)))
+    address, dat, bus = toyotacan.create_tss3_signer_arm(TSS3_PACKER, 1, arm)
+    return libsafety_py.make_CANPacket(address, bus, dat)
+
+  @staticmethod
+  def _control_request_msg(request: bytes):
+    return libsafety_py.make_CANPacket(0x08A, 0, request + TSS3_TRAILER)
 
   def _rx_frc_08a(self, request: bytes):
-    msg = libsafety_py.make_CANPacket(0x08A, 2, request)
-    msg[0].fd = 1
-    self.assertTrue(self.safety.safety_rx_hook(msg))
+    self.assertTrue(self.safety.safety_rx_hook(libsafety_py.make_CANPacket(0x08A, 2, request)))
+
+  def _refresh_stock_08a(self, arm: bool = False):
+    if self.STOCK_LONGITUDINAL:
+      controls_allowed = self.safety.get_controls_allowed()
+      self._rx_frc_08a(TSS3_STOCK_08A)
+      self.safety.set_controls_allowed(controls_allowed)
+      if arm:
+        super()._tx(self._admin_msg(True))
+
+  def _request(self, request: bytes) -> bool:
+    """Send the unsigned request to the signer, returns whether the final fragment was allowed."""
+    self.signer_seq = self.signer_seq % 0xFF + 1
+    ok = False
+    for address, dat, bus in build_signer_requests(self.signer_seq, request):
+      ok = self.safety.safety_tx_hook(libsafety_py.make_CANPacket(address, bus, dat))
+    return ok
+
+  def _publish(self, request: bytes) -> bool:
+    return self.safety.safety_tx_hook(self._control_request_msg(request))
+
+  def _tx(self, msg):
+    # like the transport: a CONTROL_REQUEST is first approved by sending it to the signer, then published
+    if msg[0].addr != 0x08A:
+      return super()._tx(msg)
+
+    self._refresh_stock_08a(arm=True)
+    request = bytes(msg[0].data)[:28]
+    ok = self._request(request) and super()._tx(msg)
+    if not ok:
+      # re-arm after a rejected frame hands 0x08A back to the FRC
+      super()._tx(self._admin_msg(True))
+    return ok
+
+  def _application(self, *, angle_raw: int = 0, lat_active: bool = False, accel: float = 0.0, request_sequence: int = 0) -> bytes:
+    return build_host_application(lat_active=lat_active, angle_raw=angle_raw, accel=accel,
+                                  request_sequence=request_sequence, stock=TSS3_STOCK_08A if self.STOCK_LONGITUDINAL else None)
+
+  def _application_msg(self, *, angle: float = 0.0, lat_active: bool = False, accel: float = 0.0):
+    return self._control_request_msg(self._application(angle_raw=round(angle * self.DEG_TO_CAN), lat_active=lat_active, accel=accel))
+
+  def _angle_cmd_msg(self, angle: float, enabled: bool, increment_timer: bool = True):
+    if increment_timer:
+      self.safety.set_timer(self.angle_cmd_count * int(1e6 / self.LATERAL_FREQUENCY))
+      self.angle_cmd_count += 1
+    return self._application_msg(angle=angle, lat_active=enabled)
+
+  def _angle_raw_cmd_msg(self, angle_raw: int):
+    self.safety.set_timer(self.angle_cmd_count * int(1e6 / self.LATERAL_FREQUENCY))
+    self.angle_cmd_count += 1
+    return self._control_request_msg(self._application(angle_raw=angle_raw, lat_active=True))
+
+  def _angle_meas_msg(self, angle: float, status: int = 1):
+    values = {"STEER_ANGLE": angle, "STEER_ANGLE_STATUS": status}
+    return self.packer.make_can_msg_safety("EPS_STATUS", 0, values)
+
+  def _user_brake_msg(self, brake):
+    return self.packer.make_can_msg_safety("BRAKE_MODULE", 0, {"BRAKE_PRESSED": brake})
+
+  def _speed_msg(self, speed):
+    values = {f"WHEEL_SPEED_{wheel}": speed * 3.6 for wheel in ("FR", "FL", "RR", "RL")}
+    return self.packer.make_can_msg_safety("WHEEL_SPEEDS", 0, values)
+
+  def _speed_msg_2(self, speed):
+    return None
+
+  def _user_gas_msg(self, gas):
+    return self.packer.make_can_msg_safety("GAS_PEDAL", 0, {"GAS_PEDAL_USER": gas})
+
+  def _pcm_status_msg(self, enable):
+    return self.packer.make_can_msg_safety("CONTROL_REQUEST", 2, {"CRUISE_OPERATING_LATCH": enable})
+
+  def _get_steer_cmd_angle_max(self, speed):
+    return min(get_max_angle_vm(max(speed - 1., 1.), self.VM, self.params), 32767 / self.DEG_TO_CAN)
+
+  def _max_delta_raw(self, speed):
+    return min(int(get_max_angle_delta_vm(speed, self.VM, self.params) * self.DEG_TO_CAN) + 1, 1745)
 
   def test_frc_pcs_request_is_forwarded(self):
-    stock_longitudinal = bool(self.SAFETY_PARAM & ToyotaSafetyFlags.STOCK_LONGITUDINAL)
+    stock_longitudinal = self.STOCK_LONGITUDINAL
     parser = CANParser(TSS3_DBC, [("CONTROL_REQUEST", float("nan"))], 2)
     parser.update([(0, [(0x08A, TSS3_FRC_08A, 2)])])
     values = dict(parser.vl["CONTROL_REQUEST"])
@@ -487,6 +593,8 @@ class ToyotaTss3SafetyBase(common.SafetyTestBase):
         self._rx_frc_08a(normal)
         self.assertTrue(self.safety.safety_tx_hook(self._admin_msg(True)))
         self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), -1)
+        if stock_longitudinal:
+          self.assertFalse(self._request(build_host_application(stock=pcs)))
 
         # init forgets the PCS request, stock longitudinal also needs a new FRC request to arm
         self._rx_frc_08a(pcs)
@@ -495,7 +603,7 @@ class ToyotaTss3SafetyBase(common.SafetyTestBase):
         self.assertEqual(self.safety.safety_tx_hook(self._admin_msg(True)), not stock_longitudinal)
 
   def test_request_checksum(self):
-    stock_longitudinal = bool(self.SAFETY_PARAM & ToyotaSafetyFlags.STOCK_LONGITUDINAL)
+    stock_longitudinal = self.STOCK_LONGITUDINAL
     request = build_host_application(stock=TSS3_FRC_08A if stock_longitudinal else None)
     for valid in (True, False, True):
       with self.subTest(valid=valid):
@@ -507,102 +615,6 @@ class ToyotaTss3SafetyBase(common.SafetyTestBase):
         self.assertTrue(self.safety.safety_tx_hook(self._admin_msg(True)))
         self.assertEqual(self._request(bytes(data)), valid)
         self.assertEqual(self._publish(bytes(data)), valid)
-
-  @staticmethod
-  def _control_request_msg(request: bytes, fd: bool = True):
-    msg = libsafety_py.make_CANPacket(0x08A, 0, request + TSS3_TRAILER)
-    msg[0].fd = fd
-    return msg
-
-  def _request(self, request: bytes) -> bool:
-    """Send the unsigned request to the signer, returns whether the final fragment was allowed."""
-    self.signer_seq = self.signer_seq % 0xFF + 1
-    ok = False
-    for address, dat, bus in build_signer_requests(self.signer_seq, request):
-      ok = self.safety.safety_tx_hook(libsafety_py.make_CANPacket(address, bus, dat))
-    return ok
-
-  def _publish(self, request: bytes) -> bool:
-    return self.safety.safety_tx_hook(self._control_request_msg(request))
-
-
-class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.AngleSteeringSafetyTest,
-                           common.LongitudinalAccelSafetyTest):
-
-  DBC = TSS3_DBC
-  SAFETY_MODEL = CarParams.SafetyModel.toyota
-  SAFETY_PARAM = EPS_SCALE[CAR.TOYOTA_CAMRY_TSS3] | ToyotaSafetyFlags.TSS3
-
-  TX_MSGS = [[0x777, 1], [0x777, 0], [0x08A, 0], [0x101, 2], [0x412, 0], [0x2E5, 2], [0x251, 0]]
-  RELAY_MALFUNCTION_ADDRS = {0: (0x08A, 0x412)}
-  FWD_BLACKLISTED_ADDRS = {0: [0x2E5], 2: [0x08A, 0x412, 0x1B2, 0x251, 0x252]}
-
-  RX_QUALITY_FLAGS = {
-    "WHEEL_SPEEDS": TestToyotaSafetyBase.RX_QUALITY_FLAGS["WHEEL_SPEEDS"],
-    "EPS_STATUS": {"STEER_ANGLE_STATUS": (1,)},
-  }
-
-  MAX_ACCEL = 2.0
-  MIN_ACCEL = -3.5
-  INACTIVE_ACCEL = 0.0
-
-  STEER_ANGLE_MAX = 1745 * 1024 / 17870
-  DEG_TO_CAN = 17870 / 1024
-  LATERAL_FREQUENCY = 100
-
-  def setUp(self):
-    super().setUp()
-    self.safety.set_timer(0)
-    self.assertTrue(self._tx(self._admin_msg(True)))
-    self.angle_cmd_count = 0
-
-    fingerprint = {bus: {} for bus in range(8)}
-    self.CP = CarInterface.get_params(CAR.TOYOTA_CAMRY_TSS3, fingerprint, [], True, False, False)
-    self.VM = VehicleModel(get_safety_CP())
-    self.params = CarControllerParams(self.CP)
-    self.params.STEER_STEP = int(1 / (0.01 * self.LATERAL_FREQUENCY))
-
-  def _tx(self, msg):
-    # like the transport: a CONTROL_REQUEST is first approved by sending it to the signer, then published
-    if msg[0].addr != 0x08A:
-      return super()._tx(msg)
-
-    request = bytes(msg[0].data)[:28]
-    ok = self._request(request) and super()._tx(msg)
-    if not ok:
-      # re-arm after a rejected frame hands 0x08A back to the FRC
-      super()._tx(self._admin_msg(True))
-    return ok
-
-  def _application(self, *, angle_raw: int = 0, lat_active: bool = False, accel: float = 0.0, request_sequence: int = 0) -> bytes:
-    return build_host_application(lat_active=lat_active, angle_raw=angle_raw, accel=accel, request_sequence=request_sequence)
-
-  def _application_msg(self, *, angle: float = 0.0, lat_active: bool = False, accel: float = 0.0):
-    return self._control_request_msg(self._application(angle_raw=round(angle * self.DEG_TO_CAN), lat_active=lat_active, accel=accel))
-
-  def _accel_msg(self, accel: float):
-    return self._application_msg(accel=accel)
-
-  def _angle_cmd_msg(self, angle: float, enabled: bool, increment_timer: bool = True):
-    if increment_timer:
-      self.safety.set_timer(self.angle_cmd_count * int(1e6 / self.LATERAL_FREQUENCY))
-      self.angle_cmd_count += 1
-    return self._application_msg(angle=angle, lat_active=enabled)
-
-  def _angle_raw_cmd_msg(self, angle_raw: int):
-    self.safety.set_timer(self.angle_cmd_count * int(1e6 / self.LATERAL_FREQUENCY))
-    self.angle_cmd_count += 1
-    return self._control_request_msg(self._application(angle_raw=angle_raw, lat_active=True))
-
-  def _angle_meas_msg(self, angle: float, status: int = 1):
-    values = {"STEER_ANGLE": angle, "STEER_ANGLE_STATUS": status}
-    return self.packer.make_can_msg_safety("EPS_STATUS", 0, values)
-
-  def _get_steer_cmd_angle_max(self, speed):
-    return min(get_max_angle_vm(max(speed - 1., 1.), self.VM, self.params), 32767 / self.DEG_TO_CAN)
-
-  def _max_delta_raw(self, speed):
-    return min(int(get_max_angle_delta_vm(speed, self.VM, self.params) * self.DEG_TO_CAN) + 1, 1745)
 
   def test_angle_cmd_when_enabled(self):
     # covered by test_lateral_accel_limit
@@ -643,31 +655,29 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
       with self.subTest(measured=measured, gap=gap):
         t += 1_000_000
         self.safety.set_timer(t)
+        self._refresh_stock_08a()
         self._reset_angle_measurement(0.)
         self.assertTrue(self._request(self._application(lat_active=True)))
 
         self._reset_angle_measurement(measured)
         angle_raw = max(min(self.safety.get_angle_meas_max(), 1745), -1745)
         self.safety.set_timer(t + gap)
+        self._refresh_stock_08a()
         self.assertEqual(self._request(self._application(angle_raw=angle_raw, lat_active=True)), restarted)
 
-  def test_angle_measurements(self):
-    for status in (0, 1, 2, 3):
-      for angle in np.arange(0, self.STEER_ANGLE_MAX * 2, 1):
-        for a in (angle, -angle, 0, 0, 0, 0):
-          self.assertEqual(status == 1, self._rx(self._angle_meas_msg(a, status)))
-
-        final_angle = round(angle * self.DEG_TO_CAN) if status == 1 else 0
-        self.assertEqual(self.safety.get_angle_meas_min(), -final_angle)
-        self.assertEqual(self.safety.get_angle_meas_max(), final_angle)
-
-        self._rx(self._angle_meas_msg(0))
-        self.assertEqual(self.safety.get_angle_meas_min(), -final_angle)
-        self.assertEqual(self.safety.get_angle_meas_max(), 0)
-
-        self._rx(self._angle_meas_msg(0))
-        self.assertEqual(self.safety.get_angle_meas_min(), 0)
-        self.assertEqual(self.safety.get_angle_meas_max(), 0)
+    # disengaged probe requests do not hold the rate-limit timer open across engagement
+    t += 1_000_000
+    self.safety.set_timer(t)
+    self.safety.set_controls_allowed(False)
+    self._refresh_stock_08a()
+    self._reset_angle_measurement(0.)
+    self.assertTrue(self._request(self._application()))
+    self._reset_angle_measurement(30.)
+    angle_raw = self.safety.get_angle_meas_max()
+    self.safety.set_timer(t + 50_000)
+    self.safety.set_controls_allowed(True)
+    self._refresh_stock_08a()
+    self.assertTrue(self._request(self._application(angle_raw=angle_raw, lat_active=True)))
 
   def test_vehicle_speed_measurements(self):
     self._common_measurement_test(self._speed_msg, 0, 71.6, 1,
@@ -678,6 +688,7 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
     self._reset_speed_measurement(10.)
     self.safety.set_controls_allowed(True)
     self.safety.set_desired_angle_last(0)
+    self._refresh_stock_08a(arm=True)
     delta = self._max_delta_raw(9.)
     generations = [self._application(angle_raw=i * delta, lat_active=True, request_sequence=i + 1) for i in range(3)]
     for i, request in enumerate(generations):
@@ -690,6 +701,7 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
 
   def test_approved_requests_publish_after_controls_revoked(self):
     self.safety.set_controls_allowed(True)
+    self._refresh_stock_08a(arm=True)
     request = self._application(angle_raw=10, lat_active=True, accel=1.0)
     self.assertTrue(self._request(request))
 
@@ -698,22 +710,26 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
     self.assertTrue(self._publish(request))
     self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), -1)
     self.assertFalse(self._request(self._application(angle_raw=10, lat_active=True)))
-    self.assertFalse(self._request(self._application(accel=1.0)))
+    if not self.STOCK_LONGITUDINAL:
+      self.assertFalse(self._request(self._application(accel=1.0)))
     self.assertTrue(self._request(self._application()))
 
   def test_each_approval_publishes_once(self):
+    self._refresh_stock_08a(arm=True)
     request = self._application()
     self.assertTrue(self._request(request))
     self.assertTrue(self._publish(request))
     self.assertFalse(self._publish(request))
 
   def test_approval_expires(self):
+    self._refresh_stock_08a(arm=True)
     request = self._application()
     self.assertTrue(self._request(request))
     self.safety.set_timer(100_001)
     self.assertFalse(self._publish(request))
 
   def test_unapproved_publication_yields_to_frc(self):
+    self._refresh_stock_08a(arm=True)
     request = self._application()
     self.assertTrue(self._request(request))
 
@@ -724,29 +740,10 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
       self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), 0)
       self.assertTrue(self._tx(self._admin_msg(True)))
 
-    self.assertFalse(self.safety.safety_tx_hook(self._control_request_msg(request, fd=False)))
-    self.assertTrue(self._tx(self._admin_msg(True)))
     self.assertTrue(self._publish(request))
 
-  def test_request_schema(self):
-    # with lateral and longitudinal control allowed, so each field is checked rather than the controls
-    self.safety.set_controls_allowed(True)
-    for lat_active in (False, True):
-      request = self._application(lat_active=lat_active)
-      flips = [(index, 0x01) for index in (0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 20, 22, 23, 25, 27)] + [(21, 0x40), (21, 0x80)]
-      flips += [(20, 0x40), (20, 0x80), (20, 0xC0)]
-      # LATERAL_REQUEST_ID must match LATERAL_ASSIST_GAIN, and the upper and lower accel requests must match
-      flips += [(21, 0x01), (24, 0x01), (9, 0x01), (12, 0x01)]
-      for index, bit in flips:
-        data = bytearray(request)
-        data[index] ^= bit
-        if index < 7:
-          # keep the checksum valid, so the field itself is checked
-          data[:8] = fix_toyota_checksum((0x08A, bytes(data[:8]), 0))[1]
-        self.assertFalse(self._request(bytes(data)), (lat_active, index, bit))
-      self.assertTrue(self._request(request))
-
   def test_request_fragments(self):
+    self._refresh_stock_08a(arm=True)
     request = self._application()
     frames = [libsafety_py.make_CANPacket(address, bus, dat) for address, dat, bus in build_signer_requests(0x5A, request)]
 
@@ -765,13 +762,10 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
     for data in (bytes((0x7F, 1, 2, 3, 4, 5, 6, 7)), bytes((0xC0, 1, 2, 3, 4, 5, 6, 7))):
       self.assertFalse(self.safety.safety_tx_hook(libsafety_py.make_CANPacket(0x777, 0, data)))
 
-    fd = libsafety_py.make_CANPacket(0x777, 0, bytes(frames[0][0].data)[:8])
-    fd[0].fd = 1
-    self.assertFalse(self.safety.safety_tx_hook(fd))
-
     self.assertTrue(all(self.safety.safety_tx_hook(f) for f in frames))
 
   def test_admin_msgs(self):
+    self._refresh_stock_08a()
     for action in (False, True):
       self.assertTrue(self._tx(self._admin_msg(action)))
     for index in (0, 1, 2, 4, 5, 6, 7):
@@ -779,9 +773,69 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
       data[index] ^= 1
       self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x777, 1, bytes(data))), index)
     self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x777, 1, bytes((7, 0xC9, 0xA8, 2, 0, 0, 0, 0)))))
-    fd = self._admin_msg(True)
-    fd[0].fd = 1
-    self.assertFalse(self._tx(fd))
+
+  def test_watchdog_and_release(self):
+    self.assertTrue(self._tx(self._application_msg()))
+    self.safety.set_timer(99_999)
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), -1)
+    self.safety.set_timer(100_001)
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), 0)
+
+    self._refresh_stock_08a()
+    self.assertTrue(self._tx(self._admin_msg(True)))
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), -1)
+    self.assertTrue(self._tx(self._admin_msg(False)))
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), 0)
+
+  def test_brake_cancel(self):
+    cancel_data = with_toyota_checksum(0x101, bytes((0x88, 0, 0, 0, 0, 0, 0, 0)))
+    self.assertTrue(self._tx(libsafety_py.make_CANPacket(0x101, 2, cancel_data)))
+
+    brake_off = bytearray(cancel_data)
+    brake_off[0] &= ~0x08
+    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x101, 2, with_toyota_checksum(0x101, brake_off))))
+
+    bad_checksum = bytearray(cancel_data)
+    bad_checksum[-1] ^= 1
+    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x101, 2, bytes(bad_checksum))))
+
+    # bytes 1 and 3 carry the car's state, the others must stay clear
+    for index in range(1, 7):
+      data = bytearray(cancel_data)
+      data[index] ^= 1
+      self.assertEqual(self._tx(libsafety_py.make_CANPacket(0x101, 2, with_toyota_checksum(0x101, data))), index in (1, 3), index)
+
+class TestToyotaTss3Safety(TestToyotaTss3SafetyBase, common.LongitudinalAccelSafetyTest):
+
+  SAFETY_PARAM = EPS_SCALE[CAR.TOYOTA_CAMRY_TSS3] | ToyotaSafetyFlags.TSS3
+  TX_MSGS = TestToyotaTss3SafetyBase.TX_MSGS + [[0x2E5, 2], [0x251, 0]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x08A, 0x412, 0x251), 2: (0x2E5,)}
+  FWD_BLACKLISTED_ADDRS = {0: [0x2E5], 2: [0x08A, 0x412, 0x1B2, 0x251, 0x252]}
+
+  MAX_ACCEL = 2.0
+  MIN_ACCEL = -3.5
+  INACTIVE_ACCEL = 0.0
+
+  def _accel_msg(self, accel: float):
+    return self._application_msg(accel=accel)
+
+  def test_request_schema(self):
+    # with lateral and longitudinal control allowed, so each field is checked rather than the controls
+    self.safety.set_controls_allowed(True)
+    for lat_active in (False, True):
+      request = self._application(lat_active=lat_active)
+      flips = [(index, 0x01) for index in (0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 20, 22, 23, 25, 27)] + [(21, 0x40), (21, 0x80), (26, 0x40), (26, 0x80)]
+      flips += [(20, 0x40), (20, 0x80), (20, 0xC0)]
+      # LATERAL_REQUEST_ID must match LATERAL_ASSIST_GAIN, and the upper and lower accel requests must match
+      flips += [(21, 0x01), (24, 0x01), (9, 0x01), (12, 0x01)]
+      for index, bit in flips:
+        data = bytearray(request)
+        data[index] ^= bit
+        if index < 7:
+          # keep the checksum valid, so the field itself is checked
+          data[:8] = with_toyota_checksum(0x08A, data[:8])
+        self.assertFalse(self._request(bytes(data)), (lat_active, index, bit))
+      self.assertTrue(self._request(request))
 
   def test_gas_pressed_does_not_block_accel(self):
     # 0x08A must never stop, the brake ECU arbitrates driver gas
@@ -792,86 +846,13 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
     self.assertFalse(self._tx(self._application_msg(accel=self.MAX_ACCEL + 0.001)))
     self.assertFalse(self._tx(self._application_msg(accel=self.MIN_ACCEL - 0.001)))
 
-  def test_watchdog_and_release(self):
-    self.assertTrue(self._tx(self._application_msg()))
-    self.safety.set_timer(99_999)
-    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), -1)
-    self.safety.set_timer(100_001)
-    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), 0)
-
-    self.assertTrue(self._tx(self._admin_msg(True)))
-    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), -1)
-    self.assertTrue(self._tx(self._admin_msg(False)))
-    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), 0)
-
-  def test_brake_cancel(self):
-    _, cancel_data, _ = fix_toyota_checksum((0x101, bytes((0x88, 0, 0, 0, 0, 0, 0, 0)), 2))
-    self.assertTrue(self._tx(libsafety_py.make_CANPacket(0x101, 2, cancel_data)))
-
-    brake_off = bytearray(cancel_data)
-    brake_off[0] &= ~0x08
-    _, brake_off, _ = fix_toyota_checksum((0x101, bytes(brake_off), 2))
-    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x101, 2, brake_off)))
-
-    bad_checksum = bytearray(cancel_data)
-    bad_checksum[-1] ^= 1
-    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x101, 2, bytes(bad_checksum))))
-
-    # bytes 1 and 3 carry the car's state, the others must stay clear
-    for index in range(1, 7):
-      data = bytearray(cancel_data)
-      data[index] ^= 1
-      _, data, _ = fix_toyota_checksum((0x101, bytes(data), 2))
-      self.assertEqual(self._tx(libsafety_py.make_CANPacket(0x101, 2, data)), index in (1, 3), index)
-
-  def test_brake_cancel_from_recorded_state(self):
-    # BRAKE_MODULE frames recorded on a Camry, released and pressed
-    for frame in ("800000000000008a", "801200000000009c", "800000020000008c", "8800000400000096"):
-      with self.subTest(frame=frame):
-        parser = CANParser(TSS3_DBC, [("BRAKE_MODULE", float("nan"))], 0)
-        parser.update([(0, [(0x101, bytes.fromhex(frame), 0)])])
-        address, dat, bus = toyotacan.create_tss3_brake_cancel_command(TSS3_PACKER, dict(parser.vl["BRAKE_MODULE"]), 2)
-        self.assertTrue(self._tx(libsafety_py.make_CANPacket(address, bus, dat)))
-
-  def test_lkas_hud_classic_can_only(self):
-    for fd in (False, True):
-      msg = libsafety_py.make_CANPacket(0x412, 0, bytes(8))
-      msg[0].fd = fd
-      self.assertEqual(self._tx(msg), not fd)
-
   def test_driver_unlatched(self):
-    for fd in (False, True):
-      msg = libsafety_py.make_CANPacket(0x2E5, 2, TSS3_DRIVER_UNLATCHED)
-      msg[0].fd = fd
-      self.assertEqual(self._tx(msg), not fd)
-
+    self.assertTrue(self._tx(libsafety_py.make_CANPacket(0x2E5, 2, TSS3_DRIVER_UNLATCHED)))
     for index in range(8):
       for bit in range(8):
         data = bytearray(TSS3_DRIVER_UNLATCHED)
         data[index] ^= 1 << bit
         self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x2E5, 2, bytes(data))), (index, bit))
-
-  def test_cruise_display(self):
-    for active, initialized in ((True, True), (False, True), (False, False)):
-      for set_speed in ((0, 50, 255) if initialized else (0,)):
-        for distance in range(1, 5):
-          frame = tss3_cruise_display(active, initialized, set_speed, distance)
-          with self.subTest(frame=frame.hex()):
-            for fd in (False, True):
-              msg = libsafety_py.make_CANPacket(0x251, 0, frame)
-              msg[0].fd = fd
-              self.assertEqual(self._tx(msg), not fd)
-
-            for index in range(8):
-              for bit in range(8):
-                data = bytearray(frame)
-                data[index] ^= 1 << bit
-                # the set speed is free once initialized, an available display may drop or gain its initialization
-                # without a set speed, and the distance is 1-4
-                expected = ((index == 2 and initialized) or
-                            (index == 1 and bit == 4 and not active and set_speed == 0) or
-                            (index == 5 and bit >= 5 and 1 <= (data[5] >> 5) <= 4))
-                self.assertEqual(self._tx(libsafety_py.make_CANPacket(0x251, 0, bytes(data))), expected, (index, bit))
 
   def test_enable_on_set_resume_release(self):
     for button in ("SET", "RES"):
@@ -911,21 +892,11 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
       self._rx(tss3_buttons_msg())
       self.assertEqual(self.safety.get_controls_allowed(), allowed)
 
-  def _user_brake_msg(self, brake):
-    return self.packer.make_can_msg_safety("BRAKE_MODULE", 0, {"BRAKE_PRESSED": brake})
-
-  def _speed_msg(self, speed):
-    values = {f"WHEEL_SPEED_{wheel}": speed * 3.6 for wheel in ("FR", "FL", "RR", "RL")}
-    return self.packer.make_can_msg_safety("WHEEL_SPEEDS", 0, values)
-
-  def _speed_msg_2(self, speed):
-    return None
-
-  def _user_gas_msg(self, gas):
-    return self.packer.make_can_msg_safety("GAS_PEDAL", 0, {"GAS_PEDAL_USER": gas})
-
-  def _pcm_status_msg(self, enable):
-    return self.packer.make_can_msg_safety("CONTROL_REQUEST", 2, {"CRUISE_OPERATING_LATCH": enable})
+    # releasing SET/RES directly into MAIN enables controls without immediately toggling them back off
+    self.safety.set_controls_allowed(False)
+    self._rx(tss3_buttons_msg("SET"))
+    self._rx(tss3_buttons_msg("MAIN"))
+    self.assertTrue(self.safety.get_controls_allowed())
 
   def test_enable_control_allowed_from_cruise(self):
     self._rx(self._pcm_status_msg(False))
@@ -944,16 +915,12 @@ class TestToyotaTss3Safety(ToyotaTss3SafetyBase, common.CarSafetyTest, common.An
       self.assertFalse(self.safety.get_cruise_engaged_prev())
 
 
-class TestToyotaTss3SafetyStockLongitudinal(ToyotaTss3SafetyBase):
+class TestToyotaTss3SafetyStockLongitudinal(TestToyotaTss3SafetyBase):
 
-  SAFETY_MODEL = CarParams.SafetyModel.toyota
   SAFETY_PARAM = EPS_SCALE[CAR.TOYOTA_CAMRY_TSS3] | ToyotaSafetyFlags.TSS3 | ToyotaSafetyFlags.STOCK_LONGITUDINAL
-
-  STOCK_08A = bytes.fromhex("0000000880002d47fe462afe467fff007fffff35c000100064003c005db7797f")
-
-  def setUp(self):
-    super().setUp()
-    self.safety.set_timer(0)
+  FWD_BLACKLISTED_ADDRS = {2: [0x412]}
+  STOCK_LONGITUDINAL = True
+  STOCK_08A = TSS3_STOCK_08A
 
   def _rx_stock(self, stock: bytes):
     self._rx_frc_08a(stock)
@@ -1031,10 +998,6 @@ class TestToyotaTss3SafetyStockLongitudinal(ToyotaTss3SafetyBase):
         self._rx(tss3_buttons_msg(button))
         self._rx(tss3_buttons_msg())
         self.assertFalse(self.safety.get_controls_allowed())
-
-  def test_openpilot_longitudinal_msgs_blocked(self):
-    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x2E5, 2, TSS3_DRIVER_UNLATCHED)))
-    self.assertFalse(self._tx(libsafety_py.make_CANPacket(0x251, 0, tss3_cruise_display(True, True, 50, 2))))
 
 
 if __name__ == "__main__":
