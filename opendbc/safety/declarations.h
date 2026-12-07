@@ -42,7 +42,7 @@
 #define SAFETY_PSA 31U
 #define SAFETY_BYD 35U
 #define SAFETY_MG 38U
-#define SAFETY_GAC 39U  // TODO: Leapmotor PR #3936 also uses 39
+#define SAFETY_GAC 39U  // TODO: Leapmotor #3936 and FCA Atlantis #4061 also use 39, take the next free one when rebasing
 #endif
 
 #define GET_FLAG(value, mask) (((value) & (mask)) == (mask))

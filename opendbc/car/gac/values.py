@@ -26,8 +26,9 @@ class CarControllerParams:
 @dataclass
 class GACCarDocs(CarDocs):
   package: str = "Adaptive Cruise Control (ACC) & Intelligent Cruise Assist (ICA)"
-  # the Honda Bosch C connector fits, but power and ethernet pins need re-pinning
-  car_parts: CarParts = field(default_factory=CarParts.common([CarHarness.bosch_c]))
+  # GT25 camera connector like Honda Bosch C, but the ethernet pair sits on pins 7/8 (Bosch C has PT there)
+  # and pin 1 is unswitched battery (EF14), so it needs its own harness variant
+  car_parts: CarParts = field(default_factory=CarParts.common([CarHarness.gac_a]))
 
 
 @dataclass
