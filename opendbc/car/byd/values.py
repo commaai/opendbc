@@ -1,9 +1,9 @@
 from dataclasses import dataclass, field
 
-from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, CarSpecs, DbcDict, PlatformConfig, Platforms
+from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, CarSpecs, DbcDict, PlatformConfig, Platforms, uds
 from opendbc.car.lateral import AngleSteeringLimitsVM, ISO_LATERAL_ACCEL
 from opendbc.car.docs_definitions import CarDocs, CarHarness, CarParts
-from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
+from opendbc.car.fw_query_definitions import FwQueryConfig, Request, p16
 
 
 # Add extra tolerance for average banked road since safety doesn't have the roll
@@ -52,17 +52,24 @@ class CAR(Platforms):
 
 
 # The Atto 3's CAN message set changes with the car's own software updates, which silently
-# breaks a CAN fingerprint. These two addresses answer a plain UDS version request on the
-# chassis bus and their versions were unchanged across one such update, so fingerprint on them.
+# breaks a CAN fingerprint, so fingerprint on firmware instead. The engine ECU answers a read
+# of DID 0xF194 (system supplier ECU software number) on bus 0 and its version was unchanged
+# across one such update. It rejects the more common 0xF181 and 0xF188 software-identification
+# DIDs with a negative response, so this is the only query that yields a usable version.
+BYD_VERSION_REQUEST = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER]) + \
+  p16(uds.DATA_IDENTIFIER_TYPE.SYSTEM_SUPPLIER_ECU_SOFTWARE_NUMBER)
+BYD_VERSION_RESPONSE = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER + 0x40]) + \
+  p16(uds.DATA_IDENTIFIER_TYPE.SYSTEM_SUPPLIER_ECU_SOFTWARE_NUMBER)
+
 FW_QUERY_CONFIG = FwQueryConfig(
   requests=[
     Request(
-      [StdQueries.UDS_VERSION_REQUEST],
-      [StdQueries.UDS_VERSION_RESPONSE],
+      [BYD_VERSION_REQUEST],
+      [BYD_VERSION_RESPONSE],
       bus=0,
     ),
   ],
-  fw_version_regex=br"[\x00-\xff]+",
+  fw_version_regex=br"[\x00-\xff]{9}",
 )
 
 
