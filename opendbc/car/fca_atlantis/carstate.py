@@ -5,6 +5,18 @@ from opendbc.car import Bus, structs
 from opendbc.car.interfaces import CarStateBase
 from opendbc.car.fca_atlantis.values import DBC, CanBus, CarControllerParams
 
+ButtonType = structs.CarState.ButtonEvent.Type
+
+# ACC_BUTTON signals, each an independent bit
+BUTTONS = {
+  "CANCEL": ButtonType.cancel,
+  "RESUME": ButtonType.resumeCruise,
+  "SPEED_PLUS": ButtonType.accelCruise,
+  "SPEED_MINUS": ButtonType.decelCruise,
+  "DIST_PLUS": ButtonType.gapAdjustCruise,
+  "DIST_MINUS": ButtonType.gapAdjustCruise,
+}
+
 
 class CarState(CarStateBase):
   def __init__(self, CP):
@@ -15,6 +27,7 @@ class CarState(CarStateBase):
     self.shifter_values = can_define.dv["ENGINE_3"]["GEAR"]
     self.lka_status = 0
     self.button_counter = 0
+    self.button_states = dict.fromkeys(BUTTONS, False)
 
   def update(self, can_parsers) -> structs.CarState:
     pt_cp = can_parsers[Bus.pt]
@@ -61,7 +74,7 @@ class CarState(CarStateBase):
 
     ret.leftBlinker = bool(pt_cp.vl["BCM_1"]["LEFT_BLINKER"])
     ret.rightBlinker = bool(pt_cp.vl["BCM_1"]["RIGHT_BLINKER"])
-    # ret.buttonEvents = TODO
+    ret.buttonEvents = self.create_button_events(pt_cp)
     self.button_counter = pt_cp.vl["ACC_BUTTON"]["COUNTER"]
     # ret.espDisabled = TODO
 
@@ -73,6 +86,15 @@ class CarState(CarStateBase):
 
     self.frame += 1
     return ret
+
+  def create_button_events(self, pt_cp) -> list[structs.CarState.ButtonEvent]:
+    events = []
+    for signal, button_type in BUTTONS.items():
+      pressed = bool(pt_cp.vl["ACC_BUTTON"][signal])
+      if pressed != self.button_states[signal]:
+        events.append(structs.CarState.ButtonEvent(pressed=pressed, type=button_type))
+        self.button_states[signal] = pressed
+    return events
 
   @staticmethod
   def get_can_parsers(CP):
