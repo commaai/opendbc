@@ -33,6 +33,7 @@ class RadarInterface(RadarInterfaceBase):
     if self.use_ars510:
       self.trigger_msg = 0x239  # ACC_TARGET_3, last of the ACC target frames, carries the radar's cycle clock
       self.ars510_cycle = 0
+      self.ars510_target_id = None  # the radar's TARGET_ID of the published track, to tell a new target from the same one
       self.ars510_fault_cycles = 0
       return
 
@@ -56,25 +57,35 @@ class RadarInterface(RadarInterfaceBase):
     cycle = rcp.vl['ACC_TARGET_3']['TIMESTAMP']
     if cycle == self.ars510_cycle:
       return None
+    if rcp.can_valid and not {0x235, 0x237} <= updated_messages:
+      return None  # wait for this cycle's ACC_TARGET_1 / 2; they repeat every 20 ms
     self.ars510_cycle = cycle
 
     ret = RadarData()
     if not rcp.can_valid:
       ret.errors.canError = True
-      return ret
-    if self.ars510_fault_cycles >= 2:
+    elif self.ars510_fault_cycles >= 2:
       ret.errors.radarUnavailableTemporary = True
-      return ret
-
-    target, position = rcp.vl["ACC_TARGET_1"], rcp.vl["ACC_TARGET_2"]
-    if target["STATE"] == 5 and position["PRESENT"]:  # 1 = idle, with every field zero
-      pt = RadarData.RadarPoint()
-      pt.trackId = int(target["TARGET_ID"])
-      pt.dRel = position["LONG_DIST"]
-      pt.yRel = position["LAT_DIST"]
-      pt.vRel = target["REL_SPEED"]
-      ret.points = [pt]
+    else:
+      ret.points = self._ars510_points(rcp)
+    if not ret.points:
+      self.ars510_target_id = None
     return ret
+
+  def _ars510_points(self, rcp):
+    target, position = rcp.vl["ACC_TARGET_1"], rcp.vl["ACC_TARGET_2"]
+    if not (target["STATE"] == 5 and position["PRESENT"]):  # 1 = idle, with every field zero
+      return []
+    # a new track for a new target or after a cycle without one; the radar's 6-bit TARGET_ID is reused
+    if int(target["TARGET_ID"]) != self.ars510_target_id:
+      self.ars510_target_id = int(target["TARGET_ID"])
+      self.track_id += 1
+    pt = RadarData.RadarPoint()
+    pt.trackId = self.track_id
+    pt.dRel = position["LONG_DIST"]
+    pt.yRel = position["LAT_DIST"]
+    pt.vRel = target["REL_SPEED"]
+    return [pt]
 
   def _update(self, rcp, updated_messages):
     if self.use_ars510:
