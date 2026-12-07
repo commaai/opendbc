@@ -41,7 +41,7 @@ class GACPlatformConfig(PlatformConfig):
 class CAR(Platforms):
   GAC_AION_UT = GACPlatformConfig(
     [GACCarDocs("GAC AION UT 2025")],
-    CarSpecs(wheelbase=2.75, steerRatio=16.0),  # 1510 kg (owner manual), steer ratio to be learned
+    CarSpecs(wheelbase=2.75, steerRatio=16.4),  # 1510 kg (owner manual), steer ratio learned by paramsd (16.40, std 0.01)
   )
 
 
