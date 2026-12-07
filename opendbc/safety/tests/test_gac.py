@@ -59,6 +59,35 @@ class TestGacSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     bad[0].data[0] ^= 0xFF
     self.assertFalse(self._rx(bad))
 
+  def _cam_lkas_msg(self, state, acc_engaged=False):
+    return self.packer.make_can_msg_safety("LKAS_CMD", self.CAM_BUS, {"LKAS_STATE": state, "LKAS_FLAGS_ACC_ENGAGED": acc_engaged})
+
+  def _stock_lkas(self, active, acc_engaged=False):
+    self.assertTrue(self._rx(self._cam_lkas_msg(0x80 if active else 0x40, acc_engaged)))
+
+  def test_stock_lkas_handover(self):
+    # camera's lane departure correction while openpilot is off: its frames pass, ours are blocked
+    self.safety.set_controls_allowed(False)
+    self._stock_lkas(False)
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+    self._stock_lkas(True)
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), self.MAIN_BUS)
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, False)))
+    self._stock_lkas(False)
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
+
+  def test_stock_lkas_ignored_while_engaged(self):
+    # a request that starts while openpilot controls steering does not take the EPS away
+    self.safety.set_controls_allowed(True)
+    self._stock_lkas(False, acc_engaged=True)
+    self._stock_lkas(True, acc_engaged=True)
+    self.assertTrue(self.safety.get_controls_allowed())
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+    self._stock_lkas(True)  # ACC drops, openpilot disengages: still the same request, no new rising edge
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+
 
 if __name__ == "__main__":
   unittest.main()

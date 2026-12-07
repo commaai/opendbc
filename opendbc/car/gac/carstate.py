@@ -81,6 +81,8 @@ class CarState(CarStateBase):
       self.set_speed = 0.
       ret.vEgoCluster = cp_cam.vl['ACC_HUD']['SET_SPEED_OR_CLUSTER_SPEED'] * CV.KPH_TO_MS
     self.lkas_cmd = copy.copy(cp_cam.vl['LKAS_CMD'])
+    # the camera's lane departure correction while openpilot is off; the panda hands it the EPS (see safety gac.h)
+    ret.stockLkas = cp_cam.vl['LKAS_CMD']['LKAS_STATE'] == 0x80
 
     # blind spot, from the camera (it fuses the rear corner radars and drives the mirror lamps)
     bsd = cp_cam.vl['CAM_BSD']

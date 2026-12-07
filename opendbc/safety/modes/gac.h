@@ -103,6 +103,17 @@ static void gac_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, GAC_LKAS_CMD, GAC_CAM_BUS)) {
     pcm_cruise_check(GET_BIT(msg, 66U));  // LKAS_FLAGS_ACC_ENGAGED
+
+    // the camera requests steering (LKAS_STATE 0x80) only for its lane departure correction while openpilot is off,
+    // ~0.13 s at a time. hand the EPS to the camera for those, like Tesla's stock LKAS
+    bool stock_lkas_now = msg->data[3] == 0x80U;
+    if (stock_lkas_now && !safety.gac_stock_lkas_prev && !safety.controls_allowed) {
+      safety.gac_stock_lkas = true;
+    }
+    if (!stock_lkas_now) {
+      safety.gac_stock_lkas = false;
+    }
+    safety.gac_stock_lkas_prev = stock_lkas_now;
   }
 }
 
@@ -124,14 +135,23 @@ static bool gac_tx_hook(const CANPacket_t *msg) {
   int desired_angle = gac_angle_from_raw(GET_BYTES_BE(msg, 4, 2));  // STEER_ANGLE_CMD
   bool lka_active = msg->data[3] == 0x80U;                           // LKAS_STATE
 
-  return !steer_angle_cmd_checks(desired_angle, lka_active, GAC_STEERING_LIMITS);
+  bool violation = steer_angle_cmd_checks(desired_angle, lka_active, GAC_STEERING_LIMITS);
+
+  // the camera's own frames go through while its lane departure correction runs
+  violation |= safety.gac_stock_lkas;
+
+  return !violation;
+}
+
+static bool gac_fwd_hook(int bus_num, int addr) {
+  return (bus_num == (int)GAC_CAM_BUS) && (addr == (int)GAC_LKAS_CMD) && !safety.gac_stock_lkas;
 }
 
 static safety_config gac_init(uint16_t param) {
   SAFETY_UNUSED(param);
 
   static const CanMsg GAC_TX_MSGS[] = {
-    {GAC_LKAS_CMD, GAC_MAIN_BUS, 64, .check_relay = true},
+    {GAC_LKAS_CMD, GAC_MAIN_BUS, 64, .check_relay = true, .disable_static_blocking = true},
   };
 
   static const RxCheck gac_rx_checks[] = {
@@ -149,6 +169,7 @@ const safety_hooks gac_hooks = {
   .init = gac_init,
   .rx = gac_rx_hook,
   .tx = gac_tx_hook,
+  .fwd = gac_fwd_hook,
   .get_counter = gac_get_counter,
   .get_checksum = gac_get_checksum,
   .compute_checksum = gac_compute_checksum,

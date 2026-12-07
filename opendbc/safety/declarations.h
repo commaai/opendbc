@@ -338,6 +338,9 @@ typedef struct {
   bool tesla_autopark;
   bool tesla_autopark_prev;
 
+  // stock lane departure correction, latched on a rising edge while controls are not allowed
+  bool gac_stock_lkas;
+  bool gac_stock_lkas_prev;
   bool volkswagen_set_button_prev;
   bool volkswagen_resume_button_prev;
   bool volkswagen_brake_pedal_switch;
