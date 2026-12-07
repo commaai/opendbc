@@ -29,6 +29,8 @@ class CarState(CarStateBase):
     self.eps_torque_scale = EPS_SCALE[CP.carFingerprint] / 100.
     self.cluster_speed_hyst_gap = CV.KPH_TO_MS / 2.
     self.cluster_min_speed = CV.KPH_TO_MS / 2.
+    self.pcs_ts = 0
+    self.pcs_updates_since = 0
 
     if CP.flags & ToyotaFlags.SECOC.value:
       self.shifter_values = can_define.dv["GEAR_PACKET_HYBRID"]["GEAR"]
@@ -152,8 +154,14 @@ class CarState(CarStateBase):
 
     # radar-ACC cars: the radar also reports its PCS alarm on its own bus, which keeps running when openpilot disables the radar
     if self.CP.flags & ToyotaFlags.RADAR_ACC:
-      pcs = can_parsers[Bus.radar].vl["PCS_STATE"]
-      ret.stockFcw = ret.stockFcw or bool(pcs["PCS_ALARM"] and pcs["POWER_UP"] == 0)
+      cp_radar = can_parsers[Bus.radar]
+      # PCS_STATE comes at 10 Hz and is not required, so a held alarm expires 0.5 s (50 updates) after the message stops
+      pcs_ts = cp_radar.ts_nanos["PCS_STATE"]["PCS_ALARM"]
+      self.pcs_updates_since = 0 if pcs_ts != self.pcs_ts else self.pcs_updates_since + 1
+      self.pcs_ts = pcs_ts
+      pcs = cp_radar.vl["PCS_STATE"]
+      pcs_fresh = pcs_ts > 0 and self.pcs_updates_since < 50
+      ret.stockFcw = ret.stockFcw or bool(pcs_fresh and pcs["PCS_ALARM"] and pcs["POWER_UP"] == 0)
 
     # some TSS2 cars have low speed lockout permanently set, so ignore on those cars
     # these cars are identified by an ACC_TYPE value of 2.
