@@ -191,8 +191,11 @@ class TestToyotaLongitudinal(unittest.TestCase):
     CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if stopping else CarControl.Actuators.LongControlState.pid
     CC.orientationNED = [0.0, pitch, 0.0]
     for _ in range(3):  # ACC_CONTROL is computed every third frame
-      actuators, _ = self.CI.apply(CC.as_reader(), self.t)
+      actuators, cans = self.CI.apply(CC.as_reader(), self.t)
       self.t += 10_000_000
+      for addr, dat, _ in cans:
+        if addr == 0x343:  # ACC_CONTROL: RELEASE_STANDSTILL = 0 requests the PCM's standstill
+          self.standstill_requested = not (dat[3] >> 7) & 1
     self.sent.append(actuators.accel)
     return actuators.accel, self.CI.CC.permit_braking
 
@@ -237,25 +240,46 @@ class TestToyotaLongitudinal(unittest.TestCase):
       accel, pb = self.step(1.0, False, 20.0, False, offset=0.0)
       assert not pb
 
+  def test_standstill_request_until_pcm_standstill(self):
+    # at a stop, RELEASE_STANDSTILL goes to 0 and back to 1 when the PCM reports its standstill (11): leaving it zeroes the
+    # offset the PCM froze at the stop, without releasing the hold
+    req = []
+    for k in range(14):
+      self.CI.CS.pcm_acc_status = 11 if k == 6 else 8
+      self.step(-2.0, True, 0.0, True)
+      req.append(self.standstill_requested)
+    assert req == [True] * 6 + [False] * 8
+
+  def test_standstill_request_ends_at_go(self):
+    self.CI.CS.pcm_acc_status = 8
+    self.hold()
+    assert self.standstill_requested
+    self.step(0.5, False, 0.0, True, turbine=0.0)
+    assert not self.standstill_requested
+
   def test_launch_lets_the_car_move(self):
-    # asked to go from a stop: the PCM's request (our command plus the offset it froze at the stop) must turn positive
-    # and braking must not be permitted, otherwise the PCM stays in brake mode and the car doesn't move
+    # asked to go from a stop, braking must not be permitted: with it the PCM stays in brake mode and the car doesn't move;
+    # without it, it leaves brake mode within a couple of frames whatever its request
     for offset in (-0.2, -0.6, -1.2):
       self.setUp()
       self.hold(offset=offset)
       accel, pb = self.step(0.1, False, 0.0, True, offset=offset)
-      assert accel + offset > 0.0 and not pb
+      assert accel > 0.0 and not pb and not self.standstill_requested
 
   def test_launch_gets_the_car_rolling(self):
-    # a small launch request on a car that reports a stationary turbine: the PCM's request must reach the level at which
-    # the car starts rolling promptly (~0.4 s at 0.5-0.6; ~1 s below 0.3), before and after the hold brake lets go
-    for offset in (-0.2, -0.6):
-      self.setUp()
-      self.hold(offset=offset)
-      accel, _ = self.step(0.1, False, 0.0, True, offset=offset, turbine=0.0)
-      assert accel + offset >= 0.5
-      accel, _ = self.step(0.1, False, 0.0, True, offset=0.3, acc_braking=False, turbine=0.0)
-      assert accel + 0.3 >= 0.5
+    # a small launch request on a gas car after the PCM's offset was reset at the stop: its request must reach the level at
+    # which the car starts rolling promptly (~0.4 s at 0.5-0.6; ~1 s below 0.3) until the turbine turns, then follow the plan
+    self.hold(offset=0.0)
+    accel, _ = self.step(0.1, False, 0.0, True, offset=0.0, turbine=0.0)
+    assert accel >= 0.5
+    accel, _ = self.step(0.1, False, 0.0, True, offset=0.0, acc_braking=False, turbine=150.0)
+    assert abs(accel - 0.1) < 1e-6
+
+  def test_hybrid_launch_follows_the_plan(self):
+    # hybrids (no turbine speed) get going without a boost
+    self.hold(offset=0.0)
+    accel, pb = self.step(0.3, False, 0.0, True, offset=0.0, turbine=None)
+    assert abs(accel - 0.3) < 1e-6 and not pb
 
   def test_commands_within_limits(self):
     import random
