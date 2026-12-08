@@ -97,11 +97,11 @@ static void gac_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, GAC_WHEEL_SPEEDS, GAC_MAIN_BUS)) {
     // 13 bits per wheel, 0.05625 kph
-    uint32_t fr = GET_BYTES_BE(msg, 3, 2) >> 3U;
-    uint32_t fl = GET_BYTES_BE(msg, 5, 2) >> 3U;
-    uint32_t rr = GET_BYTES_BE(msg, 7, 2) >> 3U;
-    uint32_t rl = GET_BYTES_BE(msg, 9, 2) >> 3U;
-    uint32_t sum = fr + fl + rr + rl;
+    uint32_t fl = GET_BYTES_BE(msg, 3, 2) >> 3U;
+    uint32_t fr = GET_BYTES_BE(msg, 5, 2) >> 3U;
+    uint32_t rl = GET_BYTES_BE(msg, 7, 2) >> 3U;
+    uint32_t rr = GET_BYTES_BE(msg, 9, 2) >> 3U;
+    uint32_t sum = fl + fr + rl + rr;
     safety.vehicle_moving = sum != 0U;
     UPDATE_VEHICLE_SPEED((float)sum / 4.0f * 0.05625f * KPH_TO_MS);
   }
