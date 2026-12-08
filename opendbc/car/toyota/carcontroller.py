@@ -20,6 +20,9 @@ VisualAlert = structs.CarControl.HUDControl.VisualAlert
 # Friction brakes are used iff PERMIT_BRAKING and ACCEL_NET < 0. With PERMIT_BRAKING a stopped car also stays in brake
 # mode until ACCEL_NET is well above 0, so small requests sit still for seconds: launches drop it and cancel the offset.
 LAUNCH_ROLL_BOOST = 0.5      # m/s^2, engine idles at small ACCEL_NET after the brake lets go: added until the car rolls
+# gas cars deliver only part of a positive request at walking pace (engine and torque converter spinning up): scale it by
+# 1 + exp(-v / LOW_SPEED_GAIN_V), 2x from a stop, ~1.14x at 1 m/s. Hybrids deliver the request from a stop.
+LOW_SPEED_GAIN_V = 0.5       # m/s
 MAX_PITCH_COMPENSATION = 1.5  # m/s^2
 
 # LKA limits
@@ -176,6 +179,8 @@ class CarController(CarControllerBase):
             self.distance_button = 0
 
         accel = actuators.accel
+        if accel > 0.0 and CS.turbine_speed is not None:  # gas cars only: hybrids don't send turbine speed
+          accel *= 1.0 + math.exp(-CS.out.vEgo / LOW_SPEED_GAIN_V)
         standstill = CS.out.standstill
         # stopped and asked to go: launch without a ramp, until the wheels turn
         launching = CC.longActive and not stopping and standstill and accel > 0.0
