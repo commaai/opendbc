@@ -13,9 +13,26 @@ AVERAGE_ROAD_ROLL = 0.06  # ~3.4 degrees, 6% superelevation. higher actual roll 
 class CarControllerParams:
   STEER_STEP = 2  # Angle command is sent at 50 Hz
 
-  # On a fault STEERING_TORQUE.LKS_PREPARED goes from 0 to 1.
-  # STEERING_TORQUE.MAIN_TORQUE is saturated at -300 for around 900ms,
-  # while the wheel sits 15-26 deg past the commanded TARGET_ANGLE.
+  # The EPS reports its own state in STEERING_TORQUE (0x1FC, bus 0): LKS_PREPARED is 0 while it is
+  # executing our angle command (TARGET_ANGLE echoes it to 0.1 deg, MAIN_TORQUE is live) and 1 when
+  # it is not. When the driver overpowers it, it fights to its MAIN_TORQUE limit of -299 and then
+  # latches out of LKA: LKS_PREPARED goes to 1, TARGET_ANGLE to 0, and it ignores the command from
+  # then on while the wheel sits 15-26 deg past it. A disengage/re-engage does not clear the latch.
+  # MAIN_TORQUE also reaches its limit while the EPS is still steering (0.35% of samples over one
+  # drive), so only dropping out of LKA *while* saturated identifies a driver override.
+  EPS_TORQUE_SATURATED = 299
+  EPS_FAULT_HOLD_FRAMES = 200  # report the fault for 2 s; self-clearing so it cannot wedge
+
+  # If the EPS is not executing after this long, cut STEER_REQ for a beat to give it a chance to
+  # re-arm. LKS_PREPARED went to 0 within ~0.2 s of every normal engagement, so 1 s is generous.
+  LKA_FAULT_FRAMES = 50       # at STEER_STEP, i.e. 1 s
+  LKA_FAULT_CUT_FRAMES = 25   # ...then stop requesting for 0.5 s
+
+  # A stalk press is a short pulse: the stock MCU holds a button for ~100 ms and then releases it.
+  # Holding ACC_ON_BTN continuously does nothing - 206 frames over 20.6 s left the ACC engaged.
+  BUTTON_PULSE_FRAMES = 10    # hold the spoofed button for 100 ms
+  BUTTON_PULSE_PERIOD = 50    # ...once every 500 ms
+
   ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
     390,  # deg
     # Vehicle model angle limits
