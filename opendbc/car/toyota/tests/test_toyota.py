@@ -169,19 +169,22 @@ class TestToyotaFingerprint(unittest.TestCase):
 
 
 class TestToyotaLongitudinal(unittest.TestCase):
-  """drives CarController.update() at 33 Hz with a fake PCM readback: ACCEL_NET = last command + offset"""
+  """drives CarController.update() at 33 Hz against a stand-in PCM: ACCEL_NET = the command sent two control cycles
+  earlier (as observed on non-SecOC TSS2) + offset"""
   def setUp(self):
     from opendbc.car.toyota.interface import CarInterface
     self.CI = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
     assert self.CI.CP.openpilotLongitudinalControl
     self.t = 0
+    self.sent = [0.0, 0.0]  # commands the controller output, oldest first
 
-  def step(self, accel, stopping, v, standstill, pitch=0.0, offset=-0.5, acc_braking=True, readback=True, active=True):
+  def step(self, accel, stopping, v, standstill, pitch=0.0, offset=-0.5, acc_braking=True, active=True, turbine=None):
     from opendbc.car.structs import CarControl
     CS = self.CI.CS
     CS.out.vEgo, CS.out.standstill = v, standstill
-    CS.pcm_accel_net = self.CI.CC.accel_hist[1] + offset if readback else None
-    CS.pcm_acc_braking = acc_braking if readback else None
+    CS.pcm_accel_net = self.sent[-2] + offset
+    CS.pcm_acc_braking = acc_braking
+    CS.turbine_speed = turbine
     CC = CarControl()
     CC.enabled = CC.longActive = active
     CC.actuators.accel = accel
@@ -190,6 +193,7 @@ class TestToyotaLongitudinal(unittest.TestCase):
     for _ in range(3):  # ACC_CONTROL is computed every third frame
       actuators, _ = self.CI.apply(CC.as_reader(), self.t)
       self.t += 10_000_000
+    self.sent.append(actuators.accel)
     return actuators.accel, self.CI.CC.permit_braking
 
   def hold(self, offset=-0.5, frames=30, pitch=0.0):
@@ -209,10 +213,29 @@ class TestToyotaLongitudinal(unittest.TestCase):
         assert abs(accel + 3.0) < 1e-5 and pb
 
   def test_stop_request_returns_to_hold(self):
+    # mid-launch the planner stops again: the stopping request goes straight out, with friction braking allowed
     self.hold()
     self.step(0.3, False, 0.0, True)
     accel, pb = self.step(-0.5, True, 0.0, True)
-    assert accel <= -2.0 + 1e-6 and pb
+    assert abs(accel + 0.5) < 1e-5 and pb
+
+  def test_braking_permitted_right_after_accelerating(self):
+    # the PCM adds nothing (offset 0); after a hard acceleration a braking request must permit friction braking at once
+    # and keep it, which needs the ACCEL_NET readback lined up with the command it reflects
+    for _ in range(20):
+      self.step(2.0, False, 20.0, False, offset=0.0)
+    for _ in range(4):
+      accel, pb = self.step(-0.3, False, 20.0, False, offset=0.0)
+      assert pb
+
+  def test_braking_released_right_after_braking(self):
+    # the mirror case: after hard braking, an acceleration request must stop permitting friction braking at once and
+    # keep it off (a stale permit would brake against the request)
+    for _ in range(20):
+      self.step(-3.0, False, 20.0, False, offset=0.0)
+    for _ in range(4):
+      accel, pb = self.step(1.0, False, 20.0, False, offset=0.0)
+      assert not pb
 
   def test_launch_lets_the_car_move(self):
     # asked to go from a stop: the PCM's request (our command plus the offset it froze at the stop) must turn positive
@@ -223,6 +246,17 @@ class TestToyotaLongitudinal(unittest.TestCase):
       accel, pb = self.step(0.1, False, 0.0, True, offset=offset)
       assert accel + offset > 0.0 and not pb
 
+  def test_launch_gets_the_car_rolling(self):
+    # a small launch request on a car that reports a stationary turbine: the PCM's request must reach the level at which
+    # the car starts rolling promptly (~0.4 s at 0.5-0.6; ~1 s below 0.3), before and after the hold brake lets go
+    for offset in (-0.2, -0.6):
+      self.setUp()
+      self.hold(offset=offset)
+      accel, _ = self.step(0.1, False, 0.0, True, offset=offset, turbine=0.0)
+      assert accel + offset >= 0.5
+      accel, _ = self.step(0.1, False, 0.0, True, offset=0.3, acc_braking=False, turbine=0.0)
+      assert accel + 0.3 >= 0.5
+
   def test_commands_within_limits(self):
     import random
     from opendbc.car.toyota.values import CarControllerParams
@@ -231,6 +265,6 @@ class TestToyotaLongitudinal(unittest.TestCase):
     for _ in range(2000):
       v = rng.choice([0.0, rng.uniform(0, 3), rng.uniform(0, 40)])
       accel, _ = self.step(rng.uniform(-5, 5), rng.random() < 0.3, v, v == 0.0, pitch=rng.uniform(-0.15, 0.15),
-                           offset=rng.uniform(-2, 2), acc_braking=rng.random() < 0.5, readback=rng.random() < 0.9,
-                           active=rng.random() < 0.9)
+                           offset=rng.uniform(-2, 2), acc_braking=rng.random() < 0.5,
+                           active=rng.random() < 0.9, turbine=rng.choice([None, 0.0, 300.0]))
       assert params.ACCEL_MIN - 1e-6 <= accel <= params.ACCEL_MAX + 1e-6
