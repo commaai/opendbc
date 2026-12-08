@@ -33,7 +33,9 @@ class CarController(CarControllerBase):
       apply_angle = apply_std_steer_angle_limits(self.angle_filtered, self.apply_angle_last, CS.out.vEgoRaw,
                                                  CS.out.steeringAngleDeg, lat_active, CarControllerParams.ANGLE_LIMITS)
       can_sends.append(create_lkas_cmd(self.packer, CS.lkas_cmd, lat_active, apply_angle, self.frame % 256))
-      self.apply_angle_last = apply_angle
+      # not steering, the camera's angle goes out: ramp from that like the panda does, else the first steering frame
+      # can jump more than the rate limit and gets blocked
+      self.apply_angle_last = apply_angle if lat_active else CS.lkas_cmd["STEER_ANGLE_CMD"]
 
     new_actuators = actuators.as_builder()
     new_actuators.steeringAngleDeg = self.apply_angle_last
