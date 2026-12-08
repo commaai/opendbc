@@ -27,12 +27,17 @@ class CarState(CarStateBase):
     cp_cam = can_parsers[Bus.cam]
     ret = structs.CarState()
 
-    # speed
+    # speed. WHEELSPEED_CLEAN is 0.069 kph/bit (see the comment on 0x1F0 in the DBC); the
+    # 0.1 kph/bit it was originally decoded with overstated speed by 1.45x.
     speed_kph = cp.vl["WHEELSPEED_CLEAN"]["WHEELSPEED_CLEAN"]
     ret.vEgoRaw = speed_kph * CV.KPH_TO_MS
     ret.vEgo, ret.aEgo = self.update_speed_kf(ret.vEgoRaw)
     ret.standstill = speed_kph < 0.1
-    ret.vEgoCluster = ret.vEgo
+
+    # The cluster reads ~7% high relative to true speed (the usual speedometer bias), so take
+    # the dash's own value rather than vEgo for the number shown to the driver. METER_SPEED is
+    # whole kph; it reads 0 whenever WHEELSPEED_CLEAN is 0.
+    ret.vEgoCluster = cp.vl["METER_SPEED"]["CLUSTER_SPEED"] * CV.KPH_TO_MS
 
     # steering wheel
     ret.steeringAngleDeg = cp.vl["STEER_MODULE_2"]["STEER_ANGLE_2"]

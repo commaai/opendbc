@@ -44,11 +44,13 @@ static void byd_rx_hook(const CANPacket_t *msg) {
     safety.steering_disengage = msg->data[2] > BYD_STEER_DRIVER_DISENGAGE;
   }
 
-  // Vehicle speed: 0.1 kph/LSB
+  // Vehicle speed: 0.069 kph/LSB. Measured against GPS over a 30.3 km drive; the 0.1 kph/LSB
+  // this was originally written with reported speed 1.45x too high, which fed a too-high speed
+  // into the speed-dependent max angle limit. Must stay in sync with byd_atto3.dbc.
   if (msg_matches(msg, 0x1F0U, 0U)) {
     uint32_t speed = GET_BYTES_LE(msg, 0, 2);  // WHEELSPEED_CLEAN
     safety.vehicle_moving = speed > 0U;
-    UPDATE_VEHICLE_SPEED((float)speed * 0.1f * KPH_TO_MS);
+    UPDATE_VEHICLE_SPEED((float)speed * 0.069f * KPH_TO_MS);
   }
 
   // Gas and brake pressed
