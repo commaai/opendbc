@@ -51,8 +51,8 @@ class CarState(CarStateBase):
     self.secoc_synchronization = None
     # PCM readbacks for the longitudinal controller
     self.pcm_accel_net = 0.0
-    self.pcm_acc_braking = False
     self.turbine_speed: float | None = None  # torque converter turbine speed; None on hybrids (eCVT, no torque converter)
+    self.pcm_acc_status = 0    # PCM_CRUISE.CRUISE_STATE: 8 active, 11/7 the PCM's own standstill
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -63,12 +63,10 @@ class CarState(CarStateBase):
 
     if not self.CP.flags & ToyotaFlags.SECOC.value:
       self.pcm_accel_net = cp.vl["PCM_CRUISE"]["ACCEL_NET"]
-      self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE"]["ACC_BRAKING"])
       if self.CP.flags & ToyotaFlags.TSS2 and cp.ts_nanos["TRANSMISSION"]["TURBINE_SPEED"] > 0:
         self.turbine_speed = cp.vl["TRANSMISSION"]["TURBINE_SPEED"]
     else:
       self.pcm_accel_net = cp.vl["PCM_CRUISE_3"]["ACCEL_NET"]
-      self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE_3"]["ACC_BRAKING"])
 
     ret.doorOpen = any([cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FR"],
                         cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RR"]])
@@ -169,6 +167,7 @@ class CarState(CarStateBase):
         ret.accFaulted = ret.accFaulted or cp.vl["PCM_CRUISE_2"]["LOW_SPEED_LOCKOUT"] == 2
 
     pcm_acc_status = cp.vl["PCM_CRUISE"]["CRUISE_STATE"]
+    self.pcm_acc_status = int(pcm_acc_status)
     ret.cruiseState.standstill = pcm_acc_status == 7
     ret.cruiseState.enabled = bool(cp.vl["PCM_CRUISE"]["CRUISE_ACTIVE"])
     ret.cruiseState.nonAdaptive = pcm_acc_status in (1, 2, 3, 4, 5, 6)

@@ -16,13 +16,12 @@ SteerControlType = structs.CarParams.SteerControlType
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
 # The PCM turns ACCEL_CMD into its own request, ACCEL_NET = ACCEL_CMD + offset (read back two control cycles later).
-# The offset is the PCM's integrator and slope terms; it freezes when the car stops (typically -0.45).
+# The offset is the PCM's integrator and slope terms; it freezes when the car stops (typically -0.45, -1 to -2 after hard stops).
 # Friction brakes are used iff PERMIT_BRAKING and ACCEL_NET < 0. With PERMIT_BRAKING a stopped car also stays in brake
-# mode until ACCEL_NET is well above 0, so small requests sit still for seconds: launches drop it and cancel the offset.
-LAUNCH_ROLL_BOOST = 0.5      # m/s^2, engine idles at small ACCEL_NET after the brake lets go: added until the car rolls
-# gas cars deliver only part of a positive request at walking pace (engine and torque converter spinning up): scale it by
-# 1 + exp(-v / LOW_SPEED_GAIN_V), 2x from a stop, ~1.14x at 1 m/s. Hybrids deliver the request from a stop.
-LOW_SPEED_GAIN_V = 0.5       # m/s
+# mode until ACCEL_NET is well above 0, so small requests sit still for seconds: launches drop it.
+# Taking it through its own standstill at each stop (CRUISE_STATE 11, requested with RELEASE_STANDSTILL = 0) makes it
+# recompute the frozen offset when it leaves, without the integrator's contribution.
+LAUNCH_ROLL_BOOST = 0.5      # m/s^2, gas cars: the engine idles at small ACCEL_NET after the brake lets go, added until the car rolls
 MAX_PITCH_COMPENSATION = 1.5  # m/s^2
 
 # LKA limits
@@ -51,7 +50,7 @@ class CarController(CarControllerBase):
     self.accel = 0
     self.accel_hist = [0.0, 0.0]       # ACCEL_CMDs sent two and one control cycles ago
     self.pcm_offset = 0.0              # ACCEL_NET - ACCEL_CMD
-    self.hold_offset = 0.0             # offset frozen by the PCM at the stop, read while the hold brake is on
+    self.pcm_standstill_seen = False   # the PCM has reported its standstill since the car stopped
     # *** end long control state ***
 
     self.packer = CANPacker(dbc_names[Bus.pt])
@@ -169,6 +168,10 @@ class CarController(CarControllerBase):
         if not should_resume and CS.out.cruiseState.standstill:
           self.standstill_req = True
 
+      # at each stop, pass through the PCM's standstill (11): leaving it clears the offset the PCM froze at the stop
+      self.pcm_standstill_seen = CS.out.standstill and (self.pcm_standstill_seen or CS.pcm_acc_status == 11)
+      reset_offset = CC.longActive and CS.out.standstill and not self.pcm_standstill_seen and actuators.accel <= 0.0
+
       if self.frame % 3 == 0:
         # Press distance button until we are at the correct bar length. Only change while enabled to avoid skipping startup popup
         if self.frame % 6 == 0 and self.CP.openpilotLongitudinalControl:
@@ -179,38 +182,28 @@ class CarController(CarControllerBase):
             self.distance_button = 0
 
         accel = actuators.accel
-        if accel > 0.0 and CS.turbine_speed is not None:  # gas cars only: hybrids don't send turbine speed
-          accel *= 1.0 + math.exp(-CS.out.vEgo / LOW_SPEED_GAIN_V)
         standstill = CS.out.standstill
-        # stopped and asked to go: launch without a ramp, until the wheels turn
-        launching = CC.longActive and not stopping and standstill and accel > 0.0
-
-        # what the PCM adds on top of our command; while the car is stopped this is frozen
-        self.pcm_offset = CS.pcm_accel_net - self.accel_hist[0]
-        if standstill and CS.pcm_acc_braking and not launching:
-          self.hold_offset = self.pcm_offset
-        elif not standstill:
-          self.hold_offset = 0.0
+        launching = CC.longActive and not stopping and standstill and accel > 0.0  # until the wheels turn
+        self.pcm_offset = CS.pcm_accel_net - self.accel_hist[0]  # what the PCM adds to our command
 
         pitch_compensation = float(np.clip(math.sin(self.pitch_hp.x) * ACCELERATION_DUE_TO_GRAVITY,
                                            -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
         pcm_accel_cmd = accel + pitch_compensation if CC.longActive else accel
         if launching:
-          pcm_accel_cmd = accel - self.hold_offset  # the PCM keeps the offset it froze at the stop until the car moves
+          pcm_accel_cmd = accel
           if CS.turbine_speed == 0.0:
-            pcm_accel_cmd += LAUNCH_ROLL_BOOST  # not rolling yet
+            pcm_accel_cmd += LAUNCH_ROLL_BOOST  # not rolling yet (gas cars; hybrids send no turbine speed)
         pcm_accel_cmd = float(np.clip(pcm_accel_cmd, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
 
-        # friction brakes are used iff PERMIT_BRAKING and ACCEL_NET < 0
         if launching:
           self.permit_braking = False  # with it, a stopped car stays in brake mode
-        else:
+        else:  # friction brakes are used iff PERMIT_BRAKING and ACCEL_NET < 0
           self.permit_braking = stopping or not CC.longActive or standstill or pcm_accel_cmd + self.pcm_offset < 0.0
         self.accel_hist = [self.accel_hist[1], pcm_accel_cmd]
 
         main_accel_cmd = 0. if self.CP.flags & ToyotaFlags.SECOC.value else pcm_accel_cmd
-        can_sends.append(toyotacan.create_accel_command(self.packer, main_accel_cmd, pcm_cancel_cmd, self.permit_braking, self.standstill_req, lead,
-                                                        CS.acc_type, fcw_alert, self.distance_button))
+        can_sends.append(toyotacan.create_accel_command(self.packer, main_accel_cmd, pcm_cancel_cmd, self.permit_braking, self.standstill_req or reset_offset,
+                                                        lead, CS.acc_type, fcw_alert, self.distance_button))
         if self.CP.flags & ToyotaFlags.SECOC.value:
           acc_cmd_2 = toyotacan.create_accel_command_2(self.packer, pcm_accel_cmd)
           acc_cmd_2 = add_mac(self.secoc_key,
