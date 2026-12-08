@@ -19,6 +19,9 @@ class CarControllerParams:
     ([0., 5., 25.], [.5, .5, .2]),
     ([0., 5., 25.], [.8, .8, .3]),
   )
+  # s, low-pass time constant on the angle command vs speed (m/s). route 00000083 traffic: wheel rate p95 80 -> 15 deg/s,
+  # direction changes 3.6 -> 1.4/s, longest command lag 0.5 s (simulated on logged commands)
+  LOW_SPEED_FILTER_TAU = ([0., 5., 8.], [.2, .2, 0.])
   # raw units of STEER_TORQUE_DRIVER: ±1-2 hands off, ±3-4 holding against stock ICA, 16 when stock ICA gave up. tune on the road
   STEER_DRIVER_ALLOWANCE = 4
 
