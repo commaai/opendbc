@@ -26,9 +26,29 @@ class TestGacSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   ANGLE_RATE_UP = [2.5, 1.5, .2]
   ANGLE_RATE_DOWN = [5., 2., .3]
 
-  def _angle_cmd_msg(self, angle: float, enabled: bool):
-    values = {"STEER_ANGLE_CMD": angle, "LKAS_STATE": 0x80 if enabled else 0x40}
-    return self.packer.make_can_msg_safety("LKAS_CMD", self.MAIN_BUS, values)
+  cam_lkas = bytes(64)  # the camera's last LKAS_CMD frame
+
+  def setUp(self):
+    super().setUp()
+    self.tx_packer = common.CANPackerSafety("gac_aion_ut")  # own LKAS_CMD counter, apart from the camera's
+    self.cam_lkas = bytes(64)
+    self._rx(self._cam_lkas_msg(0x40))
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))  # openpilot is sending: the camera's frames are blocked
+
+  def _rx(self, msg):
+    ok = super()._rx(msg)
+    if ok and msg[0].addr == LKAS_CMD and msg[0].bus == self.CAM_BUS:
+      self.cam_lkas = bytes(msg[0].data[0:64])
+    return ok
+
+  def _angle_cmd_msg(self, angle: float, enabled: bool, cam_lkas: bytes | None = None):
+    # like the car controller: a copy of the camera's frame with only the steering part replaced
+    values = {"STEER_ANGLE_CMD": angle, "LKAS_STATE": 0x80 if enabled else 0x40, "LKAS_FLAGS_ICA": enabled}
+    msg = self.tx_packer.make_can_msg_safety("LKAS_CMD", self.MAIN_BUS, values)
+    cam = self.cam_lkas if cam_lkas is None else cam_lkas
+    for i in range(6, 64):
+      msg[0].data[i] = (msg[0].data[i] & 0x80) | (cam[i] & 0x7F) if i == 8 else cam[i]
+    return msg
 
   def _angle_meas_msg(self, angle: float):
     values = {"STEER_ANGLE": angle}
@@ -87,6 +107,61 @@ class TestGacSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     self._stock_lkas(True)  # ACC drops, openpilot disengages: still the same request, no new rising edge
     self.assertFalse(self.safety.get_controls_allowed())
     self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+
+  def test_copies_camera_frame(self):
+    # every byte outside the steering part must come from one of the camera's last 16 frames
+    self._stock_lkas(False)
+    older = self.cam_lkas
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("LKAS_CMD", self.CAM_BUS, {"LKAS_STATE": 0x40, "BYTE_17": 3})))
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False, cam_lkas=older)))
+    for i in range(6, 64):
+      for bit in range(8):
+        if (i, bit) == (8, 7):
+          continue  # LKAS_FLAGS_ICA is ours
+        msg = self._angle_cmd_msg(0, False)
+        msg[0].data[i] ^= 1 << bit
+        self.assertFalse(self._tx(msg), (i, bit))
+    for n in range(16):
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("LKAS_CMD", self.CAM_BUS, {"LKAS_STATE": 0x40, "BYTE_17": 4 + n})))
+      self.assertEqual(self._tx(self._angle_cmd_msg(0, False, cam_lkas=older)), n < 14, n)  # 16 frames back at most
+
+  def test_camera_takes_over_when_openpilot_stops(self):
+    # without openpilot frames coming through for 25 ms the camera's own LKAS_CMD goes to the EPS again
+    self.safety.set_timer(1_000_000)
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+    # the forwarding decision follows the camera frame's rx
+    self.safety.set_timer(1_025_000)
+    self._stock_lkas(False)
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+    self.safety.set_timer(1_025_001)
+    self._stock_lkas(False)
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), self.MAIN_BUS)
+    # a blocked frame (here a copy of nothing the camera sent) does not take the EPS back
+    msg = self._angle_cmd_msg(0, False)
+    msg[0].data[20] ^= 1
+    self.assertFalse(self._tx(msg))
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), self.MAIN_BUS)
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), -1)
+
+  def test_camera_forwarded_until_openpilot_sends(self):
+    self.safety.set_safety_hooks(CarParams.SafetyModel.gac, 0)
+    self.assertEqual(self.safety.safety_fwd_hook(self.CAM_BUS, LKAS_CMD), self.MAIN_BUS)
+
+  def test_rx_checks_unused_msgs(self):
+    self.safety.set_safety_hooks(CarParams.SafetyModel.gac, 0)  # setUp already read a camera frame
+    super().test_rx_checks_unused_msgs()
+
+  def test_no_tx_before_camera(self):
+    self.safety.set_safety_hooks(CarParams.SafetyModel.gac, 0)
+    self.safety.set_controls_allowed(True)
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, False)))
+    zeros = bytes(64)
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("LKAS_CMD", self.CAM_BUS, {"LKAS_STATE": 0x40, "BYTE_17": 3})))
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, False, cam_lkas=zeros)))  # no frame before the first one
 
 
 if __name__ == "__main__":

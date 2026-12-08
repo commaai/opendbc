@@ -276,6 +276,9 @@ typedef struct {
   struct sample_t meas;          // last 6 steer curvatures
 } CurvatureSteeringState;
 
+// GAC: camera LKAS_CMD frames openpilot's copy may lag behind (see gac.h). Both safety copies must fit the 2 kB MPU region
+#define GAC_CAM_LKAS_HISTORY 16
+
 typedef struct {
   // This can be set by the safety hooks
   bool controls_allowed;
@@ -341,6 +344,10 @@ typedef struct {
   // stock lane departure correction, latched on a rising edge while controls are not allowed
   bool gac_stock_lkas;
   bool gac_stock_lkas_prev;
+  uint32_t gac_cam_lkas_hash[GAC_CAM_LKAS_HISTORY];  // fingerprints of the camera's last LKAS_CMD frames, newest first
+  bool gac_cam_lkas_seen[GAC_CAM_LKAS_HISTORY];
+  bool gac_lkas_tx_ok;  // an openpilot LKAS_CMD passed, last at gac_lkas_tx_ok_ts
+  uint32_t gac_lkas_tx_ok_ts;
   bool volkswagen_set_button_prev;
   bool volkswagen_resume_button_prev;
   bool volkswagen_brake_pedal_switch;

@@ -15,6 +15,7 @@
 #define GAC_CAM_BUS  2U
 
 #define GAC_E2E_END 58U  // CRC covers bytes 2..57
+#define GAC_LKAS_TX_TIMEOUT 25000U  // us, 2.5 frames
 
 static uint8_t gac_get_counter(const CANPacket_t *msg) {
   return msg->data[2];
@@ -77,6 +78,18 @@ static int gac_angle_from_raw(uint32_t raw) {
   return (int)raw - 7800;
 }
 
+// openpilot copies the camera's frame and replaces only the steering part: checksum/counter (bytes 0..2),
+// LKAS_STATE (3), STEER_ANGLE_CMD (4..5) and LKAS_FLAGS_ICA (byte 8 bit 7). The rest is fingerprinted (FNV-1a, 32 bit;
+// a change confined to one byte always changes it) to check that openpilot's frame is a copy of a recent camera frame
+static uint32_t gac_lkas_hash(const CANPacket_t *msg) {
+  uint32_t hash = 2166136261U;
+  for (int i = 6; i < 64; i++) {
+    uint8_t mask = (i == 8) ? 0x7FU : 0xFFU;
+    hash = (hash ^ (uint32_t)(msg->data[i] & mask)) * 16777619U;
+  }
+  return hash;
+}
+
 static void gac_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, GAC_EPS_STEERING, GAC_MAIN_BUS)) {
     update_sample(&safety.angle_meas, gac_angle_from_raw(GET_BYTES_BE(msg, 6, 2)));  // STEER_ANGLE
@@ -114,6 +127,13 @@ static void gac_rx_hook(const CANPacket_t *msg) {
       safety.gac_stock_lkas = false;
     }
     safety.gac_stock_lkas_prev = stock_lkas_now;
+
+    for (int h = GAC_CAM_LKAS_HISTORY - 1; h > 0; h--) {
+      safety.gac_cam_lkas_hash[h] = safety.gac_cam_lkas_hash[h - 1];
+      safety.gac_cam_lkas_seen[h] = safety.gac_cam_lkas_seen[h - 1];
+    }
+    safety.gac_cam_lkas_hash[0] = gac_lkas_hash(msg);
+    safety.gac_cam_lkas_seen[0] = true;
   }
 }
 
@@ -140,11 +160,31 @@ static bool gac_tx_hook(const CANPacket_t *msg) {
   // the camera's own frames go through while its lane departure correction runs
   violation |= safety.gac_stock_lkas;
 
+  // a copy of one of the camera's last GAC_CAM_LKAS_HISTORY frames (160 ms: openpilot's copy can fall behind, on route
+  // 8e by one frame at most, but a stall of the device's CAN reads leaves it further behind)
+  uint32_t hash = gac_lkas_hash(msg);
+  bool copy = false;
+  for (int h = 0; h < GAC_CAM_LKAS_HISTORY; h++) {
+    copy = copy || (safety.gac_cam_lkas_seen[h] && (safety.gac_cam_lkas_hash[h] == hash));
+  }
+  violation |= !copy;
+
+  if (!violation) {
+    safety.gac_lkas_tx_ok = true;
+    safety.gac_lkas_tx_ok_ts = safety_ts;  // read once per hook call, so both redundant safety copies store the same
+  }
   return !violation;
 }
 
+// The camera's LKAS_CMD is replaced only while openpilot's are coming through. When they stop or are blocked for
+// longer than GAC_LKAS_TX_TIMEOUT the camera's own frames go to the EPS again: missing frames make the EPS drop LKA and
+// the car reports its front assist (AEB) unavailable until the next ignition cycle
+// (safety_ts: the time of the latest rx/tx hook call, the frame being forwarded or the one before; the same for both
+// redundant safety copies)
 static bool gac_fwd_hook(int bus_num, int addr) {
-  return (bus_num == (int)GAC_CAM_BUS) && (addr == (int)GAC_LKAS_CMD) && !safety.gac_stock_lkas;
+  bool op_sending = safety.gac_lkas_tx_ok &&
+                    (safety_get_ts_elapsed(safety_ts, safety.gac_lkas_tx_ok_ts) <= GAC_LKAS_TX_TIMEOUT);
+  return (bus_num == (int)GAC_CAM_BUS) && (addr == (int)GAC_LKAS_CMD) && !safety.gac_stock_lkas && op_sending;
 }
 
 static safety_config gac_init(uint16_t param) {

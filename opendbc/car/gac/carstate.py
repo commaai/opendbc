@@ -80,7 +80,8 @@ class CarState(CarStateBase):
     else:
       self.set_speed = 0.
       ret.vEgoCluster = cp_cam.vl['ACC_HUD']['SET_SPEED_OR_CLUSTER_SPEED'] * CV.KPH_TO_MS
-    self.lkas_cmd = copy.copy(cp_cam.vl['LKAS_CMD'])
+    # only copy a frame the camera really sent: the panda accepts nothing else (see safety gac.h)
+    self.lkas_cmd = copy.copy(cp_cam.vl['LKAS_CMD']) if cp_cam.ts_nanos['LKAS_CMD']['COUNTER'] else {}
     # the camera's lane departure correction while openpilot is off; the panda hands it the EPS (see safety gac.h)
     ret.stockLkas = cp_cam.vl['LKAS_CMD']['LKAS_STATE'] == 0x80
 
