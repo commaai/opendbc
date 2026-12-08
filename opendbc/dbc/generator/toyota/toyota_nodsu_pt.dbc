@@ -15,6 +15,9 @@ BO_ 401 STEERING_LTA: 8 XXX
  SG_ STEER_REQUEST : 0|1@0+ (1,0) [0|1] "" XXX
  SG_ SETME_X1 : 7|1@0+ (1,0) [0|1] "" XXX
 
+BO_ 464 TRANSMISSION: 8 CGW
+ SG_ TURBINE_SPEED : 7|16@0- (0.390625,0) [0|0] "rpm" XXX
+
 BO_ 550 BRAKE_MODULE: 8 XXX
  SG_ BRAKE_PRESSURE : 0|9@0+ (1,0) [0|511] "" XXX
  SG_ BRAKE_POSITION : 16|9@0+ (1,0) [0|511] "" XXX
@@ -55,6 +58,7 @@ CM_ SG_ 401 STEER_REQUEST_2 "enable bit for steering, 1 to steer, 0 to not";
 CM_ SG_ 401 LKA_ACTIVE "1 when using LTA for LKA";
 CM_ SG_ 401 SETME_X1 "usually 1, seen at 0 on some South American Corollas indicating lack of stock Lane Tracing Assist";
 CM_ SG_ 401 SETME_X3 "almost completely correlates with Toyota Safety Sense version, but may instead describe max torque when using LTA. if TSS 2.5 or 2022 RAV4, this is always 1. if TSS 2.0 this is always 3 (or 0 on Alphard, Highlander, NX)";
+CM_ SG_ 464 TURBINE_SPEED "torque converter turbine / transmission input shaft speed (Toyota ECT1F03 NT). In drive it is geared to the wheels: 0 when stopped, first reads ~17 or ~50 rpm at ~0.05-0.12 m/s. Near engine speed in park. Not sent by hybrids (eCVT, no torque converter)";
 CM_ SG_ 550 BRAKE_PRESSURE "seems prop to pedal force";
 CM_ SG_ 550 BRAKE_POSITION "seems proportional to pedal displacement, unclear the max value of 0x1c8";
 CM_ SG_ 610 TYPE "seems 1 on Corolla, 0 on all others";
