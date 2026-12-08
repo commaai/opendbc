@@ -184,14 +184,14 @@ class CarController(CarControllerBase):
         self.pcm_offset = CS.pcm_accel_net - self.accel_hist[0]
         if standstill and CS.pcm_acc_braking and not launching:
           self.hold_offset = self.pcm_offset
+        elif not standstill:
+          self.hold_offset = 0.0
 
         pitch_compensation = float(np.clip(math.sin(self.pitch_hp.x) * ACCELERATION_DUE_TO_GRAVITY,
                                            -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
         pcm_accel_cmd = accel + pitch_compensation if CC.longActive else accel
         if launching:
-          pcm_accel_cmd = accel
-          if CS.pcm_acc_braking:
-            pcm_accel_cmd -= self.hold_offset  # hold brake on: cancel the offset the PCM froze at the stop
+          pcm_accel_cmd = accel - self.hold_offset  # the PCM keeps the offset it froze at the stop until the car moves
           if CS.turbine_speed == 0.0:
             pcm_accel_cmd += LAUNCH_ROLL_BOOST  # not rolling yet
         pcm_accel_cmd = float(np.clip(pcm_accel_cmd, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
