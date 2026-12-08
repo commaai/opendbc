@@ -129,6 +129,10 @@ class CarState(CarStateBase):
           ret.accFaulted = bool(cp.vl["BRAKE_MODULE"]["CRUISE_FAULT"])
         else:
           ret.accFaulted = bool(cp.vl[self.brake_error_msg]["BRAKE_ERROR_1"] or cp.vl[self.brake_error_msg]["BRAKE_ERROR_2"])
+      elif self.CP.flags & HondaFlags.BOSCH:
+        # ACC_FAULTED is also set while the radar starts up after power-on. Only a real fault warns on the dash as well.
+        acc_hud = cp.vl["ACC_HUD"]
+        ret.accFaulted = bool(cp.vl["ACC_CONTROL"]["ACC_FAULTED"] and (acc_hud["ACC_PROBLEM"] or acc_hud["FCM_PROBLEM"]))
 
       # Log non-critical stock ACC/LKAS faults if Nidec (camera)
       if not (self.CP.flags & HondaFlags.BOSCH):
