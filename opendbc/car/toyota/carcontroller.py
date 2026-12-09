@@ -48,10 +48,12 @@ ACCEL_KI = 1.0  # 1/s, our integrator on (request ACCEL_KI_DELAY ago - measured 
 ACCEL_KI_DELAY = 0.5  # s, from the request until the measured acceleration has followed it (incl. aEgo's filtering)
 ACCEL_KI_LIMIT = 1.0  # m/s^2
 # launch boost, by request: none for small requests (releasing the brakes already lets the idle creep through), up to
-# LAUNCH_BOOST_MAX for large ones (the torque converter is slow to respond at walking pace)
+# LAUNCH_BOOST_MAX for large ones. Held until the wheels turn, then faded out over LAUNCH_BOOST_FADE: for about a second
+# after they turn the car delivers only about 55-65% of the force the PCM asks for
 LAUNCH_BOOST_FROM = 0.4  # m/s^2
 LAUNCH_BOOST_GAIN = 1.2
 LAUNCH_BOOST_MAX = 0.75  # m/s^2
+LAUNCH_BOOST_FADE = 1.0  # s
 
 # LKA limits
 # EPS faults if you apply torque while the steering rate is above 100 deg/s for too long
@@ -90,6 +92,7 @@ class CarController(CarControllerBase):
     self.pcm_acc_status = 0
     self.pcm_addition_jump = False  # the PCM left its standstill (11 -> 8): its integrator jumps to a floor
     self.accel_i = 0.0         # m/s^2, our integrator
+    self.launch_moving_t: float | None = None  # s since the wheels turned in a launch from a stop, None outside one
     self.accel_req_hist: deque[float | None] = deque(maxlen=round(ACCEL_KI_DELAY / (DT_CTRL * 3)))
     # *** end long control state ***
 
@@ -259,8 +262,15 @@ class CarController(CarControllerBase):
           if standstill:
             need = 0.0  # holding: just the request
           pcm_accel_cmd = accel + grade + need + self.accel_i - self.pcm_addition if CC.longActive else accel
-          if launching and CS.turbine_speed == 0.0:
-            pcm_accel_cmd += float(np.clip(LAUNCH_BOOST_GAIN * (accel - LAUNCH_BOOST_FROM), 0., LAUNCH_BOOST_MAX))
+          if launching:
+            self.launch_moving_t = 0.0
+          elif self.launch_moving_t is not None:
+            self.launch_moving_t += DT_CTRL * 3
+            if not CC.longActive or stopping or accel <= 0.0 or self.launch_moving_t > LAUNCH_BOOST_FADE:
+              self.launch_moving_t = None
+          if self.launch_moving_t is not None:
+            boost = float(np.clip(LAUNCH_BOOST_GAIN * (accel - LAUNCH_BOOST_FROM), 0., LAUNCH_BOOST_MAX))
+            pcm_accel_cmd += boost * (1. - self.launch_moving_t / LAUNCH_BOOST_FADE)
           if CC.longActive and standstill and not launching:
             pcm_accel_cmd = min(pcm_accel_cmd, STANDSTILL_ACCEL)
           if CC.longActive:  # no faster than the PCM lets its command fall, so it uses what we send

@@ -332,6 +332,36 @@ class TestToyotaPCMModel(unittest.TestCase):
       force, _ = self.step(req, 0.0, turbine=0.0)
       assert abs(force - min(req + expect, 2.0 + self.pcm_terms(0.0))) < 0.02, (req, force)
 
+  def test_launch_boost_fades_after_wheels_turn(self):
+    # the boost holds until the wheels turn (whatever the turbine does), then fades out over LAUNCH_BOOST_FADE
+    # (0.75: 1.0 plus its boost would hit ACCEL_MAX while cancelling the stand-in PCM's creep at a standstill)
+    def launch(fade):
+      self.setUp()
+      self.cc.LAUNCH_BOOST_FADE = fade
+      for _ in range(40):
+        self.step(-2.0, 0.0, stopping=True)
+      out = [self.step(0.75, 0.0, turbine=150.0)[0]]
+      return out + [self.step(0.75, 0.3, turbine=150.0)[0] for _ in range(round(1.5 / 0.03))]
+    fade = self.cc.LAUNCH_BOOST_FADE
+    try:
+      extra = np.array(launch(fade)) - np.array(launch(1e-6))  # vs the boost ending as the wheels turn
+    finally:
+      self.cc.LAUNCH_BOOST_FADE = fade
+    n = round(fade / 0.03)
+    # (the first frames after the wheels turn are held by the command's fall-rate limit in both runs)
+    assert abs(extra[0]) < 1e-6 and np.all(extra[1:n + 1] <= self.boost(0.75) + 1e-6)
+    assert abs(extra[n // 2] - self.boost(0.75) / 2) < 0.03, extra[n // 2]
+    assert np.all(np.abs(extra[n + 1:]) < 1e-6)
+    # and it ends at once if the plan stops asking to go
+    self.setUp()
+    for _ in range(40):
+      self.step(-2.0, 0.0, stopping=True)
+    self.step(1.0, 0.0)
+    self.step(1.0, 0.3)
+    assert self.CI.CC.launch_moving_t is not None
+    self.step(-0.5, 0.3)
+    assert self.CI.CC.launch_moving_t is None
+
   def body(self, a_ego):
     # pitch reads the body's squat/dive as grade; with a flat road the controller takes it out
     return float(self.cc.GRADE_SCALE * 9.81 * np.sin(-self.cc.BODY_PITCH * a_ego))
