@@ -45,8 +45,10 @@ class CarState(CarStateBase):
     self.aeb_off = False
     self.aeb_off_request = False
     self.pers_index = 0
+    self.pers_seen = False
     self.pca_off = False
     self.acc_adaptive = False
+    self.iacc_on = False
     self.acc_gap = 3
     self.stop_lamp = False
     self.ford_accel = 0.0
@@ -152,6 +154,7 @@ class CarState(CarStateBase):
       self.radar_live = self.radar_live_frames > 0
       self.pca_off = cp_cam.vl["ACCDATA_3"]["FcwMemStat_B_Actl"] == 0
       self.acc_adaptive = cp_cam.vl["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] == 1
+      self.iacc_on = cp_cam.vl["ACCDATA_3"]["IaccLamp_D_Rq"] == 1
       self.ford_accel = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
       # the gap setting and the stop lamps pick the lead's tables
       self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
@@ -163,6 +166,8 @@ class CarState(CarStateBase):
       for op, feature, value in zip(menu["MsgCntrDsplyOp_D_Rq"], menu["MsgCntrFeatNoRq"], menu["MsgCntrFeatConfigRq"], strict=True):
         if op == 2 and feature == AEB_FEATURE:
           self.aeb_driver_on = value != 0
+      if menu["MsgCntrPersIndex_D_Rq"]:
+        self.pers_seen = True
       self.pers_index = int(cp.vl["Personality_Data_FD1"]["MsgCntrPersIndex_D_Rq"])
       # counted while the radar is silent: while it still sends, stock cruise and braking stay as the driver set them
       tries = (self.radar_silence_frame - AEB_OFF_START) // AEB_OFF_STEP

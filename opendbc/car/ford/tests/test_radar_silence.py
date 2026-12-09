@@ -7,6 +7,7 @@ from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.common.conversions import Conversions as CV
+from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.interface import CarInterface
 from opendbc.car.ford.lead import BIRTH_SPEED, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, LOST_LEAD_FRAMES, LOW_SPEED, MAX_AZIMUTH, \
@@ -61,6 +62,7 @@ class Truck:
     self.stop_mode = 0
     self.gas = self.brake = self.pca_on = False
     self.adaptive = True
+    self.iacc = False
     self.gap = 3
     self.stop_lamp = False
     self.ford_accel = -5.0
@@ -84,7 +86,7 @@ class Truck:
         if self.menu else []),
       self.pt.make_can_msg('ACCDATA', 2, {'AccPrpl_A_Pred': self.ford_accel}),
       self.pt.make_can_msg('ACCDATA_3', 2, {'FcwMemStat_B_Actl': int(self.pca_on), 'AccMemEnbl_B_RqDrv': int(self.adaptive),
-                                            'AccTGap_D_Dsply': self.gap}),
+                                            'IaccLamp_D_Rq': int(self.iacc), 'AccTGap_D_Dsply': self.gap}),
     )]
 
   def camera_pair(self):
@@ -480,7 +482,8 @@ class TestFordRadarSilence(unittest.TestCase):
     steps = truck.run(slow_down(), 50)
     truck.menu = (0, 0, 0)
     steps += truck.run(slow_down(), 2000)
-    self.assertFalse(any(msg.address == 0x3E0 for sent in steps for msg in sent))
+    self.assertFalse(any(msg.address == 0x3E0 and msg.dat[:2] == b'\x08\x40' for sent in steps for msg in sent))
+    self.assertTrue(any(msg.address == 0x3E0 and msg.dat[:4] == b'\x08\x1f\x00\x00' for sent in steps for msg in sent))
     self.assertTrue(truck.CS.carNotReady)
     self.assertTrue(truck.CS.longitudinalLost)
     self.assertFalse(any(lead_in(sent) for sent in steps[5::5]))
@@ -494,6 +497,56 @@ class TestFordRadarSilence(unittest.TestCase):
     truck.menu = (2, 0x840, 1)
     truck.run(CarControl().as_reader(), 5)
     self.assertFalse(truck.CS.carNotReady)
+
+  def test_acc_mode_cancel_and_restore(self):
+    # before 0x3E0 is seen on bus 0, cancel sends only 0x083
+    cancel_cc = CarControl(cruiseControl=CarControl.CruiseControl(cancel=True)).as_reader()
+    truck = Truck(tron_params(True))
+    steps = truck.run(cancel_cc, 20)
+    self.assertTrue(any(msg.address == 0x083 for sent in steps for msg in sent))
+    self.assertFalse(any(msg.address == 0x3E0 for sent in steps for msg in sent))
+
+    # once 0x3E0 is seen on bus 0, cancel sends 0x81F=0 on bus 2, then restores 1 (adaptive) or 2 (IACC) once cruise drops
+    for iacc, expected_hex in ((False, '081f000168000000'), (True, '081f000268000000')):
+      with self.subTest(iacc=iacc):
+        truck = Truck(tron_params(True))
+        truck.iacc = iacc
+        truck.menu = (0, 0, 0)
+        steps = truck.run(cancel_cc, 10)
+        off_msgs = [(msg.src, msg.dat.hex()) for sent in steps for msg in sent if msg.address == 0x3E0]
+        self.assertTrue(off_msgs)
+        self.assertTrue(all(m == (2, '081f000068000000') for m in off_msgs))
+
+        truck.cruise = 3
+        steps = truck.run(CarControl().as_reader(), 50)
+        on_msgs = [(msg.src, msg.dat.hex()) for sent in steps for msg in sent if msg.address == 0x3E0]
+        self.assertEqual([(2, expected_hex)] * 4, on_msgs)
+
+  def test_v_cruise_ramp_on_engage_above_set_speed(self):
+    truck = Truck(tron_params(True))
+    truck.speed = 13.0
+    truck.set_speed = 8.9
+    truck.gap = 2
+    truck.cruise = 3
+    truck.run(CarControl().as_reader(), 100)
+    truck.cruise = 5
+    truck.run(slow_down(-0.49), 50)
+    assert isinstance(truck.CI.CC, CarController)
+    assert truck.CI.CC.lead is not None
+    self.assertLess(truck.CI.CC.lead.range_rate, 0.0)
+
+    # engaging via SET at 13.4 m/s after highway standby at 31.3 m/s does not latch 31.3 m/s: lead stays parked
+    truck = Truck(tron_params(True))
+    truck.speed = 13.4
+    truck.set_speed = 31.3
+    truck.cruise = 3
+    truck.run(CarControl().as_reader(), 100)
+    truck.set_speed = 13.4
+    truck.cruise = 5
+    truck.run(slow_down(0.0), 200)
+    assert isinstance(truck.CI.CC, CarController)
+    assert truck.CI.CC.lead is not None
+    self.assertGreaterEqual(truck.CI.CC.lead.range_rate, 0.0)
 
 
 class TestFordRadarSilenceSafety(unittest.TestCase):
@@ -569,6 +622,13 @@ class TestFordRadarSilenceSafety(unittest.TestCase):
     self.assertFalse(self.safety.get_relay_malfunction())
     # the radar's last frame at step 45, the stand-in and its lead from step 70
     self.assertEqual([(step, step >= 70 or None) for step in range(0, 100, 5)], leads)
+
+  def test_acc_cancel_and_restore_safety(self):
+    # cancel via 0x3E0 (0x81F=0) while engaged, then restore (0x81F=1) after cruise drops: every frame passes safety
+    cancel_cc = CarControl(cruiseControl=CarControl.CruiseControl(cancel=True)).as_reader()
+    disengaged = CarControl().as_reader()
+    leads = list(self.drive(-1.5, {0: {'menu': (0, 0, 0)}, 25: {'cruise': 3}}, {10: cancel_cc, 25: disengaged}))
+    self.assertEqual(20, len(leads))
 
 
 if __name__ == '__main__':

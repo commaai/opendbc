@@ -628,6 +628,37 @@ class TestFordCANFDTronRadarSilenceSafety(TestFordCANFDTronSafety):
     self.safety.set_timer(1_200_001)
     self.assertTrue(self._tx(self._aeb_off_msg()))
 
+  def test_acc_mode_cancel(self):
+    # adaptive cruise (0x81F) off is allowed only while cruise is engaged; back on (1 adaptive, 2 intelligent) only
+    # after off was sent and cruise has dropped, until the next engagement
+    self._rx(self._pcm_status_msg(False))
+    for value in (0, 1, 2):
+      self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=value)))
+
+    # engaged: off allowed for any profile index; on still blocked
+    self._rx(self._pcm_status_msg(True))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
+    for pers_index in range(8):
+      self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=0, pers_index=pers_index)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
+
+    # disengaged after off was sent: on (1 or 2) allowed, off and malformed payloads rejected
+    self._rx(self._pcm_status_msg(False))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=0)))
+    for value in (1, 2):
+      for pers_index in range(8):
+        self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=value, pers_index=pers_index)))
+    for kwargs in ({"value": 3}, {"op": 0}, {"bus": 0}):
+      self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, **kwargs)), kwargs)
+
+    # next engagement clears restore permission
+    self._rx(self._pcm_status_msg(True))
+    self._rx(self._pcm_status_msg(False))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
+
   def test_aeb_off_lead(self):
     # with Pre-Collision Assist on, the lead only once automatic emergency braking has been asked off
     self._lead_ready()

@@ -349,6 +349,7 @@ typedef struct {
   bool ford_radar_seen;
   uint32_t ford_radar_ts;
   bool ford_aeb_off;
+  bool ford_acc_off_sent;  // adaptive cruise was switched off to cancel; restore allowed once cruise is off
 } SafetyState;
 
 typedef struct {

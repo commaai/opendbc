@@ -6,7 +6,8 @@ from opendbc.car import DT_CTRL
 from opendbc.car.ford.lead import (
   GAP, PARK_MAX_CLOSING, BIRTH_HOLD, BIRTH_SPEED, FAR_RANGE, FOLLOW_CLOSING_BP, FOLLOW_RANGE_BP, FOLLOW_SPEED_BP,
   FOLLOW_TABLE, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN, PARK_MARGIN, PULL_AWAY_SPEED,
-  RANGE_RATE_STEP, STOP_RANGE, Lead, LostLead, interp_rows, lead_holds, lead_request, set_speed_accel
+  RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL, STOP_RANGE, Lead, LostLead, interp_rows, lead_holds, lead_request,
+  ramp_set_speed, set_speed_accel
 )
 
 
@@ -171,6 +172,26 @@ class TestFordLead(unittest.TestCase):
         lead = request(accel, 0.0, 10.0, lead)
         self.assertLessEqual(lead.v_ground, PULL_AWAY_SPEED + 1e-6)
       self.assertAlmostEqual(ahead, lead.v_ground, places=6)
+
+  def test_ramp_set_speed(self):
+    self.assertEqual(13.0, ramp_set_speed(None, 13.0, 8.9, engaged=True))
+    self.assertEqual(13.0, ramp_set_speed(31.3, 13.0, 31.3, engaged=False))
+    self.assertEqual(13.0, ramp_set_speed(10.0, 13.0, 8.9, engaged=True, override=True))
+    self.assertEqual(13.4, ramp_set_speed(31.3, 13.4, 13.4, engaged=True))
+    self.assertEqual(13.0, ramp_set_speed(20.0, 13.0, 25.0, engaged=True))
+
+    v_ramp = 13.0
+    for _ in range(round(10.0 / DT_CTRL)):
+      v_ramp = ramp_set_speed(v_ramp, 12.0, 8.9, engaged=True)
+    self.assertAlmostEqual(13.0 - 10.0 * SET_SPEED_RAMP_DECEL, v_ramp, places=6)
+
+    self.assertEqual(8.9, ramp_set_speed(8.9001, 9.5, 8.9, engaged=True))
+
+    lead = Lead(25.0, 0.0, 5.0, 13.0)
+    v_ramp = ramp_set_speed(None, 13.0, 8.9, engaged=False)
+    v_ramp = ramp_set_speed(v_ramp, 13.0, 8.9, engaged=True)
+    nxt = request(-0.49, 13.0, max(8.9, v_ramp), lead, gap=2)
+    self.assertLess(nxt.range_rate, 0.0)
 
 
 if __name__ == '__main__':

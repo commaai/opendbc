@@ -4,7 +4,7 @@ from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, make_tester_present_msg, structs, uds
 from opendbc.car.can_definitions import CanData
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LostLead, lead_azimuth, lead_holds, lead_request
+from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LostLead, lead_azimuth, lead_holds, lead_request, ramp_set_speed
 from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, TRON_RADAR_ADDR, TRON_RADAR_DBC
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
@@ -14,6 +14,9 @@ VisualAlert = structs.CarControl.HUDControl.VisualAlert
 # the extended session, then the programming session, which silences the radar (as CarInterface.init)
 RADAR_SILENCE_REQUESTS = [bytes([0x02, uds.SERVICE_TYPE.DIAGNOSTIC_SESSION_CONTROL, session, 0, 0, 0, 0, 0])
                           for session in (uds.SESSION_TYPE.EXTENDED_DIAGNOSTIC, uds.SESSION_TYPE.PROGRAMMING)]
+# TRON ACC cancel via 0x3E0 (feature 0x81F): restore frames once cruise has disengaged
+ACC_RESTORE_MIN_FRAMES = round(0.20 / DT_CTRL)
+ACC_RESTORE_MAX_FRAMES = round(1.00 / DT_CTRL)
 
 def anti_overshoot(apply_curvature, apply_curvature_last, v_ego):
   diff = 0.1
@@ -64,6 +67,10 @@ class CarController(CarControllerBase):
     self.lost_lead = LostLead()
     self.lost_lead_cancel = False
     self.engaged_last = False
+    self.v_cruise_ramp: float | None = None
+    self.acc_restore_mode: int | None = None
+    self.acc_cancel_frames = 0
+    self.acc_restore_frames = 0
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -89,6 +96,9 @@ class CarController(CarControllerBase):
     # the stock system checks for steering pressed, and eventually disengages cruise control
     elif CS.acc_tja_status_stock_values["Tja_D_Stat"] != 0 and (self.frame % CarControllerParams.ACC_UI_STEP) == 0:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, tja_toggle=True))
+
+    if self.CP.flags & FordFlags.RADAR_SILENCE:
+      can_sends.extend(self.tron_acc_cancel(CC, CS))
 
     ### lateral control ###
     # send steer msg at 20Hz
@@ -217,6 +227,7 @@ class CarController(CarControllerBase):
     # off it is silenced, as at start, once a second until it goes quiet
     if CS.radar_live:
       self.lead = None
+      self.v_cruise_ramp = None
       step = self.frame % CarControllerParams.RADAR_SILENCE_STEP
       if CS.out.standstill and not CS.out.cruiseState.enabled and step in (0, 10):
         can_sends.append(CanData(TRON_RADAR_ADDR, RADAR_SILENCE_REQUESTS[step // 10], self.CAN.radar))
@@ -232,14 +243,16 @@ class CarController(CarControllerBase):
     if engaged and not self.engaged_last and CS.out.vEgo < LOW_SPEED and not lead_holds(self.lead, CS.out.vEgo, CS.acc_gap):
       self.lead = None
     self.engaged_last = engaged
+    self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, CS.out.vEgo, CS.out.cruiseState.speed, engaged, not CC.longActive)
+    v_cruise = max(CS.out.cruiseState.speed, self.v_cruise_ramp)
     if (CS.pca_off or CS.aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
-      lead = lead_request(actuators.accel, CS.out.vEgo, CS.out.cruiseState.speed, self.lead, CS.acc_gap, CS.stop_lamp,
+      lead = lead_request(actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap, CS.stop_lamp,
                           not CC.longActive, engaged)
     self.lead = lead
 
     # cancel cruise on a lost lead or no lead (emergency braking switched on, no gap setting, too slow for a new
     # one), until it is off: openpilot disengages
-    lost = self.lost_lead.update(lead is not None, actuators.accel, CS.ford_accel, CS.out.vEgo, CS.out.cruiseState.speed,
+    lost = self.lost_lead.update(lead is not None, actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise,
                                  not CC.longActive)
     lost = lost or (CC.longActive and lead is None)
     self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
@@ -252,4 +265,31 @@ class CarController(CarControllerBase):
       can_sends.extend(fordcan.create_radar_msgs(self.radar_packer, self.CAN, self.radar_cycle, CS.radar_clock, CS.radar_motion,
                                                  CS.radar_host_motion, lead, azimuth))
       self.radar_cycle += 1
+    return can_sends
+
+  def tron_acc_cancel(self, CC, CS):
+    # On TRON platforms where SCCM sits on HS2, 0x083 on FD3 never reaches PCM; toggling feature 0x81F off on bus 2
+    # asks the camera to emit AccCancl_B_Rq=1 cleanly, then restores the driver's adaptive/IACC mode once cruise drops
+    can_sends = []
+    canceling = CC.cruiseControl.cancel or self.lost_lead_cancel
+    if canceling and CS.out.cruiseState.enabled and CS.pers_seen and (CS.acc_adaptive or self.acc_restore_mode is not None):
+      if self.acc_restore_mode is None:
+        self.acc_restore_mode = 2 if CS.iacc_on else 1
+        self.acc_cancel_frames = 0
+      elif self.acc_restore_frames > 0:
+        self.acc_cancel_frames = 0
+      if (self.acc_cancel_frames % CarControllerParams.BUTTONS_STEP) == 0:
+        can_sends.append(fordcan.create_acc_mode_msg(self.packer, self.CAN, 0, CS.pers_index))
+      self.acc_cancel_frames += 1
+      self.acc_restore_frames = 0
+    elif not CS.out.cruiseState.enabled and self.acc_restore_mode is not None:
+      if (self.acc_restore_frames % CarControllerParams.BUTTONS_STEP) == 0:
+        can_sends.append(fordcan.create_acc_mode_msg(self.packer, self.CAN, self.acc_restore_mode, CS.pers_index))
+      self.acc_restore_frames += 1
+      if (self.acc_restore_frames >= ACC_RESTORE_MIN_FRAMES and CS.acc_adaptive) or self.acc_restore_frames >= ACC_RESTORE_MAX_FRAMES:
+        self.acc_restore_mode = None
+        self.acc_restore_frames = 0
+    elif CS.out.cruiseState.enabled and not canceling and self.acc_restore_frames > 0:
+      self.acc_restore_mode = None
+      self.acc_restore_frames = 0
     return can_sends

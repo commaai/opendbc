@@ -11,6 +11,9 @@ from opendbc.car import DT_CTRL
 # the set-speed term, by speed over the set speed
 SET_SPEED_ERROR_BP = [-4.0, -0.5, 0.0, 0.3, 1.5, 6.5]  # m/s
 SET_SPEED_ACCEL_V = [3.0, 1.0, 0.0, -0.05, -1.0, -2.0]  # m/s^2
+# when speed is above the set speed (engage or exit from gas override), the camera ramps its internal target speed
+# down toward the set speed at this rate before feeding the set-speed table
+SET_SPEED_RAMP_DECEL = 0.1562  # m/s^2
 
 # the following term this code models: the request for a lead at a range, closing at a speed, by the truck's speed, at
 # a gap setting (each gap has its own table and following gap)
@@ -468,6 +471,13 @@ class Lead(NamedTuple):
 
 def set_speed_accel(v_ego: float, v_cruise: float) -> float:
   return float(np.interp(v_ego - v_cruise, SET_SPEED_ERROR_BP, SET_SPEED_ACCEL_V))
+
+
+def ramp_set_speed(v_ramp: float | None, v_ego: float, v_cruise: float, engaged: bool, override: bool = False) -> float:
+  # tracks the camera's internal downward speed ramp when v_ego > v_cruise; callers take max(v_cruise, v_ramp)
+  if not engaged or override or v_ramp is None or v_ego <= v_cruise:
+    return v_ego
+  return max(v_cruise, v_ramp - SET_SPEED_RAMP_DECEL * DT_CTRL)
 
 
 def interp_rows(x: float, bp: list[float], rows: np.ndarray) -> np.ndarray:

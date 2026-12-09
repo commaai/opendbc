@@ -17,7 +17,7 @@
 #define FORD_LateralMotionControl  0x3D3U   // TX by OP, Lateral Control message
 #define FORD_LateralMotionControl2 0x3D6U   // TX by OP, alternate Lateral Control message
 #define FORD_IPMA_Data             0x3D8U   // TX by OP, IPMA and LKAS user interface
-#define FORD_Personality_Data_FD1  0x3E0U   // TX by OP, the menu's request: automatic emergency braking off
+#define FORD_Personality_Data_FD1  0x3E0U   // TX by OP, the menu's request: AEB off or adaptive cruise cancel/restore
 
 // TRON radar silence: openpilot stands in for the silenced front radar on its pair (bus 1)
 #define FORD_IPMA_Radar_HostMotion 0x10FU   // RX from the camera on the radar's pair, 16 bytes: always FD
@@ -181,6 +181,9 @@ static void ford_rx_hook(const CANPacket_t *msg) {
     // Signal: CcStat_D_Actl
     uint8_t cruise_state = msg->data[1] & 0x07U;
     bool cruise_engaged = (cruise_state == 4U) || (cruise_state == 5U);
+    if (cruise_engaged && !safety.cruise_engaged_prev) {
+      safety.ford_acc_off_sent = false;
+    }
     pcm_cruise_check(cruise_engaged);
   }
 
@@ -268,16 +271,24 @@ static bool ford_detection_check(const CANPacket_t *msg) {
   return allowed;
 }
 
-// TRON radar silence: the camera's automatic emergency braking (feature 0x840) off, as the truck's menu asks it. Signals:
-// MsgCntrFeatNoRq 0x840, MsgCntrFeatConfigRq 0 (off), MsgCntrDsplyOp_D_Rq 2 (set), MsgCntrPersIndex_D_Rq any
-static bool ford_aeb_off_tx(const CANPacket_t *msg) {
-  const bool aeb_off = (GET_BYTES_BE(msg, 0, 4) == 0x08400000U) && ((msg->data[4] & 0x1FU) == 0x08U) &&
-                       (GET_BYTES_BE(msg, 5, 3) == 0U);
+// TRON radar silence: the camera's menu requests on bus 2: automatic emergency braking (feature 0x840) off once the
+// radar is silent, and adaptive cruise (feature 0x81F) off to cancel while cruise is engaged then back on (1 adaptive,
+// 2 intelligent) once cruise is off, until the next engagement. Signals: MsgCntrFeatNoRq, MsgCntrFeatConfigRq,
+// MsgCntrDsplyOp_D_Rq 2 (set), MsgCntrPersIndex_D_Rq any, bytes 5-7 zero
+static bool ford_personality_tx(const CANPacket_t *msg) {
+  const uint32_t req = GET_BYTES_BE(msg, 0, 4);
+  const bool header_ok = ((msg->data[4] & 0x1FU) == 0x08U) && (GET_BYTES_BE(msg, 5, 3) == 0U);
   // only with the radar silent: while it still sends, stock cruise and braking work as usual
-  const bool allowed = aeb_off && (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !ford_radar_live();
+  const bool aeb_off = header_ok && (req == 0x08400000U) && (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !ford_radar_live();
+  const bool acc_off = header_ok && (req == 0x081F0000U) && safety.cruise_engaged_prev;
+  const bool acc_on = header_ok && ((req == 0x081F0001U) || (req == 0x081F0002U)) &&
+                      safety.ford_acc_off_sent && !safety.cruise_engaged_prev;
   // the made-up lead is allowed from then on, as with Pre-Collision Assist off
-  safety.ford_aeb_off = safety.ford_aeb_off || allowed;
-  return allowed;
+  safety.ford_aeb_off = safety.ford_aeb_off || aeb_off;
+  if (acc_off) {
+    safety.ford_acc_off_sent = true;
+  }
+  return aeb_off || acc_off || acc_on;
 }
 
 // TRON radar silence: tester present, the request that silences the radar at a standstill, and the stand-in once the
@@ -329,7 +340,7 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     tx = ford_radar_silence_tx(msg);
   }
   if (msg->addr == FORD_Personality_Data_FD1) {
-    tx = ford_aeb_off_tx(msg);
+    tx = ford_personality_tx(msg);
   }
 
   // Safety check for ACCDATA accel and brake requests
