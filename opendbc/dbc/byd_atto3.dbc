@@ -38,6 +38,7 @@ BU_: EPS ESP_ECU BCM VCU MPC_CAM ADAS_ECU MCU BSD
 
 BO_ 85 POWER_VCC: 8 VCU
  SG_ CHARGE_PLUGGED : 5|1@1+ (1,0) [0|1] "" MCU
+ SG_ BATTERY_SOC : 8|8@1+ (1,0) [0|100] "%" MCU
  SG_ POWER_ON : 33|1@1+ (1,0) [0|1] "" MCU
 
 BO_ 287 STEER_MODULE_2: 5 EPS
@@ -135,6 +136,8 @@ BO_ 803 CHARGE_STATUS: 8 VCU
  SG_ CHARGE_SOC : 8|8@1+ (1,0) [0|255] "%" MCU
  SG_ CHARGE_UNKNOWN_12BIT : 16|12@1+ (1,0) [0|4095] "" MCU
  SG_ CHARGE_SESSION_FLAGS : 28|4@1+ (1,0) [0|15] "" MCU
+ SG_ CHARGE_REMAINING_HOURS : 32|8@1+ (1,0) [0|255] "h" MCU
+ SG_ CHARGE_REMAINING_MINUTES : 40|8@1+ (1,0) [0|255] "min" MCU
  SG_ COUNTER : 55|4@0+ (1,0) [0|15] "" MCU
  SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" MCU
 
@@ -237,7 +240,8 @@ BO_ 1050 SUNROOF_SHADE: 8 BCM
  SG_ ROOF_CHANNEL : 16|8@1+ (1,0) [0|255] "" MCU
  SG_ ROOF_PHASE : 24|8@1+ (1,0) [0|255] "" MCU
 
-CM_ BO_ 85 "VCC / power. Byte 4 0x80 off, 0x82 on (POWER_ON bit 33). CHARGE_PLUGGED set while a charge connector is in, 1 Hz.";
+CM_ BO_ 85 "VCC / power. Byte 4 0x80 off, 0x82 on (POWER_ON bit 33). CHARGE_PLUGGED set while a charge connector is in, 1 Hz. BATTERY_SOC is pack percent outside a charge session.";
+CM_ SG_ 85 BATTERY_SOC "Byte 1. Pack SoC. CHARGE_SOC on 0x323 is 0xFF outside a session.";
 CM_ BO_ 287 "EPS steering wheel angle + driver torque. Validated: angle range plausible, DRIVER_EPS_TORQUE stays near 0 when hands-off.";
 CM_ BO_ 290 "Per-wheel speed from ESP (FL/FR/BL/BR). 0.072 kph/LSB (0.02 m/s/LSB). Use WHEELSPEED_CLEAN (0x1F0) for the aggregated filtered value openpilot consumes.";
 CM_ BO_ 307 "Turn signal / stalk info. Validated: LEFT_BLINKER and RIGHT_BLINKER transition 0->1 during lane change events.";
@@ -266,7 +270,9 @@ CM_ SG_ 1048 RCTA_RIGHT "Byte 2 bit 3. Set in reverse. Not right RCW. Observe on
 CM_ SG_ 1048 RCTA_RIGHT_2 "Byte 3 bit 2. Not paired with RCTA_RIGHT. Observe only.";
 CM_ BO_ 815 "Predictive Collision Warning from camera. Byte 2 is the warning stage. Observe only.";
 CM_ SG_ 815 PCW_STATE "Byte 2. 0x02 idle, 0x36 soft pre-warn, 0x83 AEB active, 0x82 AEB latch.";
-CM_ BO_ 803 "Charging session, 10 Hz. CHARGE_SOC is 0xFF outside a session. CHARGE_UNKNOWN_12BIT reads 0xFFE unplugged, 500 plugged idle, 583-778 during DC charging; scale not established.";
+CM_ BO_ 803 "Charging session, 10 Hz. CHARGE_SOC is 0xFF outside a session. CHARGE_UNKNOWN_12BIT reads 0xFFE unplugged, 500 plugged idle, 500-780 while charging; scale not established. Bytes 4-5 are remaining hours/minutes once charging; 0xFF when idle.";
+CM_ SG_ 803 CHARGE_REMAINING_HOURS "Byte 4. Hours remaining while charging. 0xFF idle.";
+CM_ SG_ 803 CHARGE_REMAINING_MINUTES "Byte 5. Minutes remaining while charging. 0xFF idle.";
 CM_ BO_ 906 "ADAS ECU status, ~1 Hz, observe only. Byte 7 is an inverted-sum checksum: (~sum(bytes 0-6)) & 0xFF.";
 CM_ SG_ 906 GAS_PRESSED "Byte 1 bit 3. Tracks the throttle pedal.";
 CM_ SG_ 906 DRIVE_FLAG "Byte 1 bit 5. 1 driving, 0 standstill.";
