@@ -1,0 +1,198 @@
+VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: XXX CAMERA
+
+BO_ 352 VEHICLE_SPEED: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ VEHICLE_SPEED : 31|13@0+ (0.05625,0) [0|460] "kph" XXX
+
+BO_ 363 EPS_STEERING: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ STEER_TORQUE_DRIVER : 24|8@1+ (1,-174) [-128|128] "" XXX
+ SG_ STEER_RATE_ABS : 40|8@1+ (4,0) [0|1020] "deg/s" XXX
+ SG_ STEER_ANGLE : 55|16@0+ (0.1,-780) [-780|780] "deg" XXX
+ SG_ EPS_LKA_STATE_A : 88|8@1+ (1,0) [0|255] "" XXX
+ SG_ EPS_LKA_STATE_B : 96|8@1+ (1,0) [0|255] "" XXX
+ SG_ STEER_ANGLE_2 : 119|16@0+ (0.1,-780) [-780|780] "deg" XXX
+ SG_ EPS_HANDS_ON : 130|1@1+ (1,0) [0|1] "" XXX
+ SG_ EPS_LKA_INACTIVE : 134|1@1+ (1,0) [0|1] "" XXX
+ SG_ EPS_STATE : 136|8@1+ (1,0) [0|255] "" XXX
+ SG_ STEER_TORQUE_EPS : 217|10@0+ (1,-597) [-512|512] "" XXX
+
+BO_ 379 POWERTRAIN_STATUS: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ NOT_READY : 28|1@1+ (1,0) [0|1] "" XXX
+
+BO_ 380 LKAS_CMD: 64 CAMERA
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ LKAS_STATE : 24|8@1+ (1,0) [0|255] "" XXX
+ SG_ STEER_ANGLE_CMD : 39|16@0+ (0.1,-780) [-780|780] "deg" XXX
+ SG_ LKAS_FLAGS_ICA : 71|1@1+ (1,0) [0|1] "" XXX
+ SG_ LKAS_FLAGS_ACC_ENGAGED : 66|1@1+ (1,0) [0|1] "" XXX
+ SG_ LKAS_FLAGS_ACC_AVAILABLE : 64|1@1+ (1,0) [0|1] "" XXX
+ SG_ LKAS_FLAGS_OTHER : 65|1@1+ (1,0) [0|1] "" XXX
+ SG_ LKAS_FLAGS_OTHER2 : 67|4@1+ (1,0) [0|15] "" XXX
+ SG_ BYTE_6 : 48|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_7 : 56|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_9 : 72|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_10 : 80|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_11 : 88|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_12 : 96|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_13 : 104|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_14 : 112|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_15 : 120|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_16 : 128|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_17 : 136|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_18 : 144|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_19 : 152|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_20 : 160|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_21 : 168|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_22 : 176|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_23 : 184|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_24 : 192|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_25 : 200|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_26 : 208|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_27 : 216|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_28 : 224|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_29 : 232|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_30 : 240|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_31 : 248|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_32 : 256|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_33 : 264|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_34 : 272|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_35 : 280|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_36 : 288|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_37 : 296|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_38 : 304|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_39 : 312|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_40 : 320|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_41 : 328|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_42 : 336|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_43 : 344|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_44 : 352|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_45 : 360|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_46 : 368|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_47 : 376|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_48 : 384|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_49 : 392|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_50 : 400|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_52 : 416|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_53 : 424|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_54 : 432|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_55 : 440|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_56 : 448|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_57 : 456|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_58 : 464|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_59 : 472|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_60 : 480|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_61 : 488|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_62 : 496|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_63 : 504|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE_51_LOW : 408|4@1+ (1,0) [0|15] "" XXX
+ SG_ ACC_STATE : 412|4@1+ (1,0) [0|15] "" XXX
+
+BO_ 388 COLUMN_STALK: 8 XXX
+ SG_ TURN_STALK_RAW : 8|8@1+ (1,0) [0|255] "" XXX
+ SG_ ACC_LEVER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ COUNTER : 48|4@1+ (1,0) [0|15] "" XXX
+ SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
+
+BO_ 392 PEDALS: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ GAS_PEDAL : 208|8@1+ (1,0) [0|255] "" XXX
+
+BO_ 403 ACC_HUD: 64 CAMERA
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE_LEVEL : 85|3@1+ (1,0) [0|7] "" XXX
+ SG_ SET_SPEED_OR_CLUSTER_SPEED : 232|8@1+ (1,0) [0|255] "kph" XXX
+ SG_ ACC_STATUS : 240|8@1+ (1,0) [0|255] "" XXX
+
+BO_ 411 CAM_BSD: 64 CAMERA
+ SG_ BSD_RIGHT_OBJECT : 171|1@1+ (1,0) [0|1] "" XXX
+ SG_ BSD_RIGHT_WARNING : 172|1@1+ (1,0) [0|1] "" XXX
+ SG_ BSD_LEFT_OBJECT : 173|1@1+ (1,0) [0|1] "" XXX
+ SG_ BSD_LEFT_WARNING : 174|1@1+ (1,0) [0|1] "" XXX
+
+BO_ 453 BRAKE_STATUS: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ GAS_PRESSED_FLAG : 40|1@1+ (1,0) [0|1] "" XXX
+ SG_ BRAKE_PRESSED : 48|1@1+ (1,0) [0|1] "" XXX
+
+BO_ 520 YAW_ACCEL: 8 XXX
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
+ SG_ LONG_ACCEL : 23|13@0+ (0.0044,-17.6) [-20|20] "m/s^2" XXX
+ SG_ YAW_RATE : 47|16@0+ (0.01,-180) [-180|180] "deg/s" XXX
+
+BO_ 615 WHEEL_SPEEDS: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ WHEEL_SPEED_FL : 31|13@0+ (0.05625,0) [0|460] "kph" XXX
+ SG_ WHEEL_SPEED_FR : 47|13@0+ (0.05625,0) [0|460] "kph" XXX
+ SG_ WHEEL_SPEED_RL : 63|13@0+ (0.05625,0) [0|460] "kph" XXX
+ SG_ WHEEL_SPEED_RR : 79|13@0+ (0.05625,0) [0|460] "kph" XXX
+ SG_ AUTO_HOLD_ACTIVE : 152|1@1+ (1,0) [0|1] "" XXX
+
+BO_ 706 GEAR_STATUS: 64 XXX
+ SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
+ SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ GEAR : 28|4@1+ (1,0) [0|15] "" XXX
+
+BO_ 760 WHEEL_BUTTONS: 8 XXX
+ SG_ DISTANCE_BTN : 16|4@1+ (1,0) [0|15] "" XXX
+ SG_ SPEED_BTN : 20|4@1+ (1,0) [0|15] "" XXX
+ SG_ BTN_PRESSED : 32|1@1+ (1,0) [0|1] "" XXX
+ SG_ COUNTER : 48|4@1+ (1,0) [0|15] "" XXX
+ SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
+
+BO_ 455 EPB_STATUS: 32 XXX
+ SG_ EPB_STATE : 24|4@1+ (1,0) [0|15] "" XXX
+ SG_ EPB_CLAMP_FORCE : 80|8@1+ (1,0) [0|255] "" XXX
+
+BO_ 885 BODY_LIGHTS: 8 XXX
+ SG_ DOOR_OPEN_DRIVER : 14|1@1+ (1,0) [0|1] "" XXX
+ SG_ BRAKE_LIGHT : 15|1@1+ (1,0) [0|1] "" XXX
+ SG_ LEFT_BLINKER : 33|1@1+ (1,0) [0|1] "" XXX
+ SG_ RIGHT_BLINKER : 35|1@1+ (1,0) [0|1] "" XXX
+ SG_ COUNTER : 48|4@1+ (1,0) [0|15] "" XXX
+ SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
+
+BO_ 939 SRS_STATUS: 8 XXX
+ SG_ SEATBELT_DRIVER_UNLATCHED : 2|1@1+ (1,0) [0|1] "" XXX
+ SG_ COUNTER : 48|4@1+ (1,0) [0|15] "" XXX
+ SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" XXX
+
+CM_ "GAC AION UT (Thailand, EEA2.5). ACANFD seen at the ADAS camera connector. Reverse engineered from stock drives 2026-12-04/05.";
+CM_ SG_ 411 BSD_RIGHT_OBJECT "mirror lamp steady: vehicle in the right blind spot";
+CM_ SG_ 411 BSD_RIGHT_WARNING "mirror lamp flashing + chime: right blinker on with a vehicle there";
+CM_ SG_ 455 EPB_STATE "5 applied, 0 released, 0xB/0xF while the motors move";
+CM_ SG_ 380 ACC_STATE "1 off?, 2 standby, 3 active, 5 resuming/override, 7 stopping/held, 6 held >~6 s waiting for the driver (gas) to resume";
+CM_ SG_ 363 STEER_TORQUE_DRIVER "coarse, left positive, zero ~174 raw";
+CM_ SG_ 363 STEER_RATE_ABS "magnitude only";
+CM_ SG_ 363 EPS_HANDS_ON "set while the driver holds the wheel";
+CM_ SG_ 363 STEER_TORQUE_EPS "probably EPS motor torque";
+CM_ SG_ 379 NOT_READY "1 = high voltage not ready";
+CM_ SG_ 380 LKAS_STATE "0x80 ICA steering, 0x40 standby (command mirrors the measured angle), 0x00 off";
+CM_ SG_ 403 SET_SPEED_OR_CLUSTER_SPEED "ACC engaged: set speed; otherwise cluster speed";
+CM_ SG_ 403 ACC_STATUS "0x20 standby, 0x60 engaged, 0xA0 set speed changing";
+CM_ SG_ 403 DISTANCE_LEVEL "1..5 while the distance popup is shown (0 otherwise), 5 = AUTO";
+CM_ SG_ 615 AUTO_HOLD_ACTIVE "brake hold active";
+CM_ SG_ 760 SPEED_BTN "1 = plus, 2 = minus";
+CM_ SG_ 760 DISTANCE_BTN "0xA idle, 0xB up, 0xE down";
+CM_ SG_ 388 ACC_LEVER "0xF0 idle, 0xB4 engage, 0xE1 cancel, pull twice for ICA";
+CM_ SG_ 885 BRAKE_LIGHT "also lit by strong regen";
+VAL_ 706 GEAR 4 "P" 3 "R" 2 "N" 1 "D" ;
+VAL_ 760 SPEED_BTN 0 "NONE" 1 "PLUS" 2 "MINUS" ;
+VAL_ 760 DISTANCE_BTN 10 "NONE" 11 "UP" 14 "DOWN" ;
+VAL_ 388 ACC_LEVER 240 "NONE" 180 "ENGAGE" 225 "CANCEL" ;
