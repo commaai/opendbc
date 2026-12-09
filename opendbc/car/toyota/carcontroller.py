@@ -25,28 +25,26 @@ VisualAlert = structs.CarControl.HUDControl.VisualAlert
 LAUNCH_ROLL_BOOST = 0.5      # m/s^2, gas cars: the engine idles at small ACCEL_NET after the brake lets go, added until the car rolls
 MAX_PITCH_COMPENSATION = 1.5  # m/s^2
 
-# Corolla TSS2 2.0 (engine ECU 896630ZG5000): its PCM, decoded from the firmware, every 31.7 ms computes
-#   force / 1534 kg = command (falling at most PCM_CMD_FALL_RATE) + its integrator + a slope term (beyond +-4 deg)
-#                     + road load + a creep term (both by speed)
+# Corolla TSS2 2.0 (engine ECU 896630ZG5000): its PCM, decoded from the firmware, every 31.7 ms turns our command into
+#   force / 1534 kg = command (falling at most PCM_CMD_FALL_RATE) + its own additions (integrator, slope, road load, creep)
 #   ACCEL_NET = force / 1534 kg - rebase, the rebase being NEUTRAL_FORCE - 100 N latched when brake mode starts.
-# Its integrator (on command - measured acceleration, ~0.55/s) is slow, freezes at stops and winds up at launches, so on
-# these cars we read it back from ACCEL_NET, cancel it, and correct with our own faster one aligned to the actuator delay.
+# On these cars we decide the whole force request ourselves: the request, grade, what the car needs at this speed (two
+# tables measured on the car) and our integrator; whatever the PCM adds is read back from ACCEL_NET and taken out.
+# The standstill pass-through at each stop still helps: it keeps what the PCM adds at a stop near 0, so cancelling it
+# leaves room for the launch under ACCEL_MAX.
 PCM_MODEL_FW = (b'\x01896630ZG5000\x00\x00\x00\x00',)
 PCM_MASS = 1534.  # kg
-PCM_ROAD_LOAD_BP = [0., 8.33, 16.67, 25., 33.33, 41.67, 50., 58.33, 70.83]  # m/s
-PCM_ROAD_LOAD_V = [0.087, 0.099, 0.154, 0.253, 0.394, 0.578, 0.806, 1.076, 1.562]  # m/s^2
-PCM_CREEP_BP = [0., 1.11, 2.22, 3.33, 4.44]  # m/s
-PCM_CREEP_V = [-0.521, -0.456, -0.196, -0.065, 0.]  # m/s^2
 PCM_CMD_FALL_RATE_BP = [5., 20.]  # m/s
 PCM_CMD_FALL_RATE_V = [5.2, 2.6]  # m/s^3
-PCM_INTEGRATOR_RATE = 1.5  # m/s^2 per s, the fastest its integrator moves; faster readback changes are other PCM paths
-# braking at walking pace, the car decelerates this much less than ACCEL_NET asks (idle creep the PCM's term doesn't cover)
-BRAKE_CREEP_BP = [1., 1.5, 2., 2.5]  # m/s
-BRAKE_CREEP_V = [0.55, 0.33, 0.19, 0.]  # m/s^2
-ACCEL_KI = 1.0  # 1/s, our integrator on (request ACCEL_KI_DELAY ago - aEgo); 1-1.5 is best against the ~0.4 s delay
-ACCEL_KI_DELAY = 0.45  # s, command to aEgo
-ACCEL_KI_MIN_SPEED = 2.  # m/s, below this launch and creep dynamics aren't an offset to integrate
-ACCEL_KI_LIMIT = 1.5  # m/s^2
+PCM_ADDITION_RATE = 1.5  # m/s^2 per s, the fastest the PCM's additions move; faster readback changes are its other paths
+# force needed beyond the requested acceleration (road load, idle creep, low-speed shortfall), driving and slowing
+NEED_BP = [0.1, 0.35, 0.75, 1.25, 1.75, 2.5, 4., 6.5, 10., 15., 21.5, 28.5, 38.5]  # m/s
+NEED_DRIVING_V = [0., -0.20, 0.07, 0.12, 0.15, 0.18, 0.23, 0.14, 0.07, 0.09, 0.15, 0.25, 0.31]  # m/s^2
+NEED_SLOWING_V = [0., -0.69, -0.61, -0.43, -0.56, -0.34, -0.16, 0.01, 0.12, 0.12, 0.14, 0.22, 0.27]  # m/s^2
+BODY_PITCH = 0.005  # rad per m/s^2: the body squats/dives with acceleration, so pitch reads that much off the road grade
+GRADE_SCALE = 0.95
+ACCEL_KI = 1.0  # 1/s, our integrator on (request longitudinalActuatorDelay ago - aEgo)
+ACCEL_KI_LIMIT = 1.0  # m/s^2
 
 # LKA limits
 # EPS faults if you apply torque while the steering rate is above 100 deg/s for too long
@@ -81,11 +79,11 @@ class CarController(CarControllerBase):
     self.pitch_lp = FirstOrderFilter(0.0, 0.5, DT_CTRL)
     self.pcm_acc_braking = False
     self.rebase = 0.0          # m/s^2, NEUTRAL_FORCE - 100 N at the last brake mode start, over the PCM's mass
-    self.pcm_correction = 0.0  # m/s^2, the PCM's integrator and slope terms, read back from ACCEL_NET
+    self.pcm_addition = 0.0    # m/s^2, what the PCM adds to our command, read back from ACCEL_NET
     self.pcm_acc_status = 0
-    self.pcm_correction_jump = False  # the PCM left its standstill (11 -> 8): its integrator jumps to a floor
+    self.pcm_addition_jump = False  # the PCM left its standstill (11 -> 8): its integrator jumps to a floor
     self.accel_i = 0.0         # m/s^2, our integrator
-    self.accel_req_hist: deque[float | None] = deque(maxlen=round(ACCEL_KI_DELAY / (DT_CTRL * 3)))  # requests while active
+    self.accel_req_hist: deque[float | None] = deque(maxlen=max(1, round(CP.longitudinalActuatorDelay / (DT_CTRL * 3))))
     # *** end long control state ***
 
     self.packer = CANPacker(dbc_names[Bus.pt])
@@ -104,12 +102,12 @@ class CarController(CarControllerBase):
 
     if len(CC.orientationNED) == 3:
       self.pitch_hp.update(CC.orientationNED[1])
-      self.pitch_lp.update(CC.orientationNED[1])
+      self.pitch_lp.update(CC.orientationNED[1] - BODY_PITCH * CS.out.aEgo)
 
     if CS.pcm_acc_braking and not self.pcm_acc_braking:
       self.rebase = (CS.pcm_neutral_force - 100.) / PCM_MASS  # the PCM latches this when brake mode starts
     self.pcm_acc_braking = CS.pcm_acc_braking
-    self.pcm_correction_jump |= self.pcm_acc_status == 11 and CS.pcm_acc_status == 8
+    self.pcm_addition_jump |= self.pcm_acc_status == 11 and CS.pcm_acc_status == 8
     self.pcm_acc_status = CS.pcm_acc_status
 
     # *** control msgs ***
@@ -212,8 +210,7 @@ class CarController(CarControllerBase):
 
       # at each stop, pass through the PCM's standstill (11): leaving it clears the offset the PCM froze at the stop
       self.pcm_standstill_seen = CS.out.standstill and (self.pcm_standstill_seen or CS.pcm_acc_status == 11)
-      reset_offset = (CC.longActive and CS.out.standstill and not self.pcm_standstill_seen and actuators.accel <= 0.0 and
-                      not self.pcm_model)  # with the PCM model its frozen offset is cancelled instead
+      reset_offset = CC.longActive and CS.out.standstill and not self.pcm_standstill_seen and actuators.accel <= 0.0
 
       if self.frame % 3 == 0:
         # Press distance button until we are at the correct bar length. Only change while enabled to avoid skipping startup popup
@@ -231,26 +228,28 @@ class CarController(CarControllerBase):
 
         if self.pcm_model:
           v = CS.out.vEgo
-          pcm_ff = np.interp(v, PCM_ROAD_LOAD_BP, PCM_ROAD_LOAD_V) + np.interp(v, PCM_CREEP_BP, PCM_CREEP_V)
-          correction = CS.pcm_accel_net + self.rebase - self.accel_hist[0] - pcm_ff
-          if CC.longActive and not self.pcm_correction_jump:  # it moves only as fast as its integrator: faster readback changes are held off
-            step = PCM_INTEGRATOR_RATE * DT_CTRL * 3
-            self.pcm_correction += float(np.clip(correction - self.pcm_correction, -step, step))
+          addition = CS.pcm_accel_net + self.rebase - self.accel_hist[0]
+          if CC.longActive and not self.pcm_addition_jump:  # it moves slowly: faster readback changes are held off
+            step = PCM_ADDITION_RATE * DT_CTRL * 3
+            self.pcm_addition += float(np.clip(addition - self.pcm_addition, -step, step))
           else:
-            self.pcm_correction = correction
-          self.pcm_correction_jump = False
+            self.pcm_addition = addition
+          self.pcm_addition_jump = False
 
+          # our integrator: the request the car has had time to act on vs what it does; cleared at stops
           delayed_req = self.accel_req_hist[0] if len(self.accel_req_hist) == self.accel_req_hist.maxlen else None
           self.accel_req_hist.append(accel if CC.longActive else None)
-          if not CC.enabled:
+          if not CC.longActive or standstill:
             self.accel_i = 0.0
-          elif delayed_req is not None and CC.longActive and not stopping and v > ACCEL_KI_MIN_SPEED:
-            error = delayed_req - CS.out.aEgo  # the request that has had time to act
-            self.accel_i = float(np.clip(self.accel_i + ACCEL_KI * error * DT_CTRL * 3, -ACCEL_KI_LIMIT, ACCEL_KI_LIMIT))
+          elif delayed_req is not None:
+            self.accel_i = float(np.clip(self.accel_i + ACCEL_KI * (delayed_req - CS.out.aEgo) * DT_CTRL * 3, -ACCEL_KI_LIMIT, ACCEL_KI_LIMIT))
 
-          grade = float(np.clip(math.sin(self.pitch_lp.x) * ACCELERATION_DUE_TO_GRAVITY, -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
-          brake_creep = float(np.interp(v, BRAKE_CREEP_BP, BRAKE_CREEP_V)) * float(np.clip(-accel / 0.3, 0., 1.))
-          pcm_accel_cmd = accel + grade + self.accel_i - self.pcm_correction - brake_creep if CC.longActive else accel
+          grade = float(np.clip(GRADE_SCALE * math.sin(self.pitch_lp.x) * ACCELERATION_DUE_TO_GRAVITY, -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
+          slowing = float(np.clip(-accel / 0.3, 0., 1.))
+          need = (1. - slowing) * float(np.interp(v, NEED_BP, NEED_DRIVING_V)) + slowing * float(np.interp(v, NEED_BP, NEED_SLOWING_V))
+          if standstill:
+            need = 0.0  # holding: just the request
+          pcm_accel_cmd = accel + grade + need + self.accel_i - self.pcm_addition if CC.longActive else accel
           if launching and CS.turbine_speed == 0.0:
             pcm_accel_cmd += LAUNCH_ROLL_BOOST
           if CC.longActive:  # no faster than the PCM lets its command fall, so it uses what we send
