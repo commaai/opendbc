@@ -43,8 +43,14 @@ NEED_DRIVING_V = [0., -0.20, 0.07, 0.12, 0.15, 0.18, 0.23, 0.14, 0.07, 0.09, 0.1
 NEED_SLOWING_V = [0., -0.69, -0.61, -0.43, -0.56, -0.34, -0.16, 0.01, 0.12, 0.12, 0.14, 0.22, 0.27]  # m/s^2
 BODY_PITCH = 0.005  # rad per m/s^2: the body squats/dives with acceleration, so pitch reads that much off the road grade
 GRADE_SCALE = 0.95
-ACCEL_KI = 1.0  # 1/s, our integrator on (request longitudinalActuatorDelay ago - measured acceleration)
+ACCEL_KI = 1.0  # 1/s, our integrator on (request ACCEL_KI_DELAY ago - measured acceleration)
+ACCEL_KI_DELAY = 0.5  # s, from the request until the measured acceleration has followed it (incl. aEgo's filtering)
 ACCEL_KI_LIMIT = 1.0  # m/s^2
+# launch boost, by request: none for small requests (releasing the brakes already lets the idle creep through), up to
+# LAUNCH_BOOST_MAX for large ones (the torque converter is slow to respond at walking pace)
+LAUNCH_BOOST_FROM = 0.4  # m/s^2
+LAUNCH_BOOST_GAIN = 1.2
+LAUNCH_BOOST_MAX = 0.75  # m/s^2
 
 # LKA limits
 # EPS faults if you apply torque while the steering rate is above 100 deg/s for too long
@@ -83,7 +89,7 @@ class CarController(CarControllerBase):
     self.pcm_acc_status = 0
     self.pcm_addition_jump = False  # the PCM left its standstill (11 -> 8): its integrator jumps to a floor
     self.accel_i = 0.0         # m/s^2, our integrator
-    self.accel_req_hist: deque[float | None] = deque(maxlen=max(1, round(CP.longitudinalActuatorDelay / (DT_CTRL * 3))))
+    self.accel_req_hist: deque[float | None] = deque(maxlen=round(ACCEL_KI_DELAY / (DT_CTRL * 3)))
     # *** end long control state ***
 
     self.packer = CANPacker(dbc_names[Bus.pt])
@@ -253,7 +259,7 @@ class CarController(CarControllerBase):
             need = 0.0  # holding: just the request
           pcm_accel_cmd = accel + grade + need + self.accel_i - self.pcm_addition if CC.longActive else accel
           if launching and CS.turbine_speed == 0.0:
-            pcm_accel_cmd += LAUNCH_ROLL_BOOST
+            pcm_accel_cmd += float(np.clip(LAUNCH_BOOST_GAIN * (accel - LAUNCH_BOOST_FROM), 0., LAUNCH_BOOST_MAX))
           if CC.longActive:  # no faster than the PCM lets its command fall, so it uses what we send
             pcm_accel_cmd = max(pcm_accel_cmd, self.accel - float(np.interp(v, PCM_CMD_FALL_RATE_BP, PCM_CMD_FALL_RATE_V)) * DT_CTRL * 3)
         else:

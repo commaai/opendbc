@@ -320,6 +320,18 @@ class TestToyotaPCMModel(unittest.TestCase):
   def need(self, v, slowing):
     return float(np.interp(v, self.cc.NEED_BP, self.cc.NEED_SLOWING_V if slowing else self.cc.NEED_DRIVING_V))
 
+  def boost(self, request):
+    return float(np.clip(self.cc.LAUNCH_BOOST_GAIN * (request - self.cc.LAUNCH_BOOST_FROM), 0., self.cc.LAUNCH_BOOST_MAX))
+
+  def test_launch_boost_by_request(self):
+    # small launch requests get no boost (the released creep is already more than they ask); large ones up to the max
+    for req, expect in ((0.2, 0.0), (0.4, 0.0), (0.75, 0.42), (1.0, 0.72), (2.0, 0.75)):
+      self.setUp()
+      for _ in range(40):
+        self.step(-2.0, 0.0, stopping=True)
+      force, _ = self.step(req, 0.0, turbine=0.0)
+      assert abs(force - min(req + expect, 2.0 + self.pcm_terms(0.0))) < 0.02, (req, force)
+
   def body(self, a_ego):
     # pitch reads the body's squat/dive as grade; with a flat road the controller takes it out
     return float(self.cc.GRADE_SCALE * 9.81 * np.sin(-self.cc.BODY_PITCH * a_ego))
@@ -365,8 +377,8 @@ class TestToyotaPCMModel(unittest.TestCase):
     # in full, as long as cancelling it fits under ACCEL_MAX
     for _ in range(40):
       self.step(-2.0, 0.0, integrator=-0.6, stopping=True)
-    force, pb = self.step(0.3, 0.0, integrator=-0.6, turbine=0.0)
-    assert force >= 0.3 + self.cc.LAUNCH_ROLL_BOOST - 0.02 and not pb
+    force, pb = self.step(0.6, 0.0, integrator=-0.6, turbine=0.0)
+    assert force >= 0.6 + self.boost(0.6) - 0.02 and not pb
 
   def test_slowing_at_walking_pace_beats_creep(self):
     # slowing at walking pace asks for the extra braking the idle creep needs; driving at the same speed doesn't
@@ -420,7 +432,7 @@ class TestToyotaPCMModel(unittest.TestCase):
     self.CI.CS.pcm_acc_status = 8
     for _ in range(3):  # the jump shows up in the readback two control cycles later
       force, _ = self.step(0.5, 0.0, integrator=0.3, turbine=0.0)
-    assert abs(force - (0.5 + self.cc.LAUNCH_ROLL_BOOST)) < 0.02, force
+    assert abs(force - (0.5 + self.boost(0.5))) < 0.02, force
 
   def test_commands_within_limits(self):
     import random
