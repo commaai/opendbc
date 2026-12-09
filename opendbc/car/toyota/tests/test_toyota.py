@@ -376,6 +376,17 @@ class TestToyotaPCMModel(unittest.TestCase):
       after, _ = self.step(-1.0, 10.0, integrator=0.2, braking=True, neutral_force=-400.)
     assert abs(after - before) < 0.02
 
+  def test_pcm_standstill_exit_followed_at_once(self):
+    # leaving its standstill (11 -> 8, e.g. RES after engaging at a stop) the PCM's integrator jumps: the request we cause
+    # must not lag it
+    self.CI.CS.pcm_acc_status = 11
+    for _ in range(40):
+      self.step(-2.0, 0.0, integrator=-1.2, stopping=True)
+    self.CI.CS.pcm_acc_status = 8
+    for _ in range(3):  # the jump shows up in the readback two control cycles later
+      force, _ = self.step(0.5, 0.0, integrator=0.3, turbine=0.0)
+    assert abs(force - (0.5 + self.cc.LAUNCH_ROLL_BOOST + self.ff(0.0))) < 0.02, force
+
   def test_commands_within_limits(self):
     import random
     from opendbc.car.toyota.values import CarControllerParams
@@ -383,6 +394,7 @@ class TestToyotaPCMModel(unittest.TestCase):
     rng = random.Random(0)
     for _ in range(2000):
       v = rng.choice([0.0, rng.uniform(0, 3), rng.uniform(0, 40)])
+      self.CI.CS.pcm_acc_status = rng.choice([8, 8, 8, 11, 7])
       self.step(rng.uniform(-5, 5), v, integrator=rng.uniform(-2, 2), a_ego=rng.uniform(-4, 4), stopping=rng.random() < 0.3,
                 pitch=rng.uniform(-0.15, 0.15), braking=rng.random() < 0.5, neutral_force=rng.uniform(-800, 1400),
                 turbine=rng.choice([None, 0.0, 300.0]))
