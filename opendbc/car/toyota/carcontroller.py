@@ -43,7 +43,7 @@ NEED_DRIVING_V = [0., -0.20, 0.07, 0.12, 0.15, 0.18, 0.23, 0.14, 0.07, 0.09, 0.1
 NEED_SLOWING_V = [0., -0.69, -0.61, -0.43, -0.56, -0.34, -0.16, 0.01, 0.12, 0.12, 0.14, 0.22, 0.27]  # m/s^2
 BODY_PITCH = 0.005  # rad per m/s^2: the body squats/dives with acceleration, so pitch reads that much off the road grade
 GRADE_SCALE = 0.95
-ACCEL_KI = 1.0  # 1/s, our integrator on (request longitudinalActuatorDelay ago - aEgo)
+ACCEL_KI = 1.0  # 1/s, our integrator on (request longitudinalActuatorDelay ago - measured acceleration)
 ACCEL_KI_LIMIT = 1.0  # m/s^2
 
 # LKA limits
@@ -237,12 +237,14 @@ class CarController(CarControllerBase):
           self.pcm_addition_jump = False
 
           # our integrator: the request the car has had time to act on vs what it does; cleared at stops
+          # GVC does not overshoot ego acceleration when starting from stop, but still has a similar delay
+          a_ego_blended = float(np.interp(v, [1.0, 2.0], [CS.gvc, CS.out.aEgo]))
           delayed_req = self.accel_req_hist[0] if len(self.accel_req_hist) == self.accel_req_hist.maxlen else None
           self.accel_req_hist.append(accel if CC.longActive else None)
           if not CC.longActive or standstill:
             self.accel_i = 0.0
           elif delayed_req is not None:
-            self.accel_i = float(np.clip(self.accel_i + ACCEL_KI * (delayed_req - CS.out.aEgo) * DT_CTRL * 3, -ACCEL_KI_LIMIT, ACCEL_KI_LIMIT))
+            self.accel_i = float(np.clip(self.accel_i + ACCEL_KI * (delayed_req - a_ego_blended) * DT_CTRL * 3, -ACCEL_KI_LIMIT, ACCEL_KI_LIMIT))
 
           grade = float(np.clip(GRADE_SCALE * math.sin(self.pitch_lp.x) * ACCELERATION_DUE_TO_GRAVITY, -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
           slowing = float(np.clip(-accel / 0.3, 0., 1.))

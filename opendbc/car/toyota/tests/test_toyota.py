@@ -324,11 +324,12 @@ class TestToyotaPCMModel(unittest.TestCase):
     # pitch reads the body's squat/dive as grade; with a flat road the controller takes it out
     return float(self.cc.GRADE_SCALE * 9.81 * np.sin(-self.cc.BODY_PITCH * a_ego))
 
-  def step(self, accel, v, integrator=0.0, a_ego=None, stopping=False, pitch=0.0, braking=False, neutral_force=0.0, turbine=None):
+  def step(self, accel, v, integrator=0.0, a_ego=None, stopping=False, pitch=0.0, braking=False, neutral_force=0.0, turbine=None, gvc=None):
     from opendbc.car.structs import CarControl
     CS = self.CI.CS
     CS.out.vEgo, CS.out.standstill = v, v == 0.0
     CS.out.aEgo = (accel if v > 0.0 else 0.0) if a_ego is None else a_ego
+    CS.gvc = CS.out.aEgo if gvc is None else gvc
     CS.pcm_acc_braking, CS.pcm_neutral_force, CS.turbine_speed = braking, neutral_force, turbine
     rebase = self.CI.CC.rebase if not (braking and not self.CI.CC.pcm_acc_braking) else (neutral_force - 100.) / self.cc.PCM_MASS
     CS.pcm_accel_net = self.sent[-2] + integrator + self.pcm_terms(v) - rebase
@@ -384,6 +385,16 @@ class TestToyotaPCMModel(unittest.TestCase):
       a_ego = 0.0 if force is None else force - self.need(20.0, False) - 0.3
       force, _ = self.step(0.0, 20.0, a_ego=a_ego)
     assert abs((force - self.need(20.0, False)) - 0.3) < 0.05
+
+  def test_integrator_measurement(self):
+    # near a stop the integrator follows GVC, not aEgo, which spikes when the wheel sensors register; at speed, aEgo
+    for _ in range(100):
+      self.step(0.5, 0.5, a_ego=2.0, gvc=0.5)
+    assert abs(self.CI.CC.accel_i) < 0.02
+    self.setUp()
+    for _ in range(100):
+      self.step(0.5, 10.0, a_ego=0.5, gvc=2.0)
+    assert abs(self.CI.CC.accel_i) < 0.02
 
   def test_integrator_cleared_at_stops(self):
     for _ in range(300):
