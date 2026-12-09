@@ -206,6 +206,10 @@ class TestBydPcw(unittest.TestCase):
     self.assertEqual(idle["PCW_STATE"], 0x02)
     warn = _decode_pcw(bytes.fromhex("0580360ce57f0000"))
     self.assertEqual(warn["PCW_STATE"], 0x36)
+    aeb = _decode_pcw(bytes.fromhex("5f76830ce57f0000"))
+    self.assertEqual(aeb["PCW_STATE"], 0x83)
+    latch = _decode_pcw(bytes.fromhex("0580820ce57f0000"))
+    self.assertEqual(latch["PCW_STATE"], 0x82)
 
 
 def _cs(eps_engaged=True, lks_enabled=True, camera_lkas_state=0, angle=0.0, lks_btn_rising=False, eps_standby=False,
@@ -330,6 +334,7 @@ class TestBydSteerNotAccepted(unittest.TestCase):
         if m[0] == 0x316:
           hud = _decode("LKAS_HUD_ADAS", m)
     self.assertIsNotNone(hud)
+    assert hud is not None
     self.assertEqual(hud["LKAS_STATE"], 0)
     self.assertEqual(hud["LKS_MODE"], 2)
     self.assertEqual(hud["LEFT_LANE_STATE"], 1)
@@ -411,6 +416,9 @@ class TestBydSteerNotAccepted(unittest.TestCase):
       if ctrl.frame % 2 == 0:
         idle_acc = [m for m in sends if m[0] == 0x32E]
         idle_hud = [m for m in sends if m[0] == 0x32D]
+    self.assertIsNotNone(idle_acc)
+    self.assertIsNotNone(idle_hud)
+    assert idle_acc is not None and idle_hud is not None
     self.assertEqual(len(idle_acc), 1)
     self.assertEqual(len(idle_hud), 1)
     self.assertEqual(_decode("ACC_CMD", idle_acc[0])["ACC_ON_1"], 0)
@@ -600,6 +608,7 @@ class TestBydLksCamera(unittest.TestCase):
       if bus2:
         seen = bus2[0]
     self.assertIsNotNone(seen)
+    assert seen is not None
     cp = CANParser(DBC[CAR.BYD_ATTO_3][Bus.pt], [("PCM_BUTTONS", 0)], 0)
     cp.update([(0, [(0x3B0, seen[1], 0)])])
     self.assertEqual(cp.vl["PCM_BUTTONS"]["LKAS_ON_BTN"], 1)
@@ -1519,6 +1528,46 @@ class TestBydLongCarState(unittest.TestCase):
     cs, parsers = self._cs(False)
     self._feed(parsers, Bus.cam, "ACC_CMD", {"STANDSTILL_STATE": 1, "SET_ME_XF": 0xF})
     self.assertTrue(cs.update(parsers).cruiseState.standstill)
+
+  def test_stock_fcw_aeb_pcw(self):
+    cs, parsers = self._cs(True)
+    self._feed(parsers, Bus.cam, "ACC_HUD_ADAS", {"ACC_STATE": 2})
+    self._feed(parsers, Bus.cam, "ACC_CMD", {"ACCEL_CMD": 0.0, "SET_ME_XF": 0xF})
+
+    self._feed(parsers, Bus.cam, "PCW_ADAS", {"PCW_STATE": 0x02})
+    ret = cs.update(parsers)
+    self.assertFalse(ret.stockFcw)
+    self.assertFalse(ret.stockAeb)
+
+    self._feed(parsers, Bus.cam, "PCW_ADAS", {"PCW_STATE": 0x36})
+    ret = cs.update(parsers)
+    self.assertTrue(ret.stockFcw)
+    self.assertFalse(ret.stockAeb)
+
+    self._feed(parsers, Bus.cam, "PCW_ADAS", {"PCW_STATE": 0x83})
+    ret = cs.update(parsers)
+    self.assertFalse(ret.stockFcw)
+    self.assertTrue(ret.stockAeb)
+
+    self._feed(parsers, Bus.cam, "PCW_ADAS", {"PCW_STATE": 0x82})
+    ret = cs.update(parsers)
+    self.assertFalse(ret.stockFcw)
+    self.assertTrue(ret.stockAeb)
+
+    self._feed(parsers, Bus.cam, "PCW_ADAS", {"PCW_STATE": 0x02})
+    self._feed(parsers, Bus.cam, "ACC_HUD_ADAS", {"ACC_STATE": 3})
+    self._feed(parsers, Bus.cam, "ACC_CMD", {"ACCEL_CMD": -3.0, "SET_ME_XF": 0xF})
+    ret = cs.update(parsers)
+    self.assertFalse(ret.stockAeb)
+    self._feed(parsers, Bus.cam, "PCW_ADAS", {"PCW_STATE": 0x83})
+    ret = cs.update(parsers)
+    self.assertTrue(ret.stockAeb)
+
+    self._feed(parsers, Bus.cam, "ACC_HUD_ADAS", {"ACC_STATE": 2})
+    self._feed(parsers, Bus.cam, "PCW_ADAS", {"PCW_STATE": 0x02})
+    self._feed(parsers, Bus.cam, "ACC_CMD", {"ACCEL_CMD": -3.0, "SET_ME_XF": 0xF})
+    ret = cs.update(parsers)
+    self.assertTrue(ret.stockAeb)
 
 
 class TestBydPlatformConfig(unittest.TestCase):
