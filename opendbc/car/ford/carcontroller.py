@@ -71,6 +71,7 @@ class CarController(CarControllerBase):
     self.acc_restore_mode: int | None = None
     self.acc_cancel_frames = 0
     self.acc_restore_frames = 0
+    self.acc_stale_frames = 0
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -97,8 +98,11 @@ class CarController(CarControllerBase):
     elif CS.acc_tja_status_stock_values["Tja_D_Stat"] != 0 and (self.frame % CarControllerParams.ACC_UI_STEP) == 0:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, tja_toggle=True))
 
-    if self.CP.flags & FordFlags.RADAR_SILENCE:
-      can_sends.extend(self.tron_acc_cancel(CC, CS))
+    acc_cancel_sends = self.tron_acc_cancel(CC, CS) if self.CP.flags & FordFlags.TRON else []
+    can_sends.extend(acc_cancel_sends)
+    # automatic emergency braking off for this ignition, as the truck's menu asks it (yields to ACC cancel on 0x3E0)
+    if self.CP.flags & FordFlags.RADAR_SILENCE and CS.aeb_off_request and not acc_cancel_sends:
+      can_sends.append(fordcan.create_aeb_off_msg(self.packer, self.CAN, CS.pers_index))
 
     ### lateral control ###
     # send steer msg at 20Hz
@@ -219,10 +223,6 @@ class CarController(CarControllerBase):
     if (self.frame % CarControllerParams.TESTER_PRESENT_STEP) == 0:
       can_sends.append(make_tester_present_msg(TRON_RADAR_ADDR, self.CAN.radar, suppress_response=True))
 
-    # automatic emergency braking off for this ignition, as the truck's menu asks it
-    if CS.aeb_off_request:
-      can_sends.append(fordcan.create_aeb_off_msg(self.packer, self.CAN, CS.pers_index))
-
     # the radar still sending: no stand-in, and stock cruise as usual. At a standstill with cruise
     # off it is silenced, as at start, once a second until it goes quiet
     if CS.radar_live:
@@ -272,7 +272,7 @@ class CarController(CarControllerBase):
     # asks the camera to emit AccCancl_B_Rq=1 cleanly, then restores the driver's adaptive/IACC mode once cruise drops
     can_sends = []
     canceling = CC.cruiseControl.cancel or self.lost_lead_cancel
-    if canceling and CS.out.cruiseState.enabled and CS.pers_seen and (CS.acc_adaptive or self.acc_restore_mode is not None):
+    if canceling and CS.out.cruiseState.enabled and (CS.acc_adaptive or self.acc_restore_mode is not None):
       if self.acc_restore_mode is None:
         self.acc_restore_mode = 2 if CS.iacc_on else 1
         self.acc_cancel_frames = 0
@@ -282,6 +282,7 @@ class CarController(CarControllerBase):
         can_sends.append(fordcan.create_acc_mode_msg(self.packer, self.CAN, 0, CS.pers_index))
       self.acc_cancel_frames += 1
       self.acc_restore_frames = 0
+      self.acc_stale_frames = 0
     elif not CS.out.cruiseState.enabled and self.acc_restore_mode is not None:
       if (self.acc_restore_frames % CarControllerParams.BUTTONS_STEP) == 0:
         can_sends.append(fordcan.create_acc_mode_msg(self.packer, self.CAN, self.acc_restore_mode, CS.pers_index))
@@ -289,7 +290,10 @@ class CarController(CarControllerBase):
       if (self.acc_restore_frames >= ACC_RESTORE_MIN_FRAMES and CS.acc_adaptive) or self.acc_restore_frames >= ACC_RESTORE_MAX_FRAMES:
         self.acc_restore_mode = None
         self.acc_restore_frames = 0
-    elif CS.out.cruiseState.enabled and not canceling and self.acc_restore_frames > 0:
-      self.acc_restore_mode = None
-      self.acc_restore_frames = 0
+    elif CS.out.cruiseState.enabled and not canceling and self.acc_restore_mode is not None:
+      self.acc_stale_frames += 1
+      if self.acc_restore_frames > 0 or self.acc_stale_frames >= ACC_RESTORE_MAX_FRAMES:
+        self.acc_restore_mode = None
+        self.acc_restore_frames = 0
+        self.acc_stale_frames = 0
     return can_sends

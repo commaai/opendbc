@@ -361,6 +361,8 @@ typedef struct {
 
   ChryslerPlatform chrysler_platform;
 
+  bool ford_tron_radar_silence;
+
   GmHardware gm_hw;
   const LongitudinalLimits *gm_long_limits;
   bool gm_pcm_cruise;

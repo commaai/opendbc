@@ -450,13 +450,22 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
   DBC = "ford_lincoln_base_pt_tron_generated"
   SAFETY_PARAM = FordSafetyFlags.CANFD | FordSafetyFlags.TRON
 
-  # ACCDATA_3 and IPMA_Data stay the camera's
+  # ACCDATA_3 and IPMA_Data stay the camera's; Personality_Data_FD1 on bus 2 cancels ACC via camera
   TX_MSGS = [
     [MSG_Steering_Data_FD1, 0], [MSG_Steering_Data_FD1, 2], [MSG_Lane_Assist_Data1, 0], [MSG_LateralMotionControl2, 0],
+    [MSG_Personality_Data_FD1, 2],
   ]
   RELAY_MALFUNCTION_ADDRS = {0: (MSG_Lane_Assist_Data1, MSG_LateralMotionControl2)}
 
   FWD_BLACKLISTED_ADDRS = {2: [MSG_Lane_Assist_Data1, MSG_LateralMotionControl2]}
+
+  def _aeb_off_msg(self, feature=0x840, value=0, op=2, pers_index=4, bus=2):
+    values = {"MsgCntrFeatNoRq": feature, "MsgCntrFeatConfigRq": value, "MsgCntrDsplyOp_D_Rq": op, "MsgCntrPersIndex_D_Rq": pers_index}
+    return self.packer.make_can_msg_safety("Personality_Data_FD1", bus, values)
+
+  def _ticks(self, n):
+    for _ in range(n):
+      self.safety.safety_tick()
 
   def test_zero_tail(self):
     # bytes 8-15 of the lane messages must be zero
@@ -464,6 +473,53 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
       self.assertTrue(self._tx(msg))
       msg[0].data[8] = 1
       self.assertFalse(self._tx(msg))
+
+  def test_no_aeb_off_without_radar_silence(self):
+    if self.SAFETY_PARAM & FordSafetyFlags.RADAR_SILENCE:
+      raise unittest.SkipTest("AEB off is for radar silence")
+    self._ticks(2)
+    self.assertFalse(self._tx(self._aeb_off_msg()))
+
+  def test_acc_mode_cancel(self):
+    # adaptive cruise (0x81F) off is allowed only while cruise is engaged; back on (1 adaptive, 2 intelligent) only
+    # after off was sent and cruise has dropped, until the next engagement
+    self._rx(self._pcm_status_msg(False))
+    for value in (0, 1, 2):
+      self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=value)))
+
+    # engaged: off allowed for any profile index; on still blocked
+    self._rx(self._pcm_status_msg(True))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
+    for pers_index in range(8):
+      self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=0, pers_index=pers_index)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
+
+    # disengaged after off was sent: on (1 or 2) allowed, off and malformed payloads rejected
+    self._rx(self._pcm_status_msg(False))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=0)))
+    for value in (1, 2):
+      for pers_index in range(8):
+        self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=value, pers_index=pers_index)))
+    for kwargs in ({"value": 3}, {"op": 0}, {"bus": 0}):
+      self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, **kwargs)), kwargs)
+
+    # next engagement clears restore permission
+    self._rx(self._pcm_status_msg(True))
+    self._rx(self._pcm_status_msg(False))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
+    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
+
+    # a stale byte past the 8-byte frame is ignored
+    self._rx(self._pcm_status_msg(True))
+    msg_off = self._aeb_off_msg(feature=0x81F, value=0)
+    msg_off[0].data[8] = 1
+    self.assertTrue(self._tx(msg_off))
+    self._rx(self._pcm_status_msg(False))
+    msg_on = self._aeb_off_msg(feature=0x81F, value=1)
+    msg_on[0].data[8] = 1
+    self.assertTrue(self._tx(msg_on))
 
 
 def _lead_det(rng, range_rate, azimuth):
@@ -474,7 +530,7 @@ def _lead_det(rng, range_rate, azimuth):
 class TestFordCANFDTronRadarSilenceSafety(TestFordCANFDTronSafety):
   SAFETY_PARAM = FordSafetyFlags.CANFD | FordSafetyFlags.TRON | FordSafetyFlags.RADAR_SILENCE
 
-  TX_MSGS = TestFordCANFDTronSafety.TX_MSGS + [[MSG_MRR_Diag, 1], [MSG_Personality_Data_FD1, 2]] + [[addr, 1] for addr in STAND_IN]
+  TX_MSGS = TestFordCANFDTronSafety.TX_MSGS + [[MSG_MRR_Diag, 1]] + [[addr, 1] for addr in STAND_IN]
 
   def _rx_check_builders(self):
     # 0x10F is in the radar pair's DBC, with no checksum, counter or quality flag to test
@@ -595,14 +651,6 @@ class TestFordCANFDTronRadarSilenceSafety(TestFordCANFDTronSafety):
         self.assertTrue(self._tx(self._lat_ctl_msg(True, 0, 0, 0, 0)))
         self.assertFalse(self.safety.get_relay_malfunction())
 
-  def _aeb_off_msg(self, feature=0x840, value=0, op=2, pers_index=4, bus=2):
-    values = {"MsgCntrFeatNoRq": feature, "MsgCntrFeatConfigRq": value, "MsgCntrDsplyOp_D_Rq": op, "MsgCntrPersIndex_D_Rq": pers_index}
-    return self.packer.make_can_msg_safety("Personality_Data_FD1", bus, values)
-
-  def _ticks(self, n):
-    for _ in range(n):
-      self.safety.safety_tick()
-
   def test_aeb_off_request(self):
     # only automatic emergency braking off, with any driver profile, on the camera's bus, from the mode's 4th second
     self.assertFalse(self._tx(self._aeb_off_msg()))
@@ -614,7 +662,8 @@ class TestFordCANFDTronRadarSilenceSafety(TestFordCANFDTronSafety):
       with self.subTest(**kwargs):
         self.assertFalse(self._tx(self._aeb_off_msg(**kwargs)))
     # every other bit zero
-    good = bytes(self._aeb_off_msg()[0].data)[:8]
+    good_msg = self._aeb_off_msg()
+    good = bytes(good_msg[0].data)[:8]
     for byte in range(8):
       for bit in range(8):
         dat = bytearray(good)
@@ -627,47 +676,6 @@ class TestFordCANFDTronRadarSilenceSafety(TestFordCANFDTronSafety):
     self.assertFalse(self._tx(self._aeb_off_msg()))
     self.safety.set_timer(1_200_001)
     self.assertTrue(self._tx(self._aeb_off_msg()))
-
-  def test_acc_mode_cancel(self):
-    # adaptive cruise (0x81F) off is allowed only while cruise is engaged; back on (1 adaptive, 2 intelligent) only
-    # after off was sent and cruise has dropped, until the next engagement
-    self._rx(self._pcm_status_msg(False))
-    for value in (0, 1, 2):
-      self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=value)))
-
-    # engaged: off allowed for any profile index; on still blocked
-    self._rx(self._pcm_status_msg(True))
-    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
-    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
-    for pers_index in range(8):
-      self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=0, pers_index=pers_index)))
-    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
-    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
-
-    # disengaged after off was sent: on (1 or 2) allowed, off and malformed payloads rejected
-    self._rx(self._pcm_status_msg(False))
-    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=0)))
-    for value in (1, 2):
-      for pers_index in range(8):
-        self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=value, pers_index=pers_index)))
-    for kwargs in ({"value": 3}, {"op": 0}, {"bus": 0}):
-      self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, **kwargs)), kwargs)
-
-    # next engagement clears restore permission
-    self._rx(self._pcm_status_msg(True))
-    self._rx(self._pcm_status_msg(False))
-    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
-    self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
-
-    # a stale byte past the 8-byte frame is ignored
-    self._rx(self._pcm_status_msg(True))
-    msg_off = self._aeb_off_msg(feature=0x81F, value=0)
-    msg_off[0].data[8] = 1
-    self.assertTrue(self._tx(msg_off))
-    self._rx(self._pcm_status_msg(False))
-    msg_on = self._aeb_off_msg(feature=0x81F, value=1)
-    msg_on[0].data[8] = 1
-    self.assertTrue(self._tx(msg_on))
 
   def test_aeb_off_lead(self):
     # with Pre-Collision Assist on, the lead only once automatic emergency braking has been asked off

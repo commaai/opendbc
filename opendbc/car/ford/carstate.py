@@ -45,7 +45,6 @@ class CarState(CarStateBase):
     self.aeb_off = False
     self.aeb_off_request = False
     self.pers_index = 0
-    self.pers_seen = False
     self.pca_off = False
     self.acc_adaptive = False
     self.iacc_on = False
@@ -91,7 +90,12 @@ class CarState(CarStateBase):
       ret.steerFaultTemporary |= cp.vl["Lane_Assist_Data3_FD1"]["LatCtlSte_D_Stat"] not in (1, 2, 3)
 
     # cruise state
-    is_metric = cp.vl["INSTRUMENT_PANEL"]["METRIC_UNITS"] == 1 if not self.CP.flags & FordFlags.CANFD else False
+    if self.CP.flags & FordFlags.TRON:
+      is_metric = cp_cam.vl["IPMA_Data2"]["IsaVLimUnit_D_Rq"] == 1
+    elif not self.CP.flags & FordFlags.CANFD:
+      is_metric = cp.vl["INSTRUMENT_PANEL"]["METRIC_UNITS"] == 1
+    else:
+      is_metric = False
     ret.cruiseState.speed = cp.vl["EngBrakeData"]["Veh_V_DsplyCcSet"] * (CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS)
     ret.cruiseState.enabled = cp.vl["EngBrakeData"]["CcStat_D_Actl"] in (4, 5)
     ret.cruiseState.available = cp.vl["EngBrakeData"]["CcStat_D_Actl"] in (3, 4, 5)
@@ -142,6 +146,14 @@ class CarState(CarStateBase):
     self.acc_tja_status_stock_values = cp_cam.vl["ACCDATA_3"]
     self.lkas_status_stock_values = cp_cam.vl["IPMA_Data"]
 
+    if self.CP.flags & FordFlags.TRON:
+      # adaptive/IACC state and menu profile index (default 0 until 0x3E0 arrives) drive camera-side ACC cancel
+      self.acc_adaptive = cp_cam.vl["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] == 1
+      self.iacc_on = cp_cam.vl["ACCDATA_3"]["IaccLamp_D_Rq"] == 1
+      self.pers_index = int(cp.vl["Personality_Data_FD1"]["MsgCntrPersIndex_D_Rq"])
+      if cp_cam.ts_nanos["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] != 0:
+        ret.cruiseState.nonAdaptive = ret.cruiseState.nonAdaptive or not self.acc_adaptive
+
     if self.CP.flags & FordFlags.RADAR_SILENCE:
       cp_radar = can_parsers[Bus.radar]
       self.radar_clock = cp_radar.vl["IPMA_Radar_Clock"]
@@ -153,8 +165,6 @@ class CarState(CarStateBase):
       self.radar_live_frames = RADAR_LIVE_FRAMES if radar_frame else max(self.radar_live_frames - 1, 0)
       self.radar_live = self.radar_live_frames > 0
       self.pca_off = cp_cam.vl["ACCDATA_3"]["FcwMemStat_B_Actl"] == 0
-      self.acc_adaptive = cp_cam.vl["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] == 1
-      self.iacc_on = cp_cam.vl["ACCDATA_3"]["IaccLamp_D_Rq"] == 1
       self.ford_accel = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
       # the gap setting and the stop lamps pick the lead's tables
       self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
@@ -166,9 +176,6 @@ class CarState(CarStateBase):
       for op, feature, value in zip(menu["MsgCntrDsplyOp_D_Rq"], menu["MsgCntrFeatNoRq"], menu["MsgCntrFeatConfigRq"], strict=True):
         if op == 2 and feature == AEB_FEATURE:
           self.aeb_driver_on = value != 0
-      if menu["MsgCntrPersIndex_D_Rq"]:
-        self.pers_seen = True
-      self.pers_index = int(cp.vl["Personality_Data_FD1"]["MsgCntrPersIndex_D_Rq"])
       # counted while the radar is silent: while it still sends, stock cruise and braking stay as the driver set them
       tries = (self.radar_silence_frame - AEB_OFF_START) // AEB_OFF_STEP
       self.aeb_off_request = not self.radar_live and not self.aeb_driver_on and \
@@ -192,10 +199,16 @@ class CarState(CarStateBase):
   @staticmethod
   def get_can_parsers(CP):
     # the truck's menu requests come once a second, and only on some trucks; the stop lamps' request twice a second
-    menu = [("Personality_Data_FD1", float('nan')), ("BrakeSnData_5", float('nan'))] if CP.flags & FordFlags.RADAR_SILENCE else []
+    pt_msgs = []
+    cam_msgs = []
+    if CP.flags & FordFlags.TRON:
+      pt_msgs.append(("Personality_Data_FD1", float('nan')))
+      cam_msgs.append(("IPMA_Data2", float('nan')))
+      if CP.flags & FordFlags.RADAR_SILENCE:
+        pt_msgs.append(("BrakeSnData_5", float('nan')))
     parsers = {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], menu, CanBus(CP).main),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).camera),
+      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, CanBus(CP).camera),
     }
     if CP.flags & FordFlags.RADAR_SILENCE:
       parsers[Bus.radar] = CANParser(TRON_RADAR_DBC, [(name, float('nan')) for name in (*RADAR_PAIR_MSGS, RADAR_HEADER_MSG)],

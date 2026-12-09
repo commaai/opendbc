@@ -278,8 +278,9 @@ static bool ford_detection_check(const CANPacket_t *msg) {
 static bool ford_personality_tx(const CANPacket_t *msg) {
   const uint32_t req = GET_BYTES_BE(msg, 0, 4);
   const bool header_ok = ((msg->data[4] & 0x1FU) == 0x08U) && (GET_BYTES_BE(msg, 5, 3) == 0U);
-  // only with the radar silent: while it still sends, stock cruise and braking work as usual
-  const bool aeb_off = header_ok && (req == 0x08400000U) && (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !ford_radar_live();
+  // only with radar silence enabled and the radar silent: while it still sends, stock cruise and braking work as usual
+  const bool aeb_off = safety_setup.ford_tron_radar_silence && header_ok && (req == 0x08400000U) &&
+                       (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !ford_radar_live();
   const bool acc_off = header_ok && (req == 0x081F0000U) && safety.cruise_engaged_prev;
   const bool acc_on = header_ok && ((req == 0x081F0001U) || (req == 0x081F0002U)) &&
                       safety.ford_acc_off_sent && !safety.cruise_engaged_prev;
@@ -484,12 +485,14 @@ static safety_config ford_init(uint16_t param) {
     {.msg = {{FORD_DesiredTorqBrk, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
-  // the lane messages are 16 bytes too, ACCDATA_3 and IPMA_Data stay the camera's
+  // the lane messages are 16 bytes too, ACCDATA_3 and IPMA_Data stay the camera's;
+  // Personality_Data_FD1 on bus 2 cancels adaptive cruise via the camera when 0x083 does not reach PCM
   static const CanMsg FORD_TRON_TX_MSGS[] = {
     {FORD_Steering_Data_FD1, 0, 8, .check_relay = false},
     {FORD_Steering_Data_FD1, 2, 8, .check_relay = false},
     {FORD_Lane_Assist_Data1, 0, 16, .check_relay = true},
     {FORD_LateralMotionControl2, 0, 16, .check_relay = true},
+    {FORD_Personality_Data_FD1, 2, 8, .check_relay = false},
   };
 
   // TRON radar silence: also ACCDATA_3 (Pre-Collision Assist) and the camera's 0x10F (the radar's pair is FD), neither
@@ -566,6 +569,7 @@ static safety_config ford_init(uint16_t param) {
   const uint16_t FORD_PARAM_CANFD = 2;
   const bool ford_canfd = GET_FLAG(param, FORD_PARAM_CANFD);
 
+  safety_setup.ford_tron_radar_silence = false;
   safety_config ret;
   if (ford_canfd) {
     ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_CANFD_STOCK_TX_MSGS);
@@ -581,6 +585,7 @@ static safety_config ford_init(uint16_t param) {
       const uint16_t FORD_PARAM_RADAR_SILENCE = 8;
       if (GET_FLAG(param, FORD_PARAM_RADAR_SILENCE)) {
         ret = BUILD_SAFETY_CFG(ford_tron_radar_silence_rx_checks, FORD_TRON_RADAR_SILENCE_TX_MSGS);
+        safety_setup.ford_tron_radar_silence = true;
       }
     }
 #endif

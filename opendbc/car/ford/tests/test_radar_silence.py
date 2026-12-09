@@ -69,21 +69,26 @@ class Truck:
     self.standstill = False
     self.radar_live = False
     self.menu = None  # a request in the truck's menu: (operation, feature, value)
+    self.metric = None
     self.clock_index = 1000
     self.step_count = 0
     self.read(self.car_frames())
 
   def car_frames(self):
+    set_speed_raw = self.set_speed * (CV.MS_TO_KPH if self.metric else CV.MS_TO_MPH)
     return [CanData(*msg) for msg in (
       self.pt.make_can_msg('BrakeSysFeatures', 0, {'Veh_V_ActlBrk': self.speed * CV.MS_TO_KPH}),
-      self.pt.make_can_msg('EngBrakeData', 0, {'Veh_V_DsplyCcSet': self.set_speed * CV.MS_TO_MPH, 'CcStat_D_Actl': self.cruise,
+      self.pt.make_can_msg('EngBrakeData', 0, {'Veh_V_DsplyCcSet': set_speed_raw, 'CcStat_D_Actl': self.cruise,
                                                'BpedDrvAppl_D_Actl': 2 if self.brake else 1, 'AccStopMde_D_Rq': self.stop_mode}),
+      self.pt.make_can_msg('Cluster_Info1_FD1', 0, {'AccEnbl_B_RqDrv': 1}),
       self.pt.make_can_msg('EngVehicleSpThrottle', 0, {'ApedPos_Pc_ActlArb': 20.0 if self.gas else 0.0}),
       self.pt.make_can_msg('DesiredTorqBrk', 0, {'VehStop_D_Stat': 1 if self.standstill else 0}),
       self.pt.make_can_msg('BrakeSnData_5', 0, {'StopLamp_B_RqBrk': int(self.stop_lamp)}),
       *([self.pt.make_can_msg('Personality_Data_FD1', 0, {'MsgCntrDsplyOp_D_Rq': self.menu[0], 'MsgCntrFeatNoRq': self.menu[1],
                                                          'MsgCntrFeatConfigRq': self.menu[2], 'MsgCntrPersIndex_D_Rq': 3})]
         if self.menu else []),
+      *([self.pt.make_can_msg('IPMA_Data2', 2, {'IsaVLimUnit_D_Rq': 1 if self.metric else 2})]
+        if self.metric is not None else []),
       self.pt.make_can_msg('ACCDATA', 2, {'AccPrpl_A_Pred': self.ford_accel}),
       self.pt.make_can_msg('ACCDATA_3', 2, {'FcwMemStat_B_Actl': int(self.pca_on), 'AccMemEnbl_B_RqDrv': int(self.adaptive),
                                             'IaccLamp_D_Rq': int(self.iacc), 'AccTGap_D_Dsply': self.gap}),
@@ -501,14 +506,21 @@ class TestFordRadarSilence(unittest.TestCase):
     self.assertFalse(truck.CS.carNotReady)
 
   def test_acc_mode_cancel_and_restore(self):
-    # before 0x3E0 is seen on bus 0, cancel sends only 0x083
+    # cancel via 0x3E0 works for both stock longitudinal and radar silence, defaulting to profile 0 before any 0x3E0 is seen
     cancel_cc = CarControl(cruiseControl=CarControl.CruiseControl(cancel=True)).as_reader()
-    truck = Truck(tron_params(True))
-    steps = truck.run(cancel_cc, 20)
-    self.assertTrue(any(msg.address == 0x083 for sent in steps for msg in sent))
-    self.assertFalse(any(msg.address == 0x3E0 for sent in steps for msg in sent))
+    for alpha_long in (False, True):
+      with self.subTest(alpha_long=alpha_long, pers="default"):
+        truck = Truck(tron_params(alpha_long))
+        steps = truck.run(cancel_cc, 10)
+        off_msgs = [(msg.src, msg.dat.hex()) for sent in steps for msg in sent if msg.address == 0x3E0]
+        self.assertTrue(off_msgs)
+        self.assertTrue(all(m == (2, '081f000008000000') for m in off_msgs))
+        truck.cruise = 3
+        steps = truck.run(CarControl().as_reader(), 50)
+        on_msgs = [(msg.src, msg.dat.hex()) for sent in steps for msg in sent if msg.address == 0x3E0]
+        self.assertEqual([(2, '081f000108000000')] * 4, on_msgs)
 
-    # once 0x3E0 is seen on bus 0, cancel sends 0x81F=0 on bus 2, then restores 1 (adaptive) or 2 (IACC) once cruise drops
+    # once 0x3E0 is seen on bus 0, cancel echoes its profile index, then restores 1 (adaptive) or 2 (IACC) once cruise drops
     for iacc, expected_hex in ((False, '081f000168000000'), (True, '081f000268000000')):
       with self.subTest(iacc=iacc):
         truck = Truck(tron_params(True))
@@ -523,6 +535,39 @@ class TestFordRadarSilence(unittest.TestCase):
         steps = truck.run(CarControl().as_reader(), 50)
         on_msgs = [(msg.src, msg.dat.hex()) for sent in steps for msg in sent if msg.address == 0x3E0]
         self.assertEqual([(2, expected_hex)] * 4, on_msgs)
+
+    # stale cancel latch expires if cruise stays engaged > 1.0 s without canceling
+    truck = Truck(tron_params(True))
+    truck.menu = (0, 0, 0)
+    truck.run(cancel_cc, 1)
+    truck.run(CarControl().as_reader(), 110)
+    truck.cruise = 3
+    steps = truck.run(CarControl().as_reader(), 30)
+    self.assertFalse(any(msg.address == 0x3E0 for sent in steps for msg in sent))
+
+    # never sends two 0x3E0 frames on the same 10 ms tick when AEB-off and ACC cancel coincide
+    truck = Truck(tron_params(True))
+    truck.run(CarControl().as_reader(), 350)  # advance to AEB_OFF_START
+    steps = truck.run(cancel_cc, 60)
+    self.assertTrue(all(sum(msg.address == 0x3E0 for msg in sent) <= 1 for sent in steps))
+
+  def test_metric_and_non_adaptive(self):
+    for metric in (False, True):
+      with self.subTest(metric=metric):
+        truck = Truck(tron_params(True))
+        truck.metric = metric
+        truck.run(CarControl().as_reader(), 2)
+        self.assertAlmostEqual(25.0, truck.CS.cruiseState.speed, delta=0.5)
+
+    for alpha_long in (False, True):
+      with self.subTest(alpha_long=alpha_long):
+        truck = Truck(tron_params(alpha_long))
+        truck.adaptive = True
+        truck.run(CarControl().as_reader(), 2)
+        self.assertFalse(truck.CS.cruiseState.nonAdaptive)
+        truck.adaptive = False
+        truck.run(CarControl().as_reader(), 2)
+        self.assertTrue(truck.CS.cruiseState.nonAdaptive)
 
   def test_v_cruise_ramp_on_engage_above_set_speed(self):
     truck = Truck(tron_params(True))
