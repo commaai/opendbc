@@ -188,6 +188,7 @@ class TestFordRadarSilence(unittest.TestCase):
           truck.speed = max(truck.speed - 0.015, 0.0)
           truck.step(slow_down(-3.0))
         truck.run(slow_down(-2.0), 100)
+        assert isinstance(truck.CI.CC, CarController)
         self.assertTrue(lead_holds(truck.CI.CC.lead, 0.0, truck.gap))
         for k, v in state.items():
           setattr(truck, k, v)
@@ -224,6 +225,7 @@ class TestFordRadarSilence(unittest.TestCase):
         truck.run(CarControl().as_reader(), 1000)
         truck.speed = speed
         truck.run(CarControl().as_reader(), 5)
+        assert isinstance(truck.CI.CC, CarController)
         kept = truck.CI.CC.lead
         truck.cruise = 5
         truck.run(slow_down(-1.5), 1)

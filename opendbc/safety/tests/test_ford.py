@@ -659,6 +659,16 @@ class TestFordCANFDTronRadarSilenceSafety(TestFordCANFDTronSafety):
     self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
     self.assertFalse(self._tx(self._aeb_off_msg(feature=0x81F, value=2)))
 
+    # a stale byte past the 8-byte frame is ignored
+    self._rx(self._pcm_status_msg(True))
+    msg_off = self._aeb_off_msg(feature=0x81F, value=0)
+    msg_off[0].data[8] = 1
+    self.assertTrue(self._tx(msg_off))
+    self._rx(self._pcm_status_msg(False))
+    msg_on = self._aeb_off_msg(feature=0x81F, value=1)
+    msg_on[0].data[8] = 1
+    self.assertTrue(self._tx(msg_on))
+
   def test_aeb_off_lead(self):
     # with Pre-Collision Assist on, the lead only once automatic emergency braking has been asked off
     self._lead_ready()
