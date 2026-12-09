@@ -82,6 +82,8 @@ class CarController(CarControllerBase):
     self.pcm_acc_braking = False
     self.rebase = 0.0          # m/s^2, NEUTRAL_FORCE - 100 N at the last brake mode start, over the PCM's mass
     self.pcm_correction = 0.0  # m/s^2, the PCM's integrator and slope terms, read back from ACCEL_NET
+    self.pcm_acc_status = 0
+    self.pcm_correction_jump = False  # the PCM left its standstill (11 -> 8): its integrator jumps to a floor
     self.accel_i = 0.0         # m/s^2, our integrator
     self.accel_req_hist: deque[float | None] = deque(maxlen=round(ACCEL_KI_DELAY / (DT_CTRL * 3)))  # requests while active
     # *** end long control state ***
@@ -107,6 +109,8 @@ class CarController(CarControllerBase):
     if CS.pcm_acc_braking and not self.pcm_acc_braking:
       self.rebase = (CS.pcm_neutral_force - 100.) / PCM_MASS  # the PCM latches this when brake mode starts
     self.pcm_acc_braking = CS.pcm_acc_braking
+    self.pcm_correction_jump |= self.pcm_acc_status == 11 and CS.pcm_acc_status == 8
+    self.pcm_acc_status = CS.pcm_acc_status
 
     # *** control msgs ***
     can_sends = []
@@ -229,11 +233,12 @@ class CarController(CarControllerBase):
           v = CS.out.vEgo
           pcm_ff = np.interp(v, PCM_ROAD_LOAD_BP, PCM_ROAD_LOAD_V) + np.interp(v, PCM_CREEP_BP, PCM_CREEP_V)
           correction = CS.pcm_accel_net + self.rebase - self.accel_hist[0] - pcm_ff
-          if CC.longActive:  # it moves only as fast as its integrator: faster readback changes are held off
+          if CC.longActive and not self.pcm_correction_jump:  # it moves only as fast as its integrator: faster readback changes are held off
             step = PCM_INTEGRATOR_RATE * DT_CTRL * 3
             self.pcm_correction += float(np.clip(correction - self.pcm_correction, -step, step))
           else:
             self.pcm_correction = correction
+          self.pcm_correction_jump = False
 
           delayed_req = self.accel_req_hist[0] if len(self.accel_req_hist) == self.accel_req_hist.maxlen else None
           self.accel_req_hist.append(accel if CC.longActive else None)
