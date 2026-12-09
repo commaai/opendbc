@@ -55,6 +55,7 @@ class CarState(CarStateBase):
     self.pcm_acc_braking = False  # PCM_CRUISE.ACC_BRAKING: the PCM is in brake mode
     self.turbine_speed: float | None = None  # torque converter turbine speed; None on hybrids (eCVT, no torque converter)
     self.pcm_acc_status = 0    # PCM_CRUISE.CRUISE_STATE: 8 active, 11/7 the PCM's own standstill
+    self.gvc = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -66,6 +67,7 @@ class CarState(CarStateBase):
     if not self.CP.flags & ToyotaFlags.SECOC.value:
       self.pcm_accel_net = cp.vl["PCM_CRUISE"]["ACCEL_NET"]
       self.pcm_neutral_force = cp.vl["PCM_CRUISE"]["NEUTRAL_FORCE"]
+      self.gvc = cp.vl["VSC1S07"]["GVC"]
       self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE"]["ACC_BRAKING"])
       if self.CP.flags & ToyotaFlags.TSS2 and cp.ts_nanos["TRANSMISSION"]["TURBINE_SPEED"] > 0:
         self.turbine_speed = cp.vl["TRANSMISSION"]["TURBINE_SPEED"]

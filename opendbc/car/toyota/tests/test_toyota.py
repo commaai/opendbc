@@ -434,6 +434,19 @@ class TestToyotaPCMModel(unittest.TestCase):
       force, _ = self.step(0.5, 0.0, integrator=0.3, turbine=0.0)
     assert abs(force - (0.5 + self.boost(0.5))) < 0.02, force
 
+  def test_runs_on_the_real_car_state(self):
+    # the car state parsed from CAN (not set by hand) has everything this path reads
+    from opendbc.car.structs import CarControl
+    from opendbc.car.toyota.interface import CarInterface
+    CI = CarInterface(self.CI.CP)
+    for t in range(300):
+      CI.update([])
+      CC = CarControl()
+      CC.enabled = CC.longActive = t > 50
+      CC.actuators.accel = 0.5
+      CC.orientationNED = [0.0, 0.0, 0.0]
+      CI.apply(CC.as_reader(), t * 10_000_000)
+
   def test_commands_within_limits(self):
     import random
     from opendbc.car.toyota.values import CarControllerParams
