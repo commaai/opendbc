@@ -364,7 +364,7 @@ routes = [
 
   CarTestRoute("5d61e2f6e1f247f3/00000054--d3dfb01b34", MG.MG_5_EV),
 
-  CarTestRoute("6ce39a91e8d24b65/0000008e--5faa2a0e3d", GAC.GAC_AION_UT),
+  CarTestRoute("6ce39a91e8d24b65/000000bf--e8580dc3a3", GAC.GAC_AION_UT, segment=1),
 
   # Segments that test specific issues
   # Controls mismatch due to standstill threshold
