@@ -1,4 +1,5 @@
 import unittest
+import numpy as np
 
 from opendbc.car import Bus
 from opendbc.car.structs import CarParams
@@ -292,3 +293,97 @@ class TestToyotaLongitudinal(unittest.TestCase):
                            offset=rng.uniform(-2, 2), acc_braking=rng.random() < 0.5,
                            active=rng.random() < 0.9, turbine=rng.choice([None, 0.0, 300.0]))
       assert params.ACCEL_MIN - 1e-6 <= accel <= params.ACCEL_MAX + 1e-6
+
+
+class TestToyotaPCMModel(unittest.TestCase):
+  """the Corolla TSS2 whose engine ECU (896630ZG5000) we have the PCM law for, driven against a stand-in PCM:
+  force / mass = command sent two control cycles earlier + integrator + road load + creep; ACCEL_NET = that - rebase"""
+  def setUp(self):
+    from opendbc.car.structs import CarParams
+    from opendbc.car.toyota.interface import CarInterface
+    from opendbc.car.toyota import carcontroller as cc
+    self.cc = cc
+    CP = CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2)
+    CP.carFw = [CarParams.CarFw(ecu=CarParams.Ecu.engine, fwVersion=cc.PCM_MODEL_FW[0], address=0x700)]
+    self.CI = CarInterface(CP)
+    assert self.CI.CC.pcm_model
+    self.t = 0
+    self.sent = [0.0, 0.0]
+
+  def ff(self, v):
+    return float(np.interp(v, self.cc.PCM_ROAD_LOAD_BP, self.cc.PCM_ROAD_LOAD_V) + np.interp(v, self.cc.PCM_CREEP_BP, self.cc.PCM_CREEP_V))
+
+  def step(self, accel, v, integrator=0.0, a_ego=None, stopping=False, pitch=0.0, braking=False, neutral_force=0.0, turbine=None):
+    """returns the PCM's force request over its mass after this step (what the powertrain acts on), and PERMIT_BRAKING"""
+    from opendbc.car.structs import CarControl
+    CS = self.CI.CS
+    CS.out.vEgo, CS.out.standstill = v, v == 0.0
+    CS.out.aEgo = accel if a_ego is None else a_ego
+    CS.pcm_acc_braking, CS.pcm_neutral_force, CS.turbine_speed = braking, neutral_force, turbine
+    rebase = self.CI.CC.rebase if not (braking and not self.CI.CC.pcm_acc_braking) else (neutral_force - 100.) / self.cc.PCM_MASS
+    CS.pcm_accel_net = self.sent[-2] + integrator + self.ff(v) - rebase
+    CC = CarControl()
+    CC.enabled = CC.longActive = True
+    CC.actuators.accel = accel
+    CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if stopping else CarControl.Actuators.LongControlState.pid
+    CC.orientationNED = [0.0, pitch, 0.0]
+    for _ in range(3):
+      actuators, _ = self.CI.apply(CC.as_reader(), self.t)
+      self.t += 10_000_000
+    self.sent.append(actuators.accel)
+    return actuators.accel + integrator + self.ff(v), self.CI.CC.permit_braking
+
+  def test_pcm_integrator_cancelled(self):
+    # whatever the PCM's integrator holds (wound up after a launch, or dragging after a stop), the request reaching the
+    # powertrain settles to the plan plus the PCM's own road-load and creep terms
+    for integrator in (-1.0, 0.0, 0.8):
+      self.setUp()
+      for _ in range(60):
+        force, _ = self.step(0.5, 15.0, integrator=integrator)
+      assert abs(force - (0.5 + self.ff(15.0))) < 0.02, (integrator, force)
+
+  def test_launch_after_hard_stop(self):
+    # the PCM froze a large negative integrator at the stop: the launch request still reaches the powertrain in full,
+    # without passing through the PCM's standstill
+    for _ in range(40):
+      self.step(-2.0, 0.0, integrator=-1.2, stopping=True)
+    force, pb = self.step(0.3, 0.0, integrator=-1.2, turbine=0.0)
+    assert force >= 0.3 + self.cc.LAUNCH_ROLL_BOOST + self.ff(0.0) - 0.02 and not pb
+
+  def test_walking_pace_braking_beats_creep(self):
+    # braking at walking pace asks for extra braking to cover the idle creep; none once the car is past it
+    for _ in range(30):
+      slow, pb = self.step(-0.5, 0.5, braking=True, neutral_force=1200.)
+    assert slow <= -0.5 + self.ff(0.5) - 0.5 and pb
+    self.setUp()
+    for _ in range(30):
+      fast, _ = self.step(-0.5, 5.0, braking=True)
+    assert abs(fast - (-0.5 + self.ff(5.0))) < 0.02
+
+  def test_corrects_a_persistent_shortfall(self):
+    # the car delivers 0.3 less than asked (wrong road load, headwind): the request rises to make up for it
+    force = None
+    for _ in range(400):
+      req = 0.0 if force is None else force - self.ff(20.0)
+      force, _ = self.step(0.0, 20.0, a_ego=req - 0.3)
+    assert abs((force - self.ff(20.0)) - 0.3) < 0.05
+
+  def test_brake_mode_rebase_does_not_move_the_request(self):
+    # ACCEL_NET jumps when the PCM rebases at the start of brake mode; the request we cause must not
+    for _ in range(40):
+      before, _ = self.step(-1.0, 10.0, integrator=0.2)
+    for _ in range(5):
+      after, _ = self.step(-1.0, 10.0, integrator=0.2, braking=True, neutral_force=-400.)
+    assert abs(after - before) < 0.02
+
+  def test_commands_within_limits(self):
+    import random
+    from opendbc.car.toyota.values import CarControllerParams
+    params = CarControllerParams(self.CI.CP)
+    rng = random.Random(0)
+    for _ in range(2000):
+      v = rng.choice([0.0, rng.uniform(0, 3), rng.uniform(0, 40)])
+      self.step(rng.uniform(-5, 5), v, integrator=rng.uniform(-2, 2), a_ego=rng.uniform(-4, 4), stopping=rng.random() < 0.3,
+                pitch=rng.uniform(-0.15, 0.15), braking=rng.random() < 0.5, neutral_force=rng.uniform(-800, 1400),
+                turbine=rng.choice([None, 0.0, 300.0]))
+      assert params.ACCEL_MIN - 1e-6 <= self.sent[-1] <= params.ACCEL_MAX + 1e-6
