@@ -24,6 +24,7 @@ VisualAlert = structs.CarControl.HUDControl.VisualAlert
 # recompute the frozen offset when it leaves, without the integrator's contribution.
 LAUNCH_ROLL_BOOST = 0.5      # m/s^2, gas cars: the engine idles at small ACCEL_NET after the brake lets go, added until the car rolls
 MAX_PITCH_COMPENSATION = 1.5  # m/s^2
+STANDSTILL_ACCEL = -2.0  # m/s^2, held while stopped: we keep the PCM out of its own standstill, so our command holds the car
 
 # Corolla TSS2 2.0 (engine ECU 896630ZG5000): its PCM, decoded from the firmware, every 31.7 ms turns our command into
 #   force / 1534 kg = command (falling at most PCM_CMD_FALL_RATE) + its own additions (integrator, slope, road load, creep)
@@ -260,6 +261,8 @@ class CarController(CarControllerBase):
           pcm_accel_cmd = accel + grade + need + self.accel_i - self.pcm_addition if CC.longActive else accel
           if launching and CS.turbine_speed == 0.0:
             pcm_accel_cmd += float(np.clip(LAUNCH_BOOST_GAIN * (accel - LAUNCH_BOOST_FROM), 0., LAUNCH_BOOST_MAX))
+          if CC.longActive and standstill and not launching:
+            pcm_accel_cmd = min(pcm_accel_cmd, STANDSTILL_ACCEL)
           if CC.longActive:  # no faster than the PCM lets its command fall, so it uses what we send
             pcm_accel_cmd = max(pcm_accel_cmd, self.accel - float(np.interp(v, PCM_CMD_FALL_RATE_BP, PCM_CMD_FALL_RATE_V)) * DT_CTRL * 3)
         else:
@@ -270,6 +273,8 @@ class CarController(CarControllerBase):
             pcm_accel_cmd = accel
             if CS.turbine_speed == 0.0:
               pcm_accel_cmd += LAUNCH_ROLL_BOOST  # not rolling yet (gas cars; hybrids send no turbine speed)
+          elif CC.longActive and standstill:
+            pcm_accel_cmd = min(pcm_accel_cmd, STANDSTILL_ACCEL)
         pcm_accel_cmd = float(np.clip(pcm_accel_cmd, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
 
         if launching:

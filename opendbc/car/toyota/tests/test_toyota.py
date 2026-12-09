@@ -217,11 +217,11 @@ class TestToyotaLongitudinal(unittest.TestCase):
         assert abs(accel + 3.0) < 1e-5 and pb
 
   def test_stop_request_returns_to_hold(self):
-    # mid-launch the planner stops again: the stopping request goes straight out, with friction braking allowed
+    # mid-launch, still stopped, the planner stops again: straight back to the hold, with friction braking allowed
     self.hold()
     self.step(0.3, False, 0.0, True)
     accel, pb = self.step(-0.5, True, 0.0, True)
-    assert abs(accel + 0.5) < 1e-5 and pb
+    assert accel <= -2.0 + 1e-6 and pb
 
   def test_braking_permitted_right_after_accelerating(self):
     # the PCM adds nothing (offset 0); after a hard acceleration a braking request must permit friction braking at once
@@ -366,11 +366,23 @@ class TestToyotaPCMModel(unittest.TestCase):
           force, _ = self.step(0.5, v, integrator=integrator)
         assert abs(force - (0.5 + self.need(v, False) + self.body(0.5))) < 0.02, (integrator, v, force)
 
-  def test_hold_is_the_request(self):
-    # held at a stop: the request alone, not deepened by the PCM's frozen integrator or creep terms
+  def test_hold_command(self):
+    # held at a stop: we send the hold itself, without cancelling what the PCM adds (it drops that when it leaves its
+    # standstill, and the brakes must stay on then)
     for _ in range(40):
       force, pb = self.step(-2.0, 0.0, integrator=-0.4, stopping=True)
-    assert abs(force + 2.0) < 0.02 and pb
+    assert abs(self.sent[-1] - self.cc.STANDSTILL_ACCEL) < 0.02 and pb
+
+  def test_hold_at_stop_is_firm(self):
+    # just stopped, the plan's request still ramping down (about -0.7) and the PCM adding braking we'd cancel:
+    # still head for the full hold, so the brakes stay on when the PCM drops what it added
+    for _ in range(10):
+      self.step(-0.6, 0.3, integrator=-0.8, stopping=True, braking=True, neutral_force=1500.)
+    for _ in range(20):
+      _, pb = self.step(-0.7, 0.0, integrator=-0.8, stopping=True, braking=True, neutral_force=1500.)
+    assert self.sent[-1] <= self.cc.STANDSTILL_ACCEL + 1e-6 and pb
+    _, pb = self.step(0.0, 0.0, integrator=-0.8, braking=True, neutral_force=1500.)  # not asking to go: still held
+    assert self.sent[-1] <= self.cc.STANDSTILL_ACCEL + 1e-6 and pb
 
   def test_launch_after_stop(self):
     # whatever the PCM added while held (its frozen integrator, creep terms), the launch request reaches the powertrain
