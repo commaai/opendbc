@@ -1142,6 +1142,10 @@ class SafetyTest(SafetyTestBase):
             if attr == 'TestHyundaiCanfdLKASteeringLongEV' and current_test.startswith('TestToyota'):
               tx = list(filter(lambda m: m[0] not in [0x160, ], tx))
 
+            # Hyundai ccNC cluster HUD message overlaps with the Subaru preglobal ES_Distance message
+            if attr.startswith('TestHyundaiCanfdLFASteeringCcnc') and current_test.startswith('TestSubaruPreglobal'):
+              tx = list(filter(lambda m: m[0] not in [0x161, ], tx))
+
             # Volkswagen MQB longitudinal actuating message overlaps with the Subaru lateral actuating message
             if attr == 'TestVolkswagenMqbLongSafety' and current_test.startswith('TestSubaru'):
               tx = list(filter(lambda m: m[0] not in [0x122, ], tx))

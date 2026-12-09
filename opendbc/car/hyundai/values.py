@@ -66,6 +66,7 @@ class HyundaiSafetyFlags(IntFlag):
   CANFD_LKA_STEER_MSG_ALT = 128
   FCEV_GAS = 256
   ALT_LIMITS_2 = 512
+  CANFD_CCNC = 1024
 
 
 # Hyundai/Kia/Genesis SCC (Smart Cruise Control) and steering architecture:
@@ -148,6 +149,10 @@ class HyundaiFlags(IntFlag):
   ALT_LIMITS_2 = 2 ** 26
 
   HAS_BSM = 2 ** 27  # blind spot monitoring
+
+  # ccNC (connected car Navigation Cockpit) cars with LFA steering: the camera sends the cluster's HUD in
+  # CCNC_0x161/CCNC_0x162, and faults if it sees the MDPS torque interface active for another controller
+  CCNC = 2 ** 28
 
 
 @dataclass
@@ -560,6 +565,11 @@ class CAR(Platforms):
     ],
     CarSpecs(wheelbase=3.09, steerRatio=14.23),
     flags=HyundaiFlags.CANFD_RADAR_SCC,
+  )
+  # 2025 refresh with ccNC, SCC moved from the radar to the camera
+  KIA_CARNIVAL_2025 = HyundaiCanFDPlatformConfig(
+    [HyundaiCarDocs("Kia Carnival (without HDA II) 2026", "Highway Driving Assist", car_parts=CarParts.common([CarHarness.hyundai_k]))],
+    KIA_CARNIVAL_4TH_GEN.specs,
   )
 
   # Genesis
