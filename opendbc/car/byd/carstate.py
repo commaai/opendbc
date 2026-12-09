@@ -164,11 +164,12 @@ class CarState(CarStateBase):
     ret.leftBlindspot = cp.vl["BSD_RADAR"]["LEFT_APPROACH"] != 0
     ret.rightBlindspot = (cp.vl["BSD_RADAR"]["RIGHT_APPROACH"] != 0) or bool(cp.vl["BSD_RADAR"]["RCTA_RIGHT"])
 
-    # PCW pre-warning (0x32F byte2 0x36).
-    ret.stockFcw = int(cp_cam.vl["PCW_ADAS"]["PCW_STATE"]) == 0x36
-    # Hard camera decel while ACC not active.
+    # PCW: 0x36 FCW; 0x83/0x82 AEB. Also hard ACCEL_CMD while ACC not active.
+    pcw = int(cp_cam.vl["PCW_ADAS"]["PCW_STATE"])
+    ret.stockFcw = pcw == 0x36
     self.acc_cmd_stock = copy.copy(cp_cam.vl["ACC_CMD"])
-    ret.stockAeb = acc_state not in (3, 5) and cp_cam.vl["ACC_CMD"]["ACCEL_CMD"] < self.CCP.STOCK_AEB_ACCEL
+    hard_acc = acc_state not in (3, 5) and cp_cam.vl["ACC_CMD"]["ACCEL_CMD"] < self.CCP.STOCK_AEB_ACCEL
+    ret.stockAeb = pcw in (0x83, 0x82) or hard_acc
 
     # doors / belt
     ret.doorOpen = any((
