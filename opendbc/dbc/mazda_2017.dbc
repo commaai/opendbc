@@ -51,7 +51,7 @@ BO_ 118 RPM_RELATED: 8 XXX
  SG_ NEW_SIGNAL_2 : 19|12@0+ (1,0) [0|4095] "" XXX
 
 BO_ 514 ENGINE_DATA: 8 XXX
- SG_ CHKSUM : 63|8@0+ (1,0) [0|127] "" XXX
+ SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
  SG_ RPM : 7|16@0+ (0.25,0) [0|8500] "rpm" XXX
  SG_ SPEED : 23|16@0+ (0.01,0) [0|32767] "kph" XXX
  SG_ PEDAL_GAS : 39|10@0+ (0.1,0) [0|100] "%" XXX
@@ -784,6 +784,7 @@ CM_ SG_ 552 GEAR_BOX "0 P, 14 R, 1 though 6 D for speeds, 15 Shift";
 CM_ SG_ 540 HANDS_ON_STEER_WARN "0 no warning, b warning";
 CM_ SG_ 540 DISTANCE_SETTING "Radar distance 0: disabled, 1: 4 bars, 2: 3 bars, 3: 2 bars, 4: 1 bar";
 CM_ SG_ 1143 REAR_CT_ALERT "Rear Cross Traffic Alert";
+CM_ SG_ 514 CHECKSUM "0x93 minus the bytes of RPM (13 bits), SPEED and PEDAL_GAS (10 bits); the bits outside those signals are not summed";
 CM_ SG_ 514 PEDAL_GAS "Accelerator pedal position, 100 % (raw 1000) at the pedal stop. The two bits below it are not part of the value: they stay 0 and the byte 7 checksum leaves them out";
 VAL_ 552 GEAR 1 "P" 2 "R" 3 "N" 4 "D" ;
 VAL_ 540 RADAR_HAS_LEAD 0 "NO LEAD" 1 "HAS LEAD" ;
