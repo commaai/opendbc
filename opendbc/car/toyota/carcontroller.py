@@ -41,7 +41,8 @@ PCM_ADDITION_RATE = 1.5  # m/s^2 per s, the fastest the PCM's additions move; fa
 # force needed beyond the requested acceleration (road load, idle creep, low-speed shortfall), driving and slowing
 NEED_BP = [0.1, 0.35, 0.75, 1.25, 1.75, 2.5, 4., 6.5, 10., 15., 21.5, 28.5, 38.5]  # m/s
 NEED_DRIVING_V = [0., -0.20, 0.07, 0.12, 0.15, 0.18, 0.23, 0.14, 0.07, 0.09, 0.15, 0.25, 0.31]  # m/s^2
-NEED_SLOWING_V = [0., -0.69, -0.61, -0.43, -0.56, -0.34, -0.16, 0.01, 0.12, 0.12, 0.14, 0.22, 0.27]  # m/s^2
+# slowing at 0.35/0.75 m/s: 0.19/0.16 more braking than the replay fit, the shortfall measured near stops
+NEED_SLOWING_V = [0., -0.88, -0.77, -0.43, -0.56, -0.34, -0.16, 0.01, 0.12, 0.12, 0.14, 0.22, 0.27]  # m/s^2
 BODY_PITCH = 0.005  # rad per m/s^2: the body squats/dives with acceleration, so pitch reads that much off the road grade
 GRADE_SCALE = 0.95
 ACCEL_KI = 1.0  # 1/s, our integrator on (request ACCEL_KI_DELAY ago - measured acceleration)
