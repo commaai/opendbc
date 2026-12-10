@@ -313,6 +313,7 @@ class TestToyotaPCMModel(unittest.TestCase):
     assert self.CI.CC.pcm_model
     self.t = 0
     self.sent = [0.0, 0.0]
+    self.pb_sent = [True, True]  # PERMIT_BRAKING sent with each command
 
   def pcm_terms(self, v):
     return float(np.interp(v, *self.ROAD_LOAD) + np.interp(v, *self.CREEP))
@@ -351,7 +352,7 @@ class TestToyotaPCMModel(unittest.TestCase):
     # (the first frames after the wheels turn are held by the command's fall-rate limit in both runs)
     assert abs(extra[0]) < 1e-6 and np.all(extra[1:n + 1] <= self.boost(0.75) + 1e-6)
     assert abs(extra[n // 2] - self.boost(0.75) / 2) < 0.03, extra[n // 2]
-    assert np.all(np.abs(extra[n + 1:]) < 1e-6)
+    assert np.all(np.abs(extra[n + 4:]) < 1e-6)  # (braking permission settles a couple of frames after the boost ends)
     # and it ends at once if the plan stops asking to go
     self.setUp()
     for _ in range(40):
@@ -373,8 +374,12 @@ class TestToyotaPCMModel(unittest.TestCase):
     CS.out.aEgo = (accel if v > 0.0 else 0.0) if a_ego is None else a_ego
     CS.gvc = CS.out.aEgo if gvc is None else gvc
     CS.pcm_acc_braking, CS.pcm_neutral_force, CS.turbine_speed = braking, neutral_force, turbine
+    CS.out.cruiseState.enabled = True
     rebase = self.CI.CC.rebase if not (braking and not self.CI.CC.pcm_acc_braking) else (neutral_force - 100.) / self.cc.PCM_MASS
-    CS.pcm_accel_net = self.sent[-2] + integrator + self.pcm_terms(v) - rebase
+    force = self.sent[-2] + integrator + self.pcm_terms(v)
+    if not self.pb_sent[-2]:  # braking not permitted: the PCM asks for no less than NEUTRAL_FORCE - 600 N
+      force = max(force, (neutral_force - self.cc.PCM_NO_BRAKE_FLOOR) / self.cc.PCM_MASS)
+    CS.pcm_accel_net = force - rebase
     CC = CarControl()
     CC.enabled = CC.longActive = True
     CC.actuators.accel = accel
@@ -384,7 +389,48 @@ class TestToyotaPCMModel(unittest.TestCase):
       actuators, _ = self.CI.apply(CC.as_reader(), self.t)
       self.t += 10_000_000
     self.sent.append(actuators.accel)
+    self.pb_sent.append(self.CI.CC.permit_braking)
     return actuators.accel + integrator + self.pcm_terms(v), self.CI.CC.permit_braking
+
+  def test_rebase_read_back_while_disengaged(self):
+    # disengaged, the PCM asks for NEUTRAL_FORCE - 50 N, so its rebase reads back before the first brake mode start
+    from opendbc.car.structs import CarControl
+    CS = self.CI.CS
+    CS.out.cruiseState.enabled, CS.pcm_acc_braking, CS.pcm_neutral_force, CS.pcm_accel_net = False, False, 900., 0.2
+    self.CI.apply(CarControl().as_reader(), self.t)
+    assert abs(self.CI.CC.rebase - ((900. - 50.) / self.cc.PCM_MASS - 0.2)) < 1e-6
+
+  def test_braking_kept_through_a_request_jump(self):
+    # 000002cd 1361 s: crept after a stop to 0.4 m/s, then the plan left stopping and its request jumped -1.7 -> -0.14.
+    # We still want far less force than the idle creep gives, so braking must stay permitted
+    for _ in range(30):
+      self.step(-1.7, 0.4, braking=True, neutral_force=1250., stopping=True)
+    for _ in range(60):
+      _, pb = self.step(-0.14, 0.4, braking=True, neutral_force=1250.)
+      assert pb
+
+  def test_braking_returns_after_driving(self):
+    # driving at walking pace with more than the creep asked for (braking off: the PCM floors its force), then a braking
+    # request: braking comes back as soon as the command (falling at the PCM's rate) takes the force below the creep's,
+    # stays, and the command doesn't run away chasing the floored readback
+    for _ in range(40):
+      _, pb = self.step(1.2, 0.5, neutral_force=1250.)
+    assert not pb
+    pbs = []
+    for _ in range(60):
+      force, pb = self.step(-0.3, 0.5, neutral_force=1250., braking=len(pbs) > 3 and all(pbs[-3:]))
+      pbs.append(pb)
+    first = pbs.index(True)
+    assert first <= round(0.5 / 0.03) and all(pbs[first:]), pbs
+    assert force < 0.5 and self.sent[-1] > -2.0, (force, self.sent[-1])
+
+  def test_no_braking_while_driving_above_creep(self):
+    # cruising and asking for more than the powertrain gives on its own: no friction braking
+    for v, nf in ((15.0, -400.), (1.5, 900.)):
+      self.setUp()
+      for _ in range(40):
+        _, pb = self.step(0.3 + nf / 1534., v, neutral_force=nf)
+      assert not pb, v
 
   def test_pcm_additions_cancelled(self):
     # whatever the PCM adds (its integrator wound up or dragging, its road-load and creep terms), the force request

@@ -54,6 +54,13 @@ LAUNCH_BOOST_FROM = 0.4  # m/s^2
 LAUNCH_BOOST_GAIN = 1.2
 LAUNCH_BOOST_MAX = 0.75  # m/s^2
 LAUNCH_BOOST_FADE = 1.0  # s
+# PERMIT_BRAKING (from the firmware, checked on logs): with it, the PCM enters brake mode as soon as the force it asks for is
+# 100 N below NEUTRAL_FORCE (the powertrain's own force: creep, or engine braking), and leaves 2 cycles after it's above;
+# without it, it leaves at once and asks for no less than NEUTRAL_FORCE - 600 N. We compare our predicted force (command +
+# the PCM's modelled additions) with the current NEUTRAL_FORCE, so the floored readback can never hold braking off
+PB_ON = 0.0  # m/s^2, predicted force - NEUTRAL_FORCE below which friction braking is permitted
+PB_OFF = 0.10  # m/s^2, above which it is withdrawn
+PCM_NO_BRAKE_FLOOR = 600.  # N below NEUTRAL_FORCE: the lowest force the PCM asks for while braking is not permitted
 
 # LKA limits
 # EPS faults if you apply torque while the steering rate is above 100 deg/s for too long
@@ -80,7 +87,6 @@ class CarController(CarControllerBase):
     self.pitch_hp = HighPassFilter(0.0, 0.25, 1.5, DT_CTRL)
     self.accel = 0
     self.accel_hist = [0.0, 0.0]       # ACCEL_CMDs sent two and one control cycles ago
-    self.pcm_offset = 0.0              # ACCEL_NET - ACCEL_CMD
     self.pcm_standstill_seen = False   # the PCM has reported its standstill since the car stopped
 
     self.pcm_model = (any(fw.ecu == Ecu.engine and fw.fwVersion in PCM_MODEL_FW for fw in CP.carFw) and
@@ -116,6 +122,8 @@ class CarController(CarControllerBase):
 
     if CS.pcm_acc_braking and not self.pcm_acc_braking:
       self.rebase = (CS.pcm_neutral_force - 100.) / PCM_MASS  # the PCM latches this when brake mode starts
+    elif not CS.out.cruiseState.enabled:  # disengaged, the PCM asks for NEUTRAL_FORCE - 50 N: read its rebase back
+      self.rebase = (CS.pcm_neutral_force - 50.) / PCM_MASS - CS.pcm_accel_net
     self.pcm_acc_braking = CS.pcm_acc_braking
     self.pcm_addition_jump |= self.pcm_acc_status == 11 and CS.pcm_acc_status == 8
     self.pcm_acc_status = CS.pcm_acc_status
@@ -234,14 +242,18 @@ class CarController(CarControllerBase):
         accel = actuators.accel
         standstill = CS.out.standstill
         launching = CC.longActive and not stopping and standstill and accel > 0.0  # until the wheels turn
-        self.pcm_offset = CS.pcm_accel_net - self.accel_hist[0]  # what the PCM adds to our command
 
         if self.pcm_model:
           v = CS.out.vEgo
           addition = CS.pcm_accel_net + self.rebase - self.accel_hist[0]
+          # with braking not permitted and less force asked for than the PCM's floor, the readback is that floor, not an addition
+          floor = (CS.pcm_neutral_force - PCM_NO_BRAKE_FLOOR) / PCM_MASS
+          at_floor = not self.permit_braking and (self.accel_hist[0] + self.pcm_addition < floor or
+                                                  abs(CS.pcm_accel_net + self.rebase - floor) < 0.005)
           if CC.longActive and not self.pcm_addition_jump:  # it moves slowly: faster readback changes are held off
-            step = PCM_ADDITION_RATE * DT_CTRL * 3
-            self.pcm_addition += float(np.clip(addition - self.pcm_addition, -step, step))
+            if not at_floor:
+              step = PCM_ADDITION_RATE * DT_CTRL * 3
+              self.pcm_addition += float(np.clip(addition - self.pcm_addition, -step, step))
           else:
             self.pcm_addition = addition
           self.pcm_addition_jump = False
@@ -253,7 +265,7 @@ class CarController(CarControllerBase):
           self.accel_req_hist.append(accel if CC.longActive else None)
           if not CC.longActive or standstill:
             self.accel_i = 0.0
-          elif delayed_req is not None:
+          elif delayed_req is not None and not at_floor:
             self.accel_i = float(np.clip(self.accel_i + ACCEL_KI * (delayed_req - a_ego_blended) * DT_CTRL * 3, -ACCEL_KI_LIMIT, ACCEL_KI_LIMIT))
 
           grade = float(np.clip(GRADE_SCALE * math.sin(self.pitch_lp.x) * ACCELERATION_DUE_TO_GRAVITY, -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
@@ -287,10 +299,22 @@ class CarController(CarControllerBase):
             pcm_accel_cmd = min(pcm_accel_cmd, STANDSTILL_ACCEL)
         pcm_accel_cmd = float(np.clip(pcm_accel_cmd, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
 
-        if launching:
+        if launching or (self.pcm_model and self.launch_moving_t is not None):
           self.permit_braking = False  # with it, a stopped car stays in brake mode
-        else:  # friction brakes are used iff PERMIT_BRAKING and ACCEL_NET < 0
-          self.permit_braking = stopping or not CC.longActive or standstill or pcm_accel_cmd + self.pcm_offset < 0.0
+        elif stopping or not CC.longActive or standstill:
+          self.permit_braking = True
+        elif self.pcm_model:
+          below_neutral = pcm_accel_cmd + self.pcm_addition - CS.pcm_neutral_force / PCM_MASS
+          if below_neutral < PB_ON or at_floor:
+            self.permit_braking = True
+          elif below_neutral > PB_OFF:
+            self.permit_braking = False
+        else:  # master's rule: on the request, with hysteresis
+          request = min(accel, pcm_accel_cmd)
+          if request < 0.2:
+            self.permit_braking = True
+          elif request > 0.3:
+            self.permit_braking = False
         self.accel_hist = [self.accel_hist[1], pcm_accel_cmd]
 
         main_accel_cmd = 0. if self.CP.flags & ToyotaFlags.SECOC.value else pcm_accel_cmd
