@@ -78,9 +78,9 @@ class TestFordSafetyBase(common.CarSafetyTest):
 
   def _reset_curvature_measurement(self, curvature, speed):
     for _ in range(6):
-      self._rx(self._speed_msg(speed))
-      self._rx(self._speed_msg_2(speed))
-      self._rx(self._yaw_rate_msg(curvature, speed))
+      self.assertTrue(self._rx(self._speed_msg(speed)))
+      self.assertTrue(self._rx(self._speed_msg_2(speed)))
+      self.assertTrue(self._rx(self._yaw_rate_msg(curvature, speed)))
 
   # Driver brake pedal
   def _user_brake_msg(self, brake: bool):
@@ -240,15 +240,15 @@ class TestFordSafetyBase(common.CarSafetyTest):
     for speed in (self.CURVATURE_ERROR_MIN_SPEED - 1,
                   self.CURVATURE_ERROR_MIN_SPEED + 1):
       max_curvature_can = self._get_max_curvature_can(speed)
-      for controls_allowed in (True, False):
-        for steer_control_enabled in (True, False):
-          for path_offset in path_offsets:
-            for path_angle in path_angles:
-              for curvature_rate in curvature_rates:
-                for curvature in curvatures:
+      for curvature in curvatures:
+        self._reset_curvature_measurement(curvature, speed)
+        for controls_allowed in (True, False):
+          for steer_control_enabled in (True, False):
+            for path_offset in path_offsets:
+              for path_angle in path_angles:
+                for curvature_rate in curvature_rates:
                   self.safety.set_controls_allowed(controls_allowed)
                   self._set_prev_desired_angle(curvature)
-                  self._reset_curvature_measurement(curvature, speed)
 
                   should_tx = path_offset == 0 and path_angle == 0 and curvature_rate == 0
                   # when request bit is 0, only allow curvature of 0 since the signal range
