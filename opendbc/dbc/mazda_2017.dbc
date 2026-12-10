@@ -92,7 +92,7 @@ BO_ 576 STEER_TORQUE: 8 XXX
  SG_ NEW_SIGNAL_3 : 47|1@0+ (1,0) [0|1] "" XXX
  SG_ SENSOR1 : 39|8@0+ (1,-128) [0|127] "" XXX
  SG_ STEER_TORQUE_MOTOR : 46|15@0- (0.1,0) [-3000|3000] "tbd" XXX
- SG_ NEW_SIGNAL_2 : 62|4@0+ (1,0) [0|31] "" XXX
+ SG_ COUNTER : 62|4@0+ (1,0) [0|15] "" XXX
  SG_ NEW_SIGNAL_4 : 15|8@0+ (1,0) [0|127] "" XXX
  SG_ STEER_TORQUE_SENSOR : 7|8@0+ (1,-127) [-85|85] "" XXX
 
@@ -419,7 +419,7 @@ BO_ 157 CRZ_BTNS: 8 XXX
  SG_ MODE_X : 14|1@0+ (1,0) [0|1] "" XXX
  SG_ MODE_Y_INV : 30|1@0+ (1,0) [0|1] "" XXX
  SG_ MODE_X_INV : 31|1@0+ (1,0) [0|1] "" XXX
- SG_ CTR : 29|4@0+ (1,0) [0|15] "" XXX
+ SG_ COUNTER : 29|4@0+ (1,0) [0|15] "" XXX
 
 BO_ 154 BLINK_INFO: 8 XXX
  SG_ LEFT_BLINK : 18|1@1+ (1,0) [0|3] "" XXX

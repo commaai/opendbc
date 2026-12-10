@@ -122,7 +122,7 @@ def create_button_cmd(packer, CP, counter, button):
       "BIT1": 1,
       "BIT2": 1,
       "BIT3": 1,
-      "CTR": (counter + 1) % 16,
+      "COUNTER": (counter + 1) % 16,
     }
 
     return packer.make_can_msg("CRZ_BTNS", 0, values)
