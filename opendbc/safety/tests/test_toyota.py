@@ -273,6 +273,23 @@ class TestToyotaAltBrakeSafety(TestToyotaSafetyTorque):
     self.skipTest("new_mc DBC has no STEERING_LTA")
 
 
+class TestToyotaAltBrakeSafetyAngle(TestToyotaSafetyAngle):
+
+  DBC = "toyota_new_mc_pt_generated"
+
+  @property
+  def SAFETY_PARAM(self):
+    return self.EPS_SCALE | ToyotaSafetyFlags.ALT_BRAKE | ToyotaSafetyFlags.LTA
+
+  def setUp(self):
+    super().setUp()
+    self.packer_lta = common.CANPackerSafety("toyota_nodsu_pt_generated")
+
+  def _lta_msg(self, req, req2, angle_cmd, torque_wind_down=100):
+    values = {"STEER_REQUEST": req, "STEER_REQUEST_2": req2, "STEER_ANGLE_CMD": angle_cmd, "TORQUE_WIND_DOWN": torque_wind_down}
+    return self.packer_lta.make_can_msg_safety("STEERING_LTA", 0, values)
+
+
 class TestToyotaStockLongitudinalBase(TestToyotaSafetyBase):
 
   TX_MSGS = TOYOTA_COMMON_TX_MSGS

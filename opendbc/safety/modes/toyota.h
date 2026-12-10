@@ -404,8 +404,15 @@ static safety_config toyota_init(uint16_t param) {
     static const RxCheck toyota_lta_rx_checks[] = {
       TOYOTA_RX_CHECKS(true)
     };
+    static const RxCheck toyota_lta_alt_brake_rx_checks[] = {
+      TOYOTA_ALT_BRAKE_RX_CHECKS(true)
+    };
 
-    SET_RX_CHECKS(toyota_lta_rx_checks, ret);
+    if (!safety_setup.toyota_alt_brake) {
+      SET_RX_CHECKS(toyota_lta_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(toyota_lta_alt_brake_rx_checks, ret);
+    }
   } else {
     static const RxCheck toyota_lka_rx_checks[] = {
       TOYOTA_RX_CHECKS(false)
