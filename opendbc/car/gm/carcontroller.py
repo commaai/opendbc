@@ -1,10 +1,12 @@
+import math
 import numpy as np
 from opendbc.can import CANPacker
-from opendbc.car import Bus, DT_CTRL, structs
+from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, structs
 from opendbc.car.lateral import apply_driver_steer_torque_limits
 from opendbc.car.gm import gmcan
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.gm.values import DBC, CanBus, CarControllerParams, CruiseButtons
+from opendbc.car.common.filter_simple import FirstOrderFilter
+from opendbc.car.gm.values import CAR, DBC, CanBus, CarControllerParams, CruiseButtons
 from opendbc.car.interfaces import CarControllerBase
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
@@ -17,6 +19,20 @@ CAMERA_CANCEL_DELAY_FRAMES = 10
 MIN_STEER_MSG_INTERVAL_MS = 15
 
 
+def get_bolt_gas_brake(accel: float, v_ego: float, pitch: float, params: CarControllerParams) -> tuple[float, int]:
+  # Blend in the highway road-load fit. At the coast point the Bolt needs zero drive torque.
+  blend = float(np.interp(v_ego, [15., 20.], [0., 1.]))
+  road_load = 0.08 + 0.24 * (min(v_ego, 36.) / 30.) ** 2
+  coast_accel = -blend * (road_load + 0.87 * ACCELERATION_DUE_TO_GRAVITY * math.sin(pitch))
+  if accel < coast_accel:
+    # Move brake onset with the coast point and retain the upper half of the brake curve.
+    brake = np.interp(accel, [params.ACCEL_MIN, params.ACCEL_MIN / 2, coast_accel], [params.MAX_BRAKE, params.MAX_BRAKE / 2, 0.])
+    return params.MAX_ACC_REGEN, int(round(brake))
+
+  torque_per_accel = (1. - blend) * params.MAX_GAS / params.ACCEL_MAX + blend * 620.  # Nm per m/s²
+  return min((accel - coast_accel) * torque_per_accel, params.MAX_GAS), 0
+
+
 class CarController(CarControllerBase):
   def __init__(self, dbc_names, CP):
     super().__init__(dbc_names, CP)
@@ -24,6 +40,7 @@ class CarController(CarControllerBase):
     self.apply_torque_last = 0
     self.apply_gas = 0
     self.apply_brake = 0
+    self.pitch = FirstOrderFilter(0., 0.5, 4 * DT_CTRL)
     self.last_steer_frame = 0
     self.last_button_frame = 0
     self.cancel_counter = 0
@@ -85,10 +102,15 @@ class CarController(CarControllerBase):
       # Gas/regen, brakes, and UI commands - all at 25Hz
       if self.frame % 4 == 0:
         stopping = actuators.longControlState == LongCtrlState.stopping
+        if self.CP.carFingerprint == CAR.CHEVROLET_BOLT_EUV:
+          pitch = CC.orientationNED[1] if len(CC.orientationNED) == 3 else 0.
+          self.pitch.update(float(np.clip(pitch, -0.06, 0.06)) if math.isfinite(pitch) else 0.)
         if not CC.longActive:
           # ASCM sends max regen when not enabled
           self.apply_gas = self.params.INACTIVE_REGEN
           self.apply_brake = 0
+        elif self.CP.carFingerprint == CAR.CHEVROLET_BOLT_EUV and actuators.longControlState == LongCtrlState.pid:
+          self.apply_gas, self.apply_brake = get_bolt_gas_brake(actuators.accel, CS.out.vEgo, self.pitch.x, self.params)
         else:
           self.apply_gas = float(np.interp(actuators.accel, self.params.GAS_LOOKUP_BP, self.params.GAS_LOOKUP_V))
           self.apply_brake = int(round(np.interp(actuators.accel, self.params.BRAKE_LOOKUP_BP, self.params.BRAKE_LOOKUP_V)))
