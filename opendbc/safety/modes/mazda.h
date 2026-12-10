@@ -39,6 +39,13 @@ static uint32_t mazda_compute_checksum(const CANPacket_t *msg) {
   return (0x93U - sum) & 0xFFU;
 }
 
+static bool mazda_get_quality_flag_valid(const CANPacket_t *msg) {
+  // only PEDALS checks it: each of its two brake switches is sent with an inverted copy
+  bool brake_a = GET_BIT(msg, 4U) != GET_BIT(msg, 15U);  // BRAKE_ON, BRAKE_ON_INV
+  bool brake_b = GET_BIT(msg, 6U) != GET_BIT(msg, 7U);   // BRAKE_ON_2_INV, BRAKE_ON_2
+  return brake_a && brake_b;
+}
+
 // track msgs coming from OP so that we know what CAM msgs to drop and what to forward
 static void mazda_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, MAZDA_ENGINE_DATA, MAZDA_MAIN)) {
@@ -115,7 +122,7 @@ static safety_config mazda_init(uint16_t param) {
     {.msg = {{MAZDA_CRZ_BTNS,     0, 8, 10U, .ignore_checksum = true, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{MAZDA_STEER_TORQUE, 0, 8, 83U, .ignore_checksum = true, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{MAZDA_ENGINE_DATA,  0, 8, 100U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-    {.msg = {{MAZDA_PEDALS,       0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{MAZDA_PEDALS,       0, 8, 50U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},
   };
 
   SAFETY_UNUSED(param);
@@ -129,6 +136,7 @@ static const safety_hooks mazda_hooks = {
   .get_counter = mazda_get_counter,
   .get_checksum = mazda_get_checksum,
   .compute_checksum = mazda_compute_checksum,
+  .get_quality_flag_valid = mazda_get_quality_flag_valid,
 };
 
 #endif  // SAFETY_MODES_MAZDA_H

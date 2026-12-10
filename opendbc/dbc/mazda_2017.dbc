@@ -759,6 +759,8 @@ BO_ 1177 RADAR_499_STATIC: 8 XXX
 
 
 CM_ SG_ 357 GEAR "13P, 26R, 13N, 24D";
+CM_ SG_ 357 BRAKE_ON "Brake switch A. BRAKE_ON_INV is its inverted copy, and bit 0 (no signal) a copy";
+CM_ SG_ 357 BRAKE_ON_2 "Brake switch B, trips slightly apart from switch A. BRAKE_ON_2_INV is its inverted copy";
 CM_ SG_ 605 PED_BRAKE "3: no brake, 4: brake";
 CM_ SG_ 605 BRAKE_WARNING "Flashing brake warning and audible alert for potential forward collision";
 CM_ SG_ 579 STEERING_ANGLE "steering angle aligns with 0.022 factor and -45.06 offset";
