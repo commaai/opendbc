@@ -1,3 +1,4 @@
+from dataclasses import dataclass, fields
 import math
 from collections import deque
 import numpy as np
@@ -88,6 +89,20 @@ ACCEL_KI_LIMIT = 1.0  # m/s^2
 # PERMIT_BRAKING hysteresis on (smooth_cmd_force - neutral_accel), relative to live NEUTRAL_FORCE
 PB_ON = -0.08  # m/s^2, slightly below the PCM's -100 N brake-entry line to avoid spurious arming in coast
 PB_OFF = 0.20  # m/s^2, above neutral force where friction braking permission is withdrawn
+
+# *** test hook (toyota-tune-test-only): the stop-and-go maneuver daemon validates its variant list against LongVariant.
+# This controller has no runtime variants, so every launch runs the default controller.
+@dataclass(frozen=True)
+class LongVariant:
+  name: str = 'default'
+
+  @staticmethod
+  def parse(d: dict) -> 'LongVariant':
+    unknown = set(d) - {f.name for f in fields(LongVariant)}
+    if unknown:
+      raise ValueError(f'unknown keys {sorted(unknown)}')
+    return LongVariant(**d)
+
 
 # LKA limits
 # EPS faults if you apply torque while the steering rate is above 100 deg/s for too long
