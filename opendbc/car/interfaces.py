@@ -270,6 +270,16 @@ class CarInterfaceBase(ABC):
     return ret
 
 
+@cache
+def _get_v_ego_kf_params():
+  A = ((1.0, DT_CTRL), (0.0, 1.0))
+  C = ((1.0, 0.0),)
+  Q = [[0.0, 0.0], [0.0, 100.0]]
+  R = 0.3
+  K = get_kalman_gain(DT_CTRL, np.array(A), np.array(C), np.array(Q), R)
+  return A, C[0], ((K[0][0],), (K[1][0],))
+
+
 class CarStateBase(ABC):
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
@@ -287,13 +297,8 @@ class CarStateBase(ABC):
     self.cluster_min_speed = 0.0  # min speed before dropping to 0
     self.secoc_key: bytes = b"00" * 16
 
-    Q = [[0.0, 0.0], [0.0, 100.0]]
-    R = 0.3
-    A = [[1.0, DT_CTRL], [0.0, 1.0]]
-    C = [[1.0, 0.0]]
-    x0=[[0.0], [0.0]]
-    K = get_kalman_gain(DT_CTRL, np.array(A), np.array(C), np.array(Q), R)
-    self.v_ego_kf = KF1D(x0=x0, A=A, C=C[0], K=K)
+    A, C, K = _get_v_ego_kf_params()
+    self.v_ego_kf = KF1D(x0=[[0.0], [0.0]], A=A, C=C, K=K)
 
   @abstractmethod
   def update(self, can_parsers) -> structs.CarState:
