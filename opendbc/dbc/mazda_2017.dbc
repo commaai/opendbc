@@ -291,8 +291,8 @@ BO_ 1078 HVAC: 8 XXX
 
 BO_ 1056 CHECK_AND_TEMP: 8 XXX
  SG_ NEW_SIGNAL_1 : 29|6@0+ (1,0) [0|255] "" XXX
- SG_ counter_or_GEAR : 15|8@0+ (1,0) [0|255] "" XXX
- SG_ CTR : 23|8@0+ (1,0) [0|255] "" XXX
+ SG_ DISTANCE_COUNTER : 15|8@0+ (1,0) [0|255] "" XXX
+ SG_ FUEL_USED_COUNTER : 23|8@0+ (1,0) [0|255] "" XXX
  SG_ STANDSTILL : 32|1@0+ (1,0) [0|255] "" XXX
  SG_ COOLANT_TEMP : 7|8@0+ (1,0) [0|255] "" XXX
  SG_ LOW_ENGINE_OIL_PRESSURE : 43|1@0+ (1,0) [0|1] "" XXX
@@ -678,8 +678,7 @@ BO_ 976 MSG_15: 8 XXX
 BO_ 155 MSG_14: 8 XXX
 
 BO_ 1267 MSG_10: 8 XXX
- SG_ NEW_SIGNAL_1 : 40|1@0+ (1,0) [0|16777215] "" XXX
- SG_ NEW_SIGNAL_2 : 42|1@0+ (1,0) [0|1] "" XXX
+ SG_ TRIP_A_FUEL_ECONOMY : 39|16@0+ (0.01,0) [0|655.35] "L/100km" XXX
 
 BO_ 305 NEW_MSG_6: 8 XXX
  SG_ NEW_SIGNAL_1 : 8|1@0+ (1,0) [0|255] "" XXX
@@ -724,6 +723,7 @@ BO_ 1154 MSG_08: 8 XXX
 BO_ 1139 MSG_13: 8 XXX
 
 BO_ 1270 MSG_16: 8 XXX
+ SG_ FUEL_LEVEL : 23|8@0+ (0.25,0) [0|63.75] "L" XXX
 
 BO_ 1272 MSG_17: 8 XXX
 
@@ -784,6 +784,10 @@ CM_ SG_ 552 GEAR_BOX "0 P, 14 R, 1 though 6 D for speeds, 15 Shift";
 CM_ SG_ 540 HANDS_ON_STEER_WARN "0 no warning, b warning";
 CM_ SG_ 540 DISTANCE_SETTING "Radar distance 0: disabled, 1: 4 bars, 2: 3 bars, 3: 2 bars, 4: 1 bar";
 CM_ SG_ 1143 REAR_CT_ALERT "Rear Cross Traffic Alert";
+CM_ SG_ 1056 DISTANCE_COUNTER "Distance driven, 0.2 m per count, wraps from 255 to 0. Still while stopped. Together with FUEL_USED_COUNTER it reproduces the cluster trip average to ~0.1 mpg";
+CM_ SG_ 1056 FUEL_USED_COUNTER "Fuel injected, ~0.199 mL per count (with DISTANCE_COUNTER at 0.2 m), wraps from 255 to 0. ~1.5 counts/s at idle, ~0 in deceleration fuel cut-off";
+CM_ SG_ 1270 FUEL_LEVEL "Fuel left in the tank, matches the fuel gauge. Moves in 0.25 L steps and tops out at 50 L (raw 200): a fuller tank still reads 50";
+CM_ SG_ 1267 TRIP_A_FUEL_ECONOMY "Trip A average fuel economy as the cluster shows it, recomputed once a minute. 655.34 (0xFFFE) after trip A is reset, until its first update";
 VAL_ 552 GEAR 1 "P" 2 "R" 3 "N" 4 "D" ;
 VAL_ 540 RADAR_HAS_LEAD 0 "NO LEAD" 1 "HAS LEAD" ;
 VAL_ 540 RADAR_LEAD_RELATIVE_DISTANCE 0 "NO LEAD" 1 "FARTHEST" 2 "4" 3 "3" 4 "2" 5 "NEAREST" ;
