@@ -23,6 +23,7 @@ class CarState(CarStateBase):
     self.lkas_hud = {}
     self.eps_steering = False
     self.eps_fault_frames = 0
+    self.eps_sat_frames = 0
     self.pcm_buttons_counter = 0
 
   def update(self, can_parsers) -> structs.CarState:
@@ -42,26 +43,32 @@ class CarState(CarStateBase):
     # whole kph; it reads 0 whenever WHEELSPEED_CLEAN is 0.
     ret.vEgoCluster = cp.vl["METER_SPEED"]["CLUSTER_SPEED"] * CV.KPH_TO_MS
 
-    # steering wheel
+    # steering wheel. steeringTorque is the driver's and steeringTorqueEps the motor's; these were
+    # the other way round, and the override thresholds were applied to STEER_MODULE_2's
+    # DRIVER_EPS_TORQUE, which does not see a steady hold (see the comment in values.py).
+    eps = cp.vl["STEERING_TORQUE"]
     ret.steeringAngleDeg = cp.vl["STEER_MODULE_2"]["STEER_ANGLE_2"]
-    ret.steeringTorque = cp.vl["STEERING_TORQUE"]["MAIN_TORQUE"]
-    ret.steeringTorqueEps = cp.vl["STEER_MODULE_2"]["DRIVER_EPS_TORQUE"]
-    ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorqueEps) > CCP.STEER_DRIVER_OVERRIDE, 5)
-    ret.steeringDisengage = abs(ret.steeringTorqueEps) > CCP.STEER_DRIVER_DISENGAGE
+    ret.steeringTorque = eps["DRIVER_TORQUE"]
+    ret.steeringTorqueEps = eps["MAIN_TORQUE"]
+    ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > CCP.STEER_DRIVER_OVERRIDE, 5)
+    ret.steeringDisengage = abs(ret.steeringTorque) > CCP.STEER_DRIVER_DISENGAGE
 
     # Whether the EPS is executing our angle command. LKS_PREPARED is 0 only while it is, so it is
     # not a fault flag on its own - it is also 1 whenever we aren't requesting - but the car
     # controller knows what it asked for and uses this to notice that the EPS has stopped.
-    eps = cp.vl["STEERING_TORQUE"]
     was_steering = self.eps_steering
     self.eps_steering = int(eps["LKS_PREPARED"]) == 0
 
-    # The driver overpowering the EPS looks like it dropping out of LKA with MAIN_TORQUE at its
-    # limit; a normal disengage drops out with MAIN_TORQUE at 0. Report that for 2 s so the driver
-    # is told steering is unavailable instead of being left to infer it from a saturation warning.
-    # This used to read the camera's LKAS_HUD_ADAS.LKAS_STATE, which is stuck at 0 on the observed
-    # firmware (17157/17157 samples over one drive), so no fault was ever reported.
-    if was_steering and not self.eps_steering and abs(eps["MAIN_TORQUE"]) >= CCP.EPS_TORQUE_SATURATED:
+    # The driver overpowering the EPS looks like it dropping out of LKA having been at its
+    # MAIN_TORQUE limit; a normal disengage drops out with MAIN_TORQUE at 0. Report that for 2 s so
+    # the driver is told steering is unavailable rather than inferring it from a saturation warning.
+    # The EPS zeroes MAIN_TORQUE as it drops out, so the saturation is only visible in the frames
+    # before the transition and has to be held: testing it on the transition frame, as this first
+    # did, fired on 0 of 335969 samples over a drive that contained four such drop-outs.
+    if abs(ret.steeringTorqueEps) >= CCP.EPS_TORQUE_SATURATED:
+      self.eps_sat_frames = CCP.EPS_SAT_HOLD_FRAMES
+    self.eps_sat_frames = max(self.eps_sat_frames - 1, 0)
+    if was_steering and not self.eps_steering and self.eps_sat_frames > 0:
       self.eps_fault_frames = CCP.EPS_FAULT_HOLD_FRAMES
     self.eps_fault_frames = max(self.eps_fault_frames - 1, 0)
     ret.steerFaultTemporary = self.eps_fault_frames > 0

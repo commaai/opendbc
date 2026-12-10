@@ -20,7 +20,8 @@ class CarControllerParams:
   # then on while the wheel sits 15-26 deg past it. A disengage/re-engage does not clear the latch.
   # MAIN_TORQUE also reaches its limit while the EPS is still steering (0.35% of samples over one
   # drive), so only dropping out of LKA *while* saturated identifies a driver override.
-  EPS_TORQUE_SATURATED = 299
+  EPS_TORQUE_SATURATED = 290
+  EPS_SAT_HOLD_FRAMES = 50     # MAIN_TORQUE is zeroed as the EPS drops out, so hold the peak 0.5 s
   EPS_FAULT_HOLD_FRAMES = 200  # report the fault for 2 s; self-clearing so it cannot wedge
 
   # If the EPS is not executing after this long, cut STEER_REQ for a beat to give it a chance to
@@ -44,8 +45,21 @@ class CarControllerParams:
     MAX_ANGLE_RATE=5,  # deg/20ms frame
   )
 
-  STEER_DRIVER_OVERRIDE = 10   # EPS torque threshold for soft override
-  STEER_DRIVER_DISENGAGE = 30  # EPS torque threshold for hard disengage
+  # Driver torque is STEERING_TORQUE.DRIVER_TORQUE (0x1FC, signed, 0.1 Nm) - the EPS's torsion-bar
+  # equivalent, which is what every other brand derives steeringPressed from. This used to read
+  # STEER_MODULE_2.DRIVER_EPS_TORQUE, which only responds to fast input, not to a steady hold:
+  # over one drive it saw 16% of the frames where the EPS was pinned at its torque limit fighting
+  # the driver, and 1.4% of them at the disengage threshold, so openpilot kept steering into the
+  # driver. |DRIVER_TORQUE| > 20 caught 100% of those frames (p50 = 30) against a 1.7% background
+  # rate in ordinary driving.
+  # Thresholds are in the DBC's scaled units (the signal is declared 0.1 "Nm"/LSB, though a hold
+  # reads 27-30, so the declared unit looks wrong - treat them as scaled counts). The safety code
+  # reads the raw field and so uses 10x these values.
+  # The disengage threshold caught 100% of the frames where the EPS sat pinned at its torque limit
+  # (|DRIVER_TORQUE| p10 26, p50 30); 25 would have caught 95%, and leaving the EPS in a 1.5 s
+  # tug-of-war with the driver is what latches it out of LKA.
+  STEER_DRIVER_OVERRIDE = 12   # hands on the wheel: report an override
+  STEER_DRIVER_DISENGAGE = 20  # the driver is taking the wheel: disengage
 
 
 @dataclass

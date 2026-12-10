@@ -75,26 +75,29 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     return self.packer.make_can_msg_safety("DRIVE_STATE", self.MAIN_BUS, values)
 
   def _driver_torque_msg(self, torque: int):
-    values = {"STEER_ANGLE_2": 0, "DRIVER_EPS_TORQUE": torque}
-    return self.packer.make_can_msg_safety("STEER_MODULE_2", self.MAIN_BUS, values)
+    values = {"DRIVER_TORQUE": torque}
+    return self.packer.make_can_msg_safety("STEERING_TORQUE", self.MAIN_BUS, values)
 
   def test_steering_wheel_disengage(self):
-    # DRIVER_EPS_TORQUE is the column sensor as an unsigned magnitude. Past the threshold the
-    # driver has taken the wheel, and openpilot must not recover until controls are re-enabled.
+    # DRIVER_TORQUE is the EPS's signed driver torque in 0.1 Nm. Past the threshold in either
+    # direction the driver has taken the wheel, and openpilot must not recover until controls are
+    # re-enabled. Both signs matter: the driver pushing against the command is the common case.
     threshold = CarControllerParams.STEER_DRIVER_DISENGAGE
-    for torque in range(threshold + 10):
-      with self.subTest(torque=torque):
-        self.safety.set_controls_allowed(True)
-        should_disengage = torque > threshold
+    for sign in (-1, 1):
+      for mag in range(threshold + 10):
+        torque = sign * mag
+        with self.subTest(torque=torque):
+          self.safety.set_controls_allowed(True)
+          should_disengage = mag > threshold
 
-        self.assertTrue(self._rx(self._driver_torque_msg(torque)))
-        self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
-        self.assertEqual(should_disengage, self.safety.get_steering_disengage_prev())
+          self.assertTrue(self._rx(self._driver_torque_msg(torque)))
+          self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
+          self.assertEqual(should_disengage, self.safety.get_steering_disengage_prev())
 
-        # releasing the wheel must not re-enable controls
-        self.assertTrue(self._rx(self._driver_torque_msg(0)))
-        self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
-        self.assertFalse(self.safety.get_steering_disengage_prev())
+          # releasing the wheel must not re-enable controls
+          self.assertTrue(self._rx(self._driver_torque_msg(0)))
+          self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
+          self.assertFalse(self.safety.get_steering_disengage_prev())
 
   def test_cruise_states(self):
     for state in range(8):
