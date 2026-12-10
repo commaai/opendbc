@@ -1,10 +1,14 @@
+import math
+
 from opendbc.can import CANDefine, CANParser
-from opendbc.car import Bus, create_button_events, structs
+from opendbc.car import Bus, create_button_events, structs, uds
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
+from opendbc.car.mazda.radar_session import RADAR_CONFIRM_SILENCE, RADAR_STOCK_FRESH, RadarSession
 from opendbc.car.mazda.values import DBC, LKAS_LIMITS
 
 ButtonType = structs.CarState.ButtonEvent.Type
+CAMERA_FRESH_FRAMES = 150  # CAM_LANEINFO is about 2 Hz
 
 
 class CarState(CarStateBase):
@@ -21,6 +25,12 @@ class CarState(CarStateBase):
     self.distance_button = 0
     self.accel_button = 0
     self.decel_button = 0
+
+    self.radar = RadarSession()
+    self.radar_age = RADAR_STOCK_FRESH
+    self.main_bus_age = RADAR_STOCK_FRESH
+    self.camera_age = CAMERA_FRESH_FRAMES
+    self.camera_ready = False
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -77,11 +87,18 @@ class CarState(CarStateBase):
     else:
       self.lkas_allowed_speed = True
 
-    # TODO: the signal used for available seems to be the adaptive cruise signal, instead of the main on
-    #       it should be used for carState.cruiseState.nonAdaptive instead
-    ret.cruiseState.available = cp.vl["CRZ_CTRL"]["CRZ_AVAILABLE"] == 1
-    ret.cruiseState.enabled = cp.vl["CRZ_CTRL"]["CRZ_ACTIVE"] == 1
-    ret.cruiseState.standstill = cp.vl["PEDALS"]["STANDSTILL"] == 1
+    if self.CP.openpilotLongitudinalControl:
+      self.update_radar_state(cp, cp_cam)
+      ret.cruiseState.available = self.radar_ready and self.cruise_armed
+      ret.cruiseState.enabled = self.radar_ready and self.cruise_engaged
+      # PEDALS.STANDSTILL is wheel standstill. The planner must be able to leave stopping before the car moves.
+      ret.accFaulted = self.radar.failed or (self.radar.replacing and self.radar_age == 0)
+    else:
+      # TODO: the signal used for available seems to be the adaptive cruise signal, instead of the main on
+      #       it should be used for carState.cruiseState.nonAdaptive instead
+      ret.cruiseState.available = cp.vl["CRZ_CTRL"]["CRZ_AVAILABLE"] == 1
+      ret.cruiseState.enabled = cp.vl["CRZ_CTRL"]["CRZ_ACTIVE"] == 1
+      ret.cruiseState.standstill = cp.vl["PEDALS"]["STANDSTILL"] == 1
     ret.cruiseState.speed = cp.vl["CRZ_EVENTS"]["CRZ_SPEED"] * CV.KPH_TO_MS
 
     # stock lkas should be on
@@ -125,9 +142,33 @@ class CarState(CarStateBase):
 
     return ret
 
+  def update_radar_state(self, cp, cp_cam):
+    self.radar_age = 0 if cp.vl_all["CRZ_INFO"]["CTR"] or cp.vl_all["CRZ_CTRL"]["CRZ_ACTIVE"] else self.radar_age + 1
+    self.main_bus_age = 0 if cp.vl_all["ENGINE_DATA"]["SPEED"] else self.main_bus_age + 1
+    self.camera_age = 0 if cp_cam.vl_all["CAM_LANEINFO"]["NO_ERR_BIT"] else self.camera_age + 1
+    camera = cp_cam.vl["CAM_LANEINFO"]
+    camera_fresh = self.camera_age < CAMERA_FRESH_FRAMES
+    self.camera_ready = camera_fresh and not (camera["NO_ERR_BIT"] or camera["ERR_BIT"])
+    self.hbc_request = camera_fresh and bool(camera["BIT2"])
+
+    self.radar_response = None
+    response = cp.vl_all["RADAR_UDS_RESPONSE"]
+    for pci, sid, sub, nrc in zip(response["PCI"], response["SID"], response["SUB"], response["NRC"], strict=True):
+      if pci == 6 and sid == 0x50 and sub == uds.SESSION_TYPE.PROGRAMMING:
+        self.radar_response = True
+      elif pci == 3 and sid == 0x7f and sub == uds.SERVICE_TYPE.DIAGNOSTIC_SESSION_CONTROL and nrc != 0x78:
+        self.radar_response = False
+
+    self.cruise_engaged = bool(cp.vl["PEDALS"]["ACC_ACTIVE"])
+    self.cruise_armed = self.cruise_engaged or bool(cp.vl["PEDALS"]["ACC_OFF"])
+    self.radar_ready = self.radar.replacing and self.radar_age >= RADAR_CONFIRM_SILENCE and self.main_bus_age < RADAR_STOCK_FRESH
+    self.body_hold = cp.vl["EPB"]["HOLD_STATE"] == 3 or bool(cp.vl["GEAR"]["BRAKE_HOLD"])
+
   @staticmethod
   def get_can_parsers(CP):
+    pt_messages = [("CRZ_INFO", math.nan), ("CRZ_CTRL", math.nan), ("RADAR_UDS_RESPONSE", math.nan)] if CP.openpilotLongitudinalControl else []
+    cam_messages = [("CAM_LANEINFO", 2)] if CP.openpilotLongitudinalControl else []
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
+      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_messages, 2),
     }
