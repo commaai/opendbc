@@ -1154,6 +1154,10 @@ class SafetyTest(SafetyTestBase):
             if attr == 'TestVolkswagenMqbLongSafety' and current_test.startswith('TestHondaBoschRadarless'):
               tx = list(filter(lambda m: m[0] not in [0x30c, ], tx))
 
+            # comma body (5 bytes) and Toyota TSS3 cruise display (8 bytes) overlap on 0x251
+            if attr == 'TestBody' and current_test == 'TestToyotaTss3Safety':
+              tx = list(filter(lambda m: m[0] not in [0x251, ], tx))
+
             # TODO: Temporary, should be fixed in panda firmware, safety_honda.h
             if attr.startswith('TestHonda'):
               # exceptions for common msgs across different hondas
