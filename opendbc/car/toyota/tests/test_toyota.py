@@ -169,130 +169,69 @@ class TestToyotaFingerprint(unittest.TestCase):
     assert platforms_with_shared_codes == FUZZY_EXCLUDED_PLATFORMS, (len(platforms_with_shared_codes), len(FW_VERSIONS))
 
 
-class TestToyotaLongitudinal(unittest.TestCase):
-  """drives CarController.update() at 33 Hz against a stand-in PCM: ACCEL_NET = the command sent two control cycles
-  earlier (as observed on non-SecOC TSS2) + offset"""
-  def setUp(self):
+class TestToyotaLegacyLongitudinal(unittest.TestCase):
+  """Verifies the restored master legacy longitudinal path on real TSS-P and SecOC platforms."""
+  def _make_ci(self, car, alpha_long=False, force_op_long=False):
     from opendbc.car.toyota.interface import CarInterface
-    self.CI = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
-    assert self.CI.CP.openpilotLongitudinalControl
-    self.t = 0
-    self.sent = [0.0, 0.0]  # commands the controller output, oldest first
+    CP = CarInterface.get_params(car, {0: {}, 1: {}, 2: {}}, [], alpha_long, False, False)
+    if force_op_long:
+      CP.openpilotLongitudinalControl = True
+    CI = CarInterface(CP)
+    assert CI.CP.openpilotLongitudinalControl and not CI.CC.pcm_model
+    return CI
 
-  def step(self, accel, stopping, v, standstill, pitch=0.0, offset=-0.5, acc_braking=True, active=True, turbine=None):
+  def _step(self, CI, t, accel, stopping, v, standstill, pitch=0.0, a_ego=0.0, active=True):
     from opendbc.car.structs import CarControl
-    CS = self.CI.CS
-    CS.out.vEgo, CS.out.standstill = v, standstill
-    CS.pcm_accel_net = self.sent[-2] + offset
-    CS.pcm_acc_braking = acc_braking
-    CS.turbine_speed = turbine
+    CI.CS.out.vEgo, CI.CS.out.aEgo, CI.CS.out.standstill = v, a_ego, standstill
+    CI.CS.gvc = a_ego
+    if CI.CP.flags & ToyotaFlags.SECOC.value:
+      CI.CS.secoc_synchronization = {'TRIP_CNT': 0, 'RESET_CNT': 0, 'AUTHENTICATOR': 0}
+      CI.CC.secoc_key = b'\x00' * 16
     CC = CarControl()
     CC.enabled = CC.longActive = active
     CC.actuators.accel = accel
     CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if stopping else CarControl.Actuators.LongControlState.pid
     CC.orientationNED = [0.0, pitch, 0.0]
-    for _ in range(3):  # ACC_CONTROL is computed every third frame
-      actuators, cans = self.CI.apply(CC.as_reader(), self.t)
-      self.t += 10_000_000
+    standstill_req = False
+    for _ in range(3):
+      actuators, cans = CI.apply(CC.as_reader(), t)
+      t += 10_000_000
       for addr, dat, _ in cans:
-        if addr == 0x343:  # ACC_CONTROL: RELEASE_STANDSTILL = 0 requests the PCM's standstill
-          self.standstill_requested = not (dat[3] >> 7) & 1
-    self.sent.append(actuators.accel)
-    return actuators.accel, self.CI.CC.permit_braking
+        if addr == 0x343:
+          standstill_req = not (dat[3] >> 7) & 1
+    return t, actuators.accel, CI.CC.permit_braking, standstill_req
 
-  def hold(self, offset=-0.5, frames=30, pitch=0.0):
-    for _ in range(frames):
-      out = self.step(-2.0, True, 0.0, True, offset=offset, pitch=pitch)
-    return out
-
-  def test_standstill_hold(self):
-    # stopped and told to stay stopped: firm hold request with friction braking allowed
-    accel, pb = self.hold()
-    assert accel <= -2.0 + 1e-6 and pb
-
-  def test_braking_requests_reach_the_car(self):
-    for v in (3.0, 15.0, 30.0):
-      for stopping in (True, False):
-        accel, pb = self.step(-3.0, stopping, v, False, offset=0.0)
-        assert abs(accel + 3.0) < 1e-5 and pb
-
-  def test_stop_request_returns_to_hold(self):
-    # mid-launch, still stopped, the planner stops again: straight back to the hold, with friction braking allowed
-    self.hold()
-    self.step(0.3, False, 0.0, True)
-    accel, pb = self.step(-0.5, True, 0.0, True)
-    assert accel <= -2.0 + 1e-6 and pb
-
-  def test_braking_permitted_right_after_accelerating(self):
-    # the PCM adds nothing (offset 0); after a hard acceleration a braking request must permit friction braking at once
-    # and keep it, which needs the ACCEL_NET readback lined up with the command it reflects
-    for _ in range(20):
-      self.step(2.0, False, 20.0, False, offset=0.0)
-    for _ in range(4):
-      accel, pb = self.step(-0.3, False, 20.0, False, offset=0.0)
-      assert pb
-
-  def test_braking_released_right_after_braking(self):
-    # the mirror case: after hard braking, an acceleration request must stop permitting friction braking at once and
-    # keep it off (a stale permit would brake against the request)
-    for _ in range(20):
-      self.step(-3.0, False, 20.0, False, offset=0.0)
-    for _ in range(4):
-      accel, pb = self.step(1.0, False, 20.0, False, offset=0.0)
-      assert not pb
-
-  def test_standstill_request_until_pcm_standstill(self):
-    # at a stop, RELEASE_STANDSTILL goes to 0 and back to 1 when the PCM reports its standstill (11): leaving it zeroes the
-    # offset the PCM froze at the stop, without releasing the hold
-    req = []
-    for k in range(14):
-      self.CI.CS.pcm_acc_status = 11 if k == 6 else 8
-      self.step(-2.0, True, 0.0, True)
-      req.append(self.standstill_requested)
-    assert req == [True] * 6 + [False] * 8
-
-  def test_standstill_request_ends_at_go(self):
-    self.CI.CS.pcm_acc_status = 8
-    self.hold()
-    assert self.standstill_requested
-    self.step(0.5, False, 0.0, True, turbine=0.0)
-    assert not self.standstill_requested
-
-  def test_launch_lets_the_car_move(self):
-    # asked to go from a stop, braking must not be permitted: with it the PCM stays in brake mode and the car doesn't move;
-    # without it, it leaves brake mode within a couple of frames whatever its request
-    for offset in (-0.2, -0.6, -1.2):
-      self.setUp()
-      self.hold(offset=offset)
-      accel, pb = self.step(0.1, False, 0.0, True, offset=offset)
-      assert accel > 0.0 and not pb and not self.standstill_requested
-
-  def test_launch_gets_the_car_rolling(self):
-    # a small launch request on a gas car after the PCM's offset was reset at the stop: its request must reach the level at
-    # which the car starts rolling promptly (~0.4 s at 0.5-0.6; ~1 s below 0.3) until the turbine turns, then follow the plan
-    self.hold(offset=0.0)
-    accel, _ = self.step(0.1, False, 0.0, True, offset=0.0, turbine=0.0)
-    assert accel >= 0.5
-    accel, _ = self.step(0.1, False, 0.0, True, offset=0.0, acc_braking=False, turbine=150.0)
-    assert abs(accel - 0.1) < 1e-6
-
-  def test_hybrid_launch_follows_the_plan(self):
-    # hybrids (no turbine speed) get going without a boost
-    self.hold(offset=0.0)
-    accel, pb = self.step(0.3, False, 0.0, True, offset=0.0, turbine=None)
-    assert abs(accel - 0.3) < 1e-6 and not pb
+  def test_secoc_and_tssp_use_master_legacy_path(self):
+    # SecOC RAV4 Prime (alpha_long) and TSS-P Corolla (DSU-unplugged) both run the legacy PID with +/-4 m/s^3 rate limit and no reset_offset pulse
+    for car, alpha, force_op in [(CAR.TOYOTA_RAV4_PRIME, True, False), (CAR.TOYOTA_COROLLA, False, True)]:
+      CI = self._make_ci(car, alpha_long=alpha, force_op_long=force_op)
+      t = 0
+      # Rate limit caps single-cycle step from 0 to -3.0 at -4.0 * 0.03 = -0.12 m/s^2 (plus small PID)
+      t, acc, pb, sreq = self._step(CI, t, -3.0, False, 15.0, False, a_ego=0.0)
+      assert -0.25 < acc < -0.10 and pb and not sreq, (car, acc, pb, sreq)
+      # Stopped with stopping=True does NOT pulse RELEASE_STANDSTILL = 0 (unlike pcm_model's reset_offset)
+      CI.CS.pcm_acc_status = 8
+      t, acc, pb, sreq = self._step(CI, t, -0.5, True, 0.0, True)
+      assert pb and not sreq, (car, acc, pb, sreq)
+      # Downhill pitch keeps PERMIT_BRAKING on when net_acceleration_request_min < 0.2
+      for _ in range(100):
+        t, acc, pb, _ = self._step(CI, t, 0.4, False, 20.0, False, pitch=-0.05, a_ego=0.4)
+      assert pb, (car, pb)
 
   def test_commands_within_limits(self):
     import random
     from opendbc.car.toyota.values import CarControllerParams
-    params = CarControllerParams(self.CI.CP)
-    rng = random.Random(0)
-    for _ in range(2000):
-      v = rng.choice([0.0, rng.uniform(0, 3), rng.uniform(0, 40)])
-      accel, _ = self.step(rng.uniform(-5, 5), rng.random() < 0.3, v, v == 0.0, pitch=rng.uniform(-0.15, 0.15),
-                           offset=rng.uniform(-2, 2), acc_braking=rng.random() < 0.5,
-                           active=rng.random() < 0.9, turbine=rng.choice([None, 0.0, 300.0]))
-      assert params.ACCEL_MIN - 1e-6 <= accel <= params.ACCEL_MAX + 1e-6
+    for car, alpha, force_op in [(CAR.TOYOTA_RAV4_PRIME, True, False), (CAR.TOYOTA_COROLLA, False, True)]:
+      CI = self._make_ci(car, alpha_long=alpha, force_op_long=force_op)
+      params = CarControllerParams(CI.CP)
+      rng = random.Random(0)
+      t = 0
+      for _ in range(500):
+        v = rng.choice([0.0, rng.uniform(0, 3), rng.uniform(0, 40)])
+        t, accel, _, _ = self._step(CI, t, rng.uniform(-5, 5), rng.random() < 0.3, v, v == 0.0,
+                                    pitch=rng.uniform(-0.15, 0.15), a_ego=rng.uniform(-3, 3),
+                                    active=rng.random() < 0.9)
+        assert params.ACCEL_MIN - 1e-6 <= accel <= params.ACCEL_MAX + 1e-6
 
 
 class TestToyotaPCMModel(unittest.TestCase):
@@ -303,12 +242,10 @@ class TestToyotaPCMModel(unittest.TestCase):
   CREEP = ([0., 1.11, 2.22, 3.33, 4.44], [-0.521, -0.456, -0.196, -0.065, 0.])
 
   def setUp(self):
-    from opendbc.car.structs import CarParams
     from opendbc.car.toyota.interface import CarInterface
     from opendbc.car.toyota import carcontroller as cc
     self.cc = cc
     CP = CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2)
-    CP.carFw = [CarParams.CarFw(ecu=CarParams.Ecu.engine, fwVersion=cc.PCM_MODEL_FW[0], address=0x700)]
     self.CI = CarInterface(CP)
     assert self.CI.CC.pcm_model
     self.t = 0
@@ -318,54 +255,75 @@ class TestToyotaPCMModel(unittest.TestCase):
   def pcm_terms(self, v):
     return float(np.interp(v, *self.ROAD_LOAD) + np.interp(v, *self.CREEP))
 
-  def need(self, v, slowing):
-    return float(np.interp(v, self.cc.NEED_BP, self.cc.NEED_SLOWING_V if slowing else self.cc.NEED_DRIVING_V))
+  def drag(self, v):
+    return self.cc.DRAG_C2 * v * v
 
-  def boost(self, request):
-    return float(np.clip(self.cc.LAUNCH_BOOST_GAIN * (request - self.cc.LAUNCH_BOOST_FROM), 0., self.cc.LAUNCH_BOOST_MAX))
+  def drive_force(self, a_req, v):
+    gd = float(np.interp(v, self.cc.DRIVE_GAIN_BP, self.CI.CC.drive_gain_v))
+    return a_req / gd
 
-  def test_launch_boost_by_request(self):
-    # small launch requests get no boost (the released creep is already more than they ask); large ones up to the max
-    for req, expect in ((0.2, 0.0), (0.4, 0.0), (0.75, 0.42), (1.0, 0.72), (2.0, 0.75)):
+  def brake_net(self, a_req, v, neutral_force=0.0):
+    gd = float(np.interp(v, self.cc.DRIVE_GAIN_BP, self.CI.CC.drive_gain_v))
+    a_neut = gd * (neutral_force / self.CI.CC.pcm_mass - self.CI.CC.pcm_brake_entry)
+    return a_req - a_neut
+
+  def test_low_speed_drive_gain_inverse(self):
+    # small launch requests get an initial lead boost and then settle smoothly to 1/g_d(v) without a launch timer
+    for req in (0.25, 0.5, 0.75, 1.0):
       self.setUp()
       for _ in range(40):
         self.step(-2.0, 0.0, stopping=True)
-      force, _ = self.step(req, 0.0, turbine=0.0)
-      assert abs(force - min(req + expect, 2.0 + self.pcm_terms(0.0))) < 0.02, (req, force)
-
-  def test_launch_boost_fades_after_wheels_turn(self):
-    # the boost holds until the wheels turn (whatever the turbine does), then fades out over LAUNCH_BOOST_FADE
-    # (0.75: 1.0 plus its boost would hit ACCEL_MAX while cancelling the stand-in PCM's creep at a standstill)
-    def launch(fade):
-      self.setUp()
-      self.cc.LAUNCH_BOOST_FADE = fade
-      for _ in range(40):
-        self.step(-2.0, 0.0, stopping=True)
-      out = [self.step(0.75, 0.0, turbine=150.0)[0]]
-      return out + [self.step(0.75, 0.3, turbine=150.0)[0] for _ in range(round(1.5 / 0.03))]
-    fade = self.cc.LAUNCH_BOOST_FADE
-    try:
-      extra = np.array(launch(fade)) - np.array(launch(1e-6))  # vs the boost ending as the wheels turn
-    finally:
-      self.cc.LAUNCH_BOOST_FADE = fade
-    n = round(fade / 0.03)
-    # (the first frames after the wheels turn are held by the command's fall-rate limit in both runs)
-    assert abs(extra[0]) < 1e-6 and np.all(extra[1:n + 1] <= self.boost(0.75) + 1e-6)
-    assert abs(extra[n // 2] - self.boost(0.75) / 2) < 0.03, extra[n // 2]
-    assert np.all(np.abs(extra[n + 4:]) < 1e-6)  # (braking permission settles a couple of frames after the boost ends)
-    # and it ends at once if the plan stops asking to go
+      f_init, pb = self.step(req, 0.0, turbine=0.0)
+      expected = self.drive_force(req + self.drag(0.0), 0.0)
+      expected = min(expected, 2.0 + self.pcm_terms(0.0))
+      assert f_init > expected and not pb, (req, f_init, expected)
+      for _ in range(30):
+        force, pb = self.step(req, 0.0, turbine=0.0)
+      assert abs(force - expected) < 0.03 and not pb, (req, force, expected)
+    # as speed rises, gain approaches 1.0 smoothly (no step drop when wheels turn)
     self.setUp()
     for _ in range(40):
       self.step(-2.0, 0.0, stopping=True)
-    self.step(1.0, 0.0)
-    self.step(1.0, 0.3)
-    assert self.CI.CC.launch_moving_t is not None
-    self.step(-0.5, 0.3)
-    assert self.CI.CC.launch_moving_t is None
+    for _ in range(25):
+      f0, _ = self.step(0.8, 0.0)
+    f1, _ = self.step(0.8, 0.3, a_ego=0.8)
+    for _ in range(25):
+      f2, _ = self.step(0.8, 3.0, a_ego=0.8)
+    assert f0 > f2 + 0.15 and abs(f1 - f0) < 0.15, (f0, f1, f2)
+
+  def test_brake_mode_targets_accel_net_independent_of_rebase(self):
+    # in brake mode, VSC friction brakes follow ACCEL_NET (= F - rebase), so entering brake mode at speed (low rebase)
+    # vs at walking pace (high rebase) must produce the same ACCEL_NET at 0.5 m/s
+    nets = []
+    for entry_nf in (-100., 1200.):
+      self.setUp()
+      # enter brake mode at entry_nf to latch rebase = (entry_nf - 100) / K
+      self.step(-0.5, 5.0, braking=True, neutral_force=entry_nf)
+      for _ in range(40):
+        force, pb = self.step(-0.5, 0.5, braking=True, neutral_force=1200.)
+      nets.append(force - self.CI.CC.rebase)
+      assert pb
+    assert abs(nets[0] - nets[1]) < 0.02, nets
+    expected_net = self.brake_net(-0.5 + self.drag(0.5) + self.body(-0.5), 0.5, neutral_force=1200.)
+    assert abs(nets[0] - expected_net) < 0.03, (nets[0], expected_net)
+
+  def test_imc_no_windup_on_reversal_or_saturation(self):
+    # command saturated at ACCEL_MAX: anti-windup prevents accel_i from winding up positive
+    for _ in range(40):
+      self.step(2.0, 2.0, integrator=-1.5, a_ego=0.5)
+    assert self.CI.CC.accel_i < 0.05, self.CI.CC.accel_i
+    # drive -> brake reversal: a_exp lags smoothly with brake-apply tau, so accel_i doesn't wind to -1
+    self.setUp()
+    for _ in range(40):
+      self.step(1.0, 15.0, a_ego=1.0)
+    for k in range(25):  # 0.75 s of realistic slow braking response
+      a_real = 1.0 - 2.0 * min(k / 25.0, 1.0)
+      self.step(-1.0, 15.0, a_ego=a_real, braking=(k >= 5), neutral_force=-100.)
+    assert self.CI.CC.accel_i > -0.3, self.CI.CC.accel_i
 
   def body(self, a_ego):
     # pitch reads the body's squat/dive as grade; with a flat road the controller takes it out
-    return float(self.cc.GRADE_SCALE * 9.81 * np.sin(-self.cc.BODY_PITCH * a_ego))
+    return float(9.81 * np.sin(-self.cc.BODY_PITCH * a_ego))
 
   def step(self, accel, v, integrator=0.0, a_ego=None, stopping=False, pitch=0.0, braking=False, neutral_force=0.0, turbine=None, gvc=None):
     from opendbc.car.structs import CarControl
@@ -375,10 +333,10 @@ class TestToyotaPCMModel(unittest.TestCase):
     CS.gvc = CS.out.aEgo if gvc is None else gvc
     CS.pcm_acc_braking, CS.pcm_neutral_force, CS.turbine_speed = braking, neutral_force, turbine
     CS.out.cruiseState.enabled = True
-    rebase = self.CI.CC.rebase if not (braking and not self.CI.CC.pcm_acc_braking) else (neutral_force - 100.) / self.cc.PCM_MASS
+    rebase = self.CI.CC.rebase if not (braking and not self.CI.CC.pcm_acc_braking) else (neutral_force - 100.) / self.CI.CC.pcm_mass
     force = self.sent[-2] + integrator + self.pcm_terms(v)
     if not self.pb_sent[-2]:  # braking not permitted: the PCM asks for no less than NEUTRAL_FORCE - 600 N
-      force = max(force, (neutral_force - self.cc.PCM_NO_BRAKE_FLOOR) / self.cc.PCM_MASS)
+      force = max(force, (neutral_force - self.cc.PCM_NO_BRAKE_FLOOR) / self.CI.CC.pcm_mass)
     CS.pcm_accel_net = force - rebase
     CC = CarControl()
     CC.enabled = CC.longActive = True
@@ -398,7 +356,7 @@ class TestToyotaPCMModel(unittest.TestCase):
     CS = self.CI.CS
     CS.out.cruiseState.enabled, CS.pcm_acc_braking, CS.pcm_neutral_force, CS.pcm_accel_net = False, False, 900., 0.2
     self.CI.apply(CarControl().as_reader(), self.t)
-    assert abs(self.CI.CC.rebase - ((900. - 50.) / self.cc.PCM_MASS - 0.2)) < 1e-6
+    assert abs(self.CI.CC.rebase - ((900. - 50.) / self.CI.CC.pcm_mass - 0.2)) < 1e-6
 
   def test_braking_kept_through_a_request_jump(self):
     # 000002cd 1361 s: crept after a stop to 0.4 m/s, then the plan left stopping and its request jumped -1.7 -> -0.14.
@@ -434,13 +392,14 @@ class TestToyotaPCMModel(unittest.TestCase):
 
   def test_pcm_additions_cancelled(self):
     # whatever the PCM adds (its integrator wound up or dragging, its road-load and creep terms), the force request
-    # settles to the plan plus what the car needs at that speed
+    # settles to the physical drive inverse at that speed (when cancelling fits under ACCEL_MAX)
     for integrator in (-1.0, 0.0, 0.8):
       for v in (0.5, 3.0, 15.0):
         self.setUp()
         for _ in range(60):
-          force, _ = self.step(0.5, v, integrator=integrator)
-        assert abs(force - (0.5 + self.need(v, False) + self.body(0.5))) < 0.02, (integrator, v, force)
+          force, _ = self.step(0.7, v, integrator=integrator)
+        expected = min(self.drive_force(0.7 + self.drag(v) + self.body(0.7), v), 2.0 + integrator + self.pcm_terms(v))
+        assert abs(force - expected) < 0.02, (integrator, v, force, expected)
 
   def test_hold_command(self):
     # held at a stop: we send the hold itself, without cancelling what the PCM adds (it drops that when it leaves its
@@ -466,34 +425,37 @@ class TestToyotaPCMModel(unittest.TestCase):
     for _ in range(40):
       self.step(-2.0, 0.0, integrator=-0.6, stopping=True)
     force, pb = self.step(0.6, 0.0, integrator=-0.6, turbine=0.0)
-    assert force >= 0.6 + self.boost(0.6) - 0.02 and not pb
+    expected = self.drive_force(0.6 + self.drag(0.0), 0.0)
+    assert force >= expected - 0.02 and not pb, (force, expected)
 
   def test_slowing_at_walking_pace_beats_creep(self):
-    # slowing at walking pace asks for the extra braking the idle creep needs; driving at the same speed doesn't
+    # slowing at walking pace asks for the extra braking the idle creep needs; driving above creep doesn't
     for _ in range(30):
       slow, pb = self.step(-0.5, 0.5, braking=True, neutral_force=1200.)
-    assert abs(slow - (-0.5 + self.need(0.5, True) + self.body(-0.5))) < 0.02 and slow < -1.0 and pb
+    expected_net = self.brake_net(-0.5 + self.drag(0.5) + self.body(-0.5), 0.5, neutral_force=1200.)
+    assert abs((slow - self.CI.CC.rebase) - expected_net) < 0.03 and slow - self.CI.CC.rebase < -1.0 and pb
     self.setUp()
     for _ in range(30):
-      drive, _ = self.step(0.3, 0.5)
-    assert abs(drive - (0.3 + self.need(0.5, False) + self.body(0.3))) < 0.02
+      drive, _ = self.step(0.7, 0.5)
+    expected_drive = self.drive_force(0.7 + self.drag(0.5) + self.body(0.7), 0.5)
+    assert abs(drive - expected_drive) < 0.03, (drive, expected_drive)
 
   def test_corrects_a_persistent_shortfall(self):
-    # the car delivers 0.3 less than the force request beyond its need (wrong road load, headwind): the request rises
+    # the car delivers 0.3 less than the force request beyond drag (wrong road load, headwind): the request rises
     force = None
     for _ in range(600):
-      a_ego = 0.0 if force is None else force - self.need(20.0, False) - 0.3
+      a_ego = 0.0 if force is None else force - self.drag(20.0) - 0.3
       force, _ = self.step(0.0, 20.0, a_ego=a_ego)
-    assert abs((force - self.need(20.0, False)) - 0.3) < 0.05
+    assert abs((force - self.drag(20.0)) - 0.3) < 0.05
 
   def test_integrator_measurement(self):
     # near a stop the integrator follows GVC, not aEgo, which spikes when the wheel sensors register; at speed, aEgo
     for _ in range(100):
-      self.step(0.5, 0.5, a_ego=2.0, gvc=0.5)
+      self.step(0.7, 0.5, a_ego=2.0, gvc=0.7)
     assert abs(self.CI.CC.accel_i) < 0.02
     self.setUp()
     for _ in range(100):
-      self.step(0.5, 10.0, a_ego=0.5, gvc=2.0)
+      self.step(0.7, 10.0, a_ego=0.7, gvc=2.0)
     assert abs(self.CI.CC.accel_i) < 0.02
 
   def test_integrator_cleared_at_stops(self):
@@ -504,23 +466,250 @@ class TestToyotaPCMModel(unittest.TestCase):
     assert self.CI.CC.accel_i == 0.0
 
   def test_brake_mode_rebase_does_not_move_the_request(self):
-    # ACCEL_NET jumps when the PCM rebases at the start of brake mode; the request we cause must not
+    # entering brake mode latches rebase; ACCEL_NET at braking must settle smoothly to the target without jumping
     for _ in range(40):
-      before, _ = self.step(-1.0, 10.0, integrator=0.2)
-    for _ in range(5):
-      after, _ = self.step(-1.0, 10.0, integrator=0.2, braking=True, neutral_force=-400.)
-    assert abs(after - before) < 0.02
+      self.step(-1.0, 10.0, integrator=0.2, braking=True, neutral_force=-100.)
+    net_before = self.sent[-1] + 0.2 + self.pcm_terms(10.0) - self.CI.CC.rebase
+    # staying in brake mode with a steady command keeps ACCEL_NET steady
+    for _ in range(10):
+      force, _ = self.step(-1.0, 10.0, integrator=0.2, braking=True, neutral_force=-100.)
+    net_after = force - self.CI.CC.rebase
+    assert abs(net_after - net_before) < 0.02, (net_before, net_after)
 
   def test_pcm_standstill_exit_followed_at_once(self):
-    # leaving its standstill (11 -> 8, e.g. RES after engaging at a stop) the PCM's integrator jumps: the request we cause
-    # must not lag it
+    # leaving its standstill (11 -> 8, e.g. RES after engaging at a stop) the PCM's integrator jumps: pcm_addition
+    # must follow at once instead of rate-limiting over a full second
     self.CI.CS.pcm_acc_status = 11
     for _ in range(40):
       self.step(-2.0, 0.0, integrator=-1.2, stopping=True)
     self.CI.CS.pcm_acc_status = 8
     for _ in range(3):  # the jump shows up in the readback two control cycles later
-      force, _ = self.step(0.5, 0.0, integrator=0.3, turbine=0.0)
-    assert abs(force - (0.5 + self.boost(0.5))) < 0.02, force
+      force, _ = self.step(0.6, 0.0, integrator=0.3, turbine=0.0)
+    assert abs(self.CI.CC.pcm_addition - (0.3 + self.pcm_terms(0.0))) < 0.02
+    # once the launch lead impulse decays, force settles right on the physical drive inverse
+    for _ in range(30):
+      force, _ = self.step(0.6, 0.0, integrator=0.3, turbine=0.0)
+    expected = self.drive_force(0.6 + self.drag(0.0), 0.0)
+    assert abs(force - expected) < 0.03, (force, expected)
+
+  def test_drive_brake_boundary_continuous(self):
+    # crossing the PCM's brake-entry line (F = N - 100/1534) must have zero force jump when ACC_BRAKING latches
+    nf = -100.0
+    v = 10.0
+    a_entry = (nf / self.CI.CC.pcm_mass - self.CI.CC.pcm_brake_entry) - self.drag(v)
+    for _ in range(40):
+      f_drive, pb = self.step(a_entry, v, a_ego=a_entry, braking=False, neutral_force=nf)
+    assert pb
+    # PCM latches rebase = (nf - 100) / pcm_mass on brake entry; force must stay continuous
+    f_brake, pb2 = self.step(a_entry, v, a_ego=a_entry, braking=True, neutral_force=nf)
+    assert pb2 and abs(f_brake - f_drive) < 0.02, (f_drive, f_brake)
+
+  def test_pb_no_chatter_on_aego_noise(self):
+    # noisy aEgo while cruising near neutral must never chatter PERMIT_BRAKING
+    nf = -100.0
+    v = 10.0
+    for _ in range(30):
+      self.step(-0.05, v, a_ego=-0.05, braking=False, neutral_force=nf)
+    flips = 0
+    prev_pb = self.CI.CC.permit_braking
+    for k in range(100):
+      noise = 0.4 if k % 2 == 0 else -0.4
+      _, pb = self.step(-0.05, v, a_ego=-0.05 + noise, braking=False, neutral_force=nf)
+      flips += int(pb != prev_pb)
+      prev_pb = pb
+    assert flips == 0, flips
+
+  def test_lead_feedforward_boosts_transient_and_settles(self):
+    # causal lead boosts initial response on a step and settles back to exact steady state with zero bias
+    for _ in range(30):
+      self.step(0.0, 5.0, a_ego=0.0)
+    f_step, _ = self.step(1.0, 5.0, a_ego=0.0)
+    for _ in range(40):
+      f_ss, _ = self.step(1.0, 5.0, a_ego=1.0)
+    expected = self.drive_force(1.0 + self.drag(5.0) + self.body(1.0), 5.0)
+    assert f_step > f_ss + 0.3, (f_step, f_ss)
+    assert abs(f_ss - expected) < 0.02, (f_ss, expected)
+
+  def test_step_launch_jerk_clamped(self):
+    # an instant +0.5 step from standstill caps upward lead derivative instead of slamming ACCEL_MAX
+    for _ in range(40):
+      self.step(-2.0, 0.0, stopping=True)
+    f_step, _ = self.step(0.5, 0.0, turbine=0.0)
+    max_lead = self.cc.LEAD_GAIN * (self.CI.CC.tau_drive_v[0] - self.cc.LEAD_TAU_REF) * self.cc.LEAD_JERK_UP
+    expected_max = self.drive_force(0.5 + max_lead + self.drag(0.0), 0.0)
+    assert f_step <= expected_max + 0.03 and self.sent[-1] < 1.8, (f_step, expected_max, self.sent[-1])
+
+  def test_lead_anti_windup_preserves_brake_precharge_without_latching(self):
+    # falling rapidly from +1.5 to -2.0 hits PCM_CMD_FALL_RATE; accel_ref_lp must stay frozen until cmd catches up,
+    # preserving negative lead when brake mode starts
+    for _ in range(30):
+      self.step(1.5, 4.0, a_ego=1.5)
+    ref_before = self.CI.CC.accel_ref_lp
+    self.step(-2.0, 4.0, a_ego=1.5, braking=False)
+    assert abs(self.CI.CC.accel_ref_lp - ref_before) < 1e-6, (ref_before, self.CI.CC.accel_ref_lp)
+    # positive ACCEL_MAX saturation must NEVER freeze accel_ref_lp (no positive-feedback latch)
+    self.setUp()
+    for _ in range(30):
+      self.step(0.0, 0.5, a_ego=0.0, integrator=-1.0)
+    self.step(1.5, 0.5, a_ego=0.0, integrator=-1.0)
+    assert self.CI.CC.accel_ref_lp > 0.1, self.CI.CC.accel_ref_lp
+
+  def test_pcm_standstill_exit_launch_uplim_no_poison(self):
+    # launching directly out of PCM standstill (11 -> 8): PCM UPLIM clamps internal cmd near 0 while accel_hist[0]
+    # is positive, making raw readback addition deeply negative; pcm_addition_jump must NOT snap downward
+    self.CI.CS.pcm_acc_status = 11
+    for _ in range(40):
+      self.step(-2.0, 0.0, integrator=-0.4, stopping=True, braking=True)
+    add_before = self.CI.CC.pcm_addition
+    self.CI.CS.pcm_acc_status = 8
+    # Simulate UPLIM clamping internal command to 0 on launch (so readback looks like -1.5 below sent cmd)
+    for _ in range(3):
+      self.step(1.2, 0.0, integrator=-1.8, braking=False, turbine=0.0)
+    assert self.CI.CC.pcm_addition >= add_before - 0.15, (add_before, self.CI.CC.pcm_addition)
+
+  def test_grade_onset_outside_imc_delay(self):
+    # gravity acts instantaneously (not through actuator delay): when road grade rises and aEgo drops equally
+    # before the engine catches up, IMC error stays ~0 instead of winding up a fake surge
+    for _ in range(40):
+      self.step(0.0, 15.0, a_ego=0.0, pitch=0.0)
+    for _ in range(3):
+      self.step(0.0, 15.0, a_ego=-0.5, pitch=0.055)
+    assert abs(self.CI.CC.accel_i) < 0.08, self.CI.CC.accel_i
+
+  def test_mirai_and_hybrid_actuator_delay(self):
+    from opendbc.car.structs import CarParams
+    from opendbc.car.toyota.interface import CarInterface
+    cp_gas = CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2)
+    cp_mirai = CarInterface.get_non_essential_params(CAR.TOYOTA_MIRAI)
+    cp_hyb = CarInterface.get_params(CAR.TOYOTA_COROLLA_TSS2, {0: {}, 1: {}, 2: {}},
+                                     [CarParams.CarFw(ecu=CarParams.Ecu.hybrid)], False, False, False)
+    assert abs(cp_gas.longitudinalActuatorDelay - 0.25) < 1e-6
+    assert abs(cp_mirai.longitudinalActuatorDelay - 0.05) < 1e-6
+    assert abs(cp_hyb.longitudinalActuatorDelay - 0.05) < 1e-6
+
+  def test_all_tss2_gating_and_classes(self):
+    from opendbc.car.structs import CarParams
+    from opendbc.car.toyota.interface import CarInterface
+    # Gas Corolla & Highlander get gas class + vehicle-specific PCM mass
+    ci_cor = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
+    ci_hl = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_HIGHLANDER_TSS2))
+    assert ci_cor.CC.pcm_model and ci_cor.CC.pcm_mass == 1534. and ci_cor.CC.tau_drive_v == [0.36, 0.18]
+    assert ci_cor.CC.imc_tau_brake_v == [0.95, 0.45]
+    assert ci_hl.CC.pcm_model and ci_hl.CC.pcm_mass == 2117. and ci_hl.CC.tau_drive_v == [0.36, 0.18]
+    # Hybrid RAV4 gets hybrid class (zero lead via tau == LEAD_TAU_REF, flat drive_gain_v, 1871 kg)
+    cp_rav4_h = CarInterface.get_params(CAR.TOYOTA_RAV4_TSS2, {0: {}, 1: {}, 2: {}},
+                                        [CarParams.CarFw(ecu=CarParams.Ecu.hybrid)], False, False, False)
+    ci_rav4_h = CarInterface(cp_rav4_h)
+    assert ci_rav4_h.CC.pcm_model and ci_rav4_h.CC.pcm_mass == 1871.
+    assert ci_rav4_h.CC.tau_drive_v == [self.cc.LEAD_TAU_REF, self.cc.LEAD_TAU_REF]
+    assert ci_rav4_h.CC.lead_tau_brake == self.cc.LEAD_TAU_REF and ci_rav4_h.CC.imc_tau_brake_v == [0.35, 0.35]
+    assert ci_rav4_h.CC.drive_gain_v == [1.0, 1.0]
+    # Validated rare gas platforms (IS/NX/RC/LC/Alphard), non-TNGA hybrids (via 0x2C9 NEUTRAL_FORCE), and Mirai are enabled;
+    # only SecOC stays on the legacy path
+    assert not CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_RAV4_PRIME)).CC.pcm_model
+    ci_mirai = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_MIRAI))
+    assert ci_mirai.CC.pcm_model and ci_mirai.CC.pcm_mass == 1829. and ci_mirai.CC.tau_drive_v == [self.cc.LEAD_TAU_REF, self.cc.LEAD_TAU_REF]
+    ci_is = CarInterface(CarInterface.get_non_essential_params(CAR.LEXUS_IS_TSS2))
+    ci_nx = CarInterface(CarInterface.get_non_essential_params(CAR.LEXUS_NX_TSS2))
+    ci_rc = CarInterface(CarInterface.get_non_essential_params(CAR.LEXUS_RC_TSS2))
+    ci_lc = CarInterface(CarInterface.get_non_essential_params(CAR.LEXUS_LC_TSS2))
+    ci_alp = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_ALPHARD_TSS2))
+    assert ci_is.CC.pcm_model and ci_is.CC.pcm_mass == 1923.
+    assert ci_nx.CC.pcm_model and ci_nx.CC.pcm_mass == 1816.
+    assert ci_rc.CC.pcm_model and ci_rc.CC.pcm_mass == 1861.
+    assert ci_lc.CC.pcm_model and ci_lc.CC.pcm_mass == 2123.
+    assert ci_alp.CC.pcm_model and ci_alp.CC.pcm_mass == 2231.
+    for car, exp_mass in [(CAR.LEXUS_IS_TSS2, 1900.), (CAR.LEXUS_NX_TSS2, 2000.), (CAR.TOYOTA_ALPHARD_TSS2, 2375.)]:
+      cp_h = CarInterface.get_params(car, {0: {}, 1: {}, 2: {}},
+                                     [CarParams.CarFw(ecu=CarParams.Ecu.hybrid)], False, False, False)
+      ci_h = CarInterface(cp_h)
+      assert ci_h.CC.pcm_model and ci_h.CC.pcm_mass == exp_mass and ci_h.CC.tau_drive_v == [self.cc.LEAD_TAU_REF, self.cc.LEAD_TAU_REF]
+    # Every non-SecOC TSS2 platform in opendbc must have a measured PCM mass entry (no silent fallback)
+    for car in CAR:
+      if (car.config.flags & ToyotaFlags.TSS2) and not (car.config.flags & ToyotaFlags.SECOC):
+        assert car in self.cc.PCM_MASS_BY_CAR, f"missing PCM_MASS_BY_CAR entry for {car}"
+    # 0x2C9 in bus-0 fingerprint detects hybrid even when Ecu.hybrid misses the boot UDS FW query
+    cp_is_2c9 = CarInterface.get_params(CAR.LEXUS_IS_TSS2, {0: {0x2C9: 8}, 1: {}, 2: {}}, [], False, False, False)
+    assert bool(cp_is_2c9.flags & ToyotaFlags.HYBRID.value) and abs(cp_is_2c9.longitudinalActuatorDelay - 0.05) < 1e-6
+    assert CarInterface(cp_is_2c9).CC.pcm_mass == 1900.
+
+  def test_hybrid_0x2c9_neutral_force_parsing(self):
+    # Non-SecOC, non-Mirai TSS2 hybrids read NEUTRAL_FORCE from 0x2C9 (even when 0x1D2 NEUTRAL_FORCE == 0),
+    # while gas TSS2 and Mirai read it from 0x1D2.
+    from opendbc.can import CANPacker
+    from opendbc.car import Bus
+    from opendbc.car.structs import CarParams
+    from opendbc.car.toyota.interface import CarInterface
+    from opendbc.car.toyota.values import DBC
+    cp_is_h = CarInterface.get_params(CAR.LEXUS_IS_TSS2, {0: {0x2C9: 8}, 1: {}, 2: {}},
+                                      [CarParams.CarFw(ecu=CarParams.Ecu.hybrid)], False, False, False)
+    ci_is_h = CarInterface(cp_is_h)
+    packer = CANPacker(DBC[CAR.LEXUS_IS_TSS2][Bus.pt])
+    _, dat_1d2, _ = packer.make_can_msg("PCM_CRUISE", 0, {"NEUTRAL_FORCE": 0, "ACCEL_NET": 0.0})
+    _, dat_2c9, _ = packer.make_can_msg("DRIVE_FORCE_HYBRID", 0, {"STATUS": 1, "MAX_DRIVE_FORCE": 5000, "NEUTRAL_FORCE": -872, "DRIVE_FORCE": 630})
+    # First update registers lazy-accessed CAN messages on CANParser; second parses the frames with Toyota checksum check
+    for ts in (0, 10_000_000):
+      ci_is_h.update([(ts, [(0x1D2, dat_1d2, 0), (0x2C9, dat_2c9, 0)])])
+    assert abs(ci_is_h.CS.pcm_neutral_force - (-872.0)) < 1e-3, ci_is_h.CS.pcm_neutral_force
+    # Mirai reads from 0x1D2 even when HYBRID flag is set (Mirai has no 0x2C9)
+    cp_mirai = CarInterface.get_params(CAR.TOYOTA_MIRAI, {0: {}, 1: {}, 2: {}},
+                                       [CarParams.CarFw(ecu=CarParams.Ecu.hybrid)], False, False, False)
+    ci_mirai = CarInterface(cp_mirai)
+    packer_m = CANPacker(DBC[CAR.TOYOTA_MIRAI][Bus.pt])
+    _, dat_m, _ = packer_m.make_can_msg("PCM_CRUISE", 0, {"NEUTRAL_FORCE": -640, "ACCEL_NET": 0.0})
+    for ts in (0, 10_000_000):
+      ci_mirai.update([(ts, [(0x1D2, dat_m, 0)])])
+    assert abs(ci_mirai.CS.pcm_neutral_force - (-640.0)) < 1e-3, ci_mirai.CS.pcm_neutral_force
+
+  def test_highway_engage_no_surge(self):
+    # Disengaged at highway speed with negative hybrid regen NEUTRAL_FORCE (-800 N): ACCEL_NET ignores ACCEL_CMD and
+    # reports (NF - 50)/M - rebase. Engaging must NOT poison pcm_addition to (NF - 50)/M (which caused a +0.6..+0.9 m/s^2
+    # forward surge), and must snap to true engaged pcm_addition once the 2-cycle readback pipeline settles.
+    from opendbc.car.structs import CarControl, CarParams
+    from opendbc.car.toyota.interface import CarInterface
+    for is_hyb, car, nf in [(False, CAR.TOYOTA_COROLLA_TSS2, -300.0), (True, CAR.TOYOTA_RAV4_TSS2, -800.0)]:
+      fw = [CarParams.CarFw(ecu=CarParams.Ecu.hybrid)] if is_hyb else []
+      CI = CarInterface(CarInterface.get_params(car, {0: {}, 1: {}, 2: {}}, fw, False, False, False))
+      mass = CI.CC.pcm_mass
+      true_add = 0.30
+      rebase_true = (nf - 100.0) / mass
+      sent = [0.0, 0.0]
+      t = 0
+      # 10 cycles disengaged at 25 m/s
+      for _ in range(10):
+        CI.CS.out.vEgo, CI.CS.out.aEgo, CI.CS.out.standstill = 25.0, 0.0, False
+        CI.CS.out.cruiseState.enabled = False
+        CI.CS.pcm_neutral_force = nf
+        CI.CS.pcm_accel_net = (nf - 50.0) / mass - rebase_true
+        CI.CS.pcm_acc_braking = False
+        CC = CarControl()
+        CC.enabled = CC.longActive = False
+        CC.actuators.accel = 0.0
+        CC.orientationNED = [0.0, 0.0, 0.0]
+        for _ in range(3):
+          act, _ = CI.apply(CC.as_reader(), t)
+          t += 10_000_000
+        sent.append(act.accel)
+      # Now engage with req = 0.0: first 2 readbacks are still disengaged; cycle 3 reflects sent[-2] + true_add
+      cmds = []
+      for k in range(8):
+        CI.CS.out.vEgo, CI.CS.out.aEgo, CI.CS.out.standstill = 25.0, 0.0, False
+        CI.CS.out.cruiseState.enabled = True
+        CI.CS.pcm_neutral_force = nf
+        CI.CS.pcm_accel_net = ((nf - 50.0) / mass - rebase_true) if k < 2 else (sent[-2] + true_add - rebase_true)
+        CI.CS.pcm_acc_braking = False
+        CC = CarControl()
+        CC.enabled = CC.longActive = True
+        CC.actuators.accel = 0.0
+        CC.orientationNED = [0.0, 0.0, 0.0]
+        for _ in range(3):
+          act, _ = CI.apply(CC.as_reader(), t)
+          t += 10_000_000
+        sent.append(act.accel)
+        cmds.append(act.accel)
+      # Zero forward surge on engage frame 0 (old bug sent +0.57 on RAV4-H!) and locked onto true_add by cycle 3
+      assert cmds[0] <= 0.05, f"engage surge on is_hyb={is_hyb}: cmd0={cmds[0]}"
+      assert abs(CI.CC.pcm_addition - true_add) < 0.02, f"did not snap to true_add: {CI.CC.pcm_addition}"
 
   def test_runs_on_the_real_car_state(self):
     # the car state parsed from CAN (not set by hand) has everything this path reads

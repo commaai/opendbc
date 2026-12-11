@@ -54,7 +54,8 @@ class CarInterface(CarInterfaceBase):
     # In TSS2 cars, the camera does long control
     found_ecus = [fw.ecu for fw in car_fw]
 
-    if Ecu.hybrid in found_ecus:
+    # Fallback to 0x2C9 (HV neutral-force broadcast) in case Ecu.hybrid misses the UDS FW query at boot
+    if Ecu.hybrid in found_ecus or 0x2C9 in fingerprint[0]:
       ret.flags |= ToyotaFlags.HYBRID.value
 
     if candidate == CAR.TOYOTA_PRIUS:
@@ -117,9 +118,11 @@ class CarInterface(CarInterfaceBase):
     if ret.flags & ToyotaFlags.TSS2:
       ret.flags |= ToyotaFlags.RAISED_ACCEL_LIMIT.value
 
-      # Hybrids have much quicker longitudinal actuator response
-      if ret.flags & ToyotaFlags.HYBRID.value:
+      # Hybrids and electric-drive Mirai have much quicker longitudinal actuator response; gas TSS2 cars have ~0.25 s delay
+      if ret.flags & ToyotaFlags.HYBRID.value or candidate == CAR.TOYOTA_MIRAI:
         ret.longitudinalActuatorDelay = 0.05
+      else:
+        ret.longitudinalActuatorDelay = 0.25
 
     return ret
 
