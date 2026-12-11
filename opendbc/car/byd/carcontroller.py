@@ -18,6 +18,7 @@ class CarController(CarControllerBase):
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.apply_angle_last = 0.0
     self.lka_fault_frames = 0
+    self.driver_pause_frames = 0
 
     # Vehicle model used for lateral limiting
     self.VM = VehicleModel(get_safety_CP())
@@ -28,12 +29,22 @@ class CarController(CarControllerBase):
     hud_control = CC.hudControl
 
     if self.frame % 2:
-      # The EPS latches out of LKA when the driver overpowers it and then ignores the angle command
-      # - in one drive it stayed out for the remaining 115 s, through a full disengage and
-      # re-engage, while openpilot went on reporting that it was steering. Cut STEER_REQ for a beat
-      # whenever it is not executing, which resyncs the command to the wheel instead of letting it
-      # diverge and is the only chance the EPS has to re-arm.
-      self.lka_fault_frames, lat_active = common_fault_avoidance(not CS.eps_steering, CC.latActive, self.lka_fault_frames,
+      # Stop requesting while the driver fights the wheel, rather than disengaging on them. The EPS
+      # latches out of LKA when it is overpowered - in one drive it stayed out for the remaining
+      # 115 s, through a full disengage and re-engage - and an angle command that keeps pulling
+      # against a held wheel is what drives it there. Tesla does the same with hands_on_level and
+      # PSA with steeringPressed; Nissan instead scales its EPS torque limit down, because
+      # otherwise "EPS will temp fault from high driver and LKAS torque". openpilot stays engaged,
+      # and since the limiter resyncs apply_angle_last to the measured angle while inactive, it
+      # picks the lane back up from wherever the driver leaves the wheel.
+      if abs(CS.out.steeringTorque) > CarControllerParams.STEER_DRIVER_PAUSE:
+        self.driver_pause_frames = CarControllerParams.STEER_DRIVER_PAUSE_HOLD
+      self.driver_pause_frames = max(self.driver_pause_frames - 1, 0)
+      lat_active = CC.latActive and self.driver_pause_frames == 0
+
+      # If the EPS has stopped executing anyway, cut STEER_REQ for a beat: that resyncs the command
+      # to the wheel instead of letting it diverge, and is the only chance the EPS has to re-arm.
+      self.lka_fault_frames, lat_active = common_fault_avoidance(not CS.eps_steering, lat_active, self.lka_fault_frames,
                                                                  CarControllerParams.LKA_FAULT_FRAMES,
                                                                  CarControllerParams.LKA_FAULT_CUT_FRAMES)
 

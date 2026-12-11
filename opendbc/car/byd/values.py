@@ -45,21 +45,31 @@ class CarControllerParams:
     MAX_ANGLE_RATE=5,  # deg/20ms frame
   )
 
-  # Driver torque is STEERING_TORQUE.DRIVER_TORQUE (0x1FC, signed, 0.1 Nm) - the EPS's torsion-bar
-  # equivalent, which is what every other brand derives steeringPressed from. This used to read
-  # STEER_MODULE_2.DRIVER_EPS_TORQUE, which only responds to fast input, not to a steady hold:
-  # over one drive it saw 16% of the frames where the EPS was pinned at its torque limit fighting
-  # the driver, and 1.4% of them at the disengage threshold, so openpilot kept steering into the
-  # driver. |DRIVER_TORQUE| > 20 caught 100% of those frames (p50 = 30) against a 1.7% background
-  # rate in ordinary driving.
-  # Thresholds are in the DBC's scaled units (the signal is declared 0.1 "Nm"/LSB, though a hold
-  # reads 27-30, so the declared unit looks wrong - treat them as scaled counts). The safety code
-  # reads the raw field and so uses 10x these values.
-  # The disengage threshold caught 100% of the frames where the EPS sat pinned at its torque limit
-  # (|DRIVER_TORQUE| p10 26, p50 30); 25 would have caught 95%, and leaving the EPS in a 1.5 s
-  # tug-of-war with the driver is what latches it out of LKA.
-  STEER_DRIVER_OVERRIDE = 12   # hands on the wheel: report an override
-  STEER_DRIVER_DISENGAGE = 20  # the driver is taking the wheel: disengage
+  # Driver torque is STEERING_TORQUE.DRIVER_TORQUE (0x1FC, signed), the EPS's torsion-bar
+  # equivalent and what every other brand derives steeringPressed from. Thresholds are in the DBC's
+  # scaled units (the signal is declared 0.1 "Nm"/LSB, but a two-handed hold reads only 27-30, so
+  # the declared unit looks wrong - treat them as scaled counts).
+  #
+  # STEER_DRIVER_OVERRIDE only *reports* an override: steerOverride is a silent, textless event and
+  # openpilot keeps steering through it. That is what Toyota, Honda, Hyundai, Ford, VW, GM, Subaru
+  # and Mazda all do with driver torque; of every brand in opendbc only Tesla disengages on it, and
+  # then on its own top-level hands-on nag rather than on a torque threshold. This used to also set
+  # steeringDisengage above 20, which disengaged openpilot outright - and |DRIVER_TORQUE| > 20
+  # happens on 1.67% of ordinary driving frames, so a hand resting on the wheel was enough.
+  #
+  # STEER_DRIVER_PAUSE is where the driver is genuinely fighting the EPS. Over the 2026-12-09 drive
+  # every frame with the EPS pinned at its MAIN_TORQUE limit had |DRIVER_TORQUE| > 20 (p10 26,
+  # p50 30), and > 25 covered 95% of them against a 0.28% background rate. Past it the car
+  # controller stops requesting rather than disengaging, so a false positive costs a short lateral
+  # pause instead of kicking the driver out.
+  STEER_DRIVER_OVERRIDE = 12    # hands on the wheel: report a silent override
+  STEER_DRIVER_PAUSE = 25       # fighting the EPS: stop requesting until they let go
+  STEER_DRIVER_PAUSE_HOLD = 50  # ...and for 1 s after the last one, so it does not chatter
+  # The hold has to outlast the release, not just the fight: replaying the 2026-12-09 override
+  # through this, |DRIVER_TORQUE| crossed 25 again and again for 4 s as the driver wound the
+  # wheel back, and a 0.5 s hold let the request flicker back on three times in between. It
+  # stays a plain timer rather than a lower release threshold so that a hand resting at, say,
+  # 15 counts can never hold the pause on indefinitely.
 
 
 @dataclass

@@ -8,8 +8,8 @@ static uint8_t byd_get_counter(const CANPacket_t *msg) {
   if (msg->addr == 0x11FU) {
     // STEER_MODULE_2 is 5 bytes: COUNTER is the low nibble of the last byte
     cnt = msg->data[4] & 0xFU;
-  } else if ((msg->addr == 0x1F0U) || (msg->addr == 0x1FCU)) {
-    // Speed and EPS status use the high nibble
+  } else if (msg->addr == 0x1F0U) {
+    // the speed message uses the high nibble
     cnt = msg->data[6] >> 4;
   } else {
     // cruise status uses the low nibble
@@ -30,26 +30,11 @@ static uint32_t byd_compute_checksum(const CANPacket_t *msg) {
   return 0xFFU - (uint32_t)sum;
 }
 
-// CarControllerParams.STEER_DRIVER_DISENGAGE (20) scaled by 10: that value is in the DBC's scaled
-// units and this reads the raw DRIVER_TORQUE field, which is 0.1 per scaled unit.
-#define BYD_STEER_DRIVER_DISENGAGE 200
-
 static void byd_rx_hook(const CANPacket_t *msg) {
   // Steering angle: 0.1 deg/LSB, signed
   if (msg_matches(msg, 0x11FU, 0U)) {
     int angle_meas_new = to_signed(GET_BYTES_LE(msg, 0, 2), 16);  // STEER_ANGLE_2
     update_sample(&safety.angle_meas, angle_meas_new);
-  }
-
-  // Driver torque: STEERING_TORQUE.DRIVER_TORQUE, signed 12 bits at bit 4, 0.1 Nm/LSB. Mirrors
-  // CarControllerParams.STEER_DRIVER_DISENGAGE so the driver can always take over. This read
-  // 0x11F's DRIVER_EPS_TORQUE byte, which does not respond to a steady hold: it was over the
-  // threshold on 1.4% of the frames where the EPS sat pinned at its torque limit fighting the
-  // driver, so the driver could lean on the wheel without the panda ever noticing.
-  if (msg_matches(msg, 0x1FCU, 0U)) {
-    int driver_torque = to_signed(GET_BYTES_LE(msg, 0, 2) >> 4, 12);
-    safety.steering_disengage = (driver_torque > BYD_STEER_DRIVER_DISENGAGE) ||
-                                (driver_torque < -BYD_STEER_DRIVER_DISENGAGE);
   }
 
   // Vehicle speed: 0.069 kph/LSB. Measured against GPS over a 30.3 km drive; the 0.1 kph/LSB
@@ -128,7 +113,6 @@ static safety_config byd_init(uint16_t param) {
   static const RxCheck byd_rx_checks[] = {
     {.msg = {{0x11F, 0, 5, 100U, .max_counter = 15U, .ignore_checksum = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_MODULE_2 (steering angle)
     {.msg = {{0x1F0, 0, 8,  50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // WHEELSPEED_CLEAN (vehicle speed)
-    {.msg = {{0x1FC, 0, 8,  50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEERING_TORQUE (driver torque)
     {.msg = {{0x242, 0, 8,  50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DRIVE_STATE (gas and brake pressed)
     {.msg = {{0x32D, 2, 8,  50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACC_HUD_ADAS (cruise state)
   };

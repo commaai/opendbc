@@ -78,26 +78,19 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     values = {"DRIVER_TORQUE": torque}
     return self.packer.make_can_msg_safety("STEERING_TORQUE", self.MAIN_BUS, values)
 
-  def test_steering_wheel_disengage(self):
-    # DRIVER_TORQUE is the EPS's signed driver torque in 0.1 Nm. Past the threshold in either
-    # direction the driver has taken the wheel, and openpilot must not recover until controls are
-    # re-enabled. Both signs matter: the driver pushing against the command is the common case.
-    threshold = CarControllerParams.STEER_DRIVER_DISENGAGE
-    for sign in (-1, 1):
-      for mag in range(threshold + 10):
-        torque = sign * mag
-        with self.subTest(torque=torque):
-          self.safety.set_controls_allowed(True)
-          should_disengage = mag > threshold
-
-          self.assertTrue(self._rx(self._driver_torque_msg(torque)))
-          self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
-          self.assertEqual(should_disengage, self.safety.get_steering_disengage_prev())
-
-          # releasing the wheel must not re-enable controls
-          self.assertTrue(self._rx(self._driver_torque_msg(0)))
-          self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
-          self.assertFalse(self.safety.get_steering_disengage_prev())
+  def test_driver_torque_does_not_disengage(self):
+    # Driver torque is an override, not a disengage: openpilot keeps steering through it and the
+    # car controller drops the angle request instead (CarControllerParams.STEER_DRIVER_PAUSE), the
+    # way Nissan, PSA and Tesla all handle an EPS that gives up when it is fought. Of every brand
+    # in opendbc only Tesla disengages on the driver's input, and then on its own top-level
+    # hands-on nag. This disengaged past 20 scaled counts, which a hand resting on the wheel
+    # reaches on 1.67% of ordinary driving frames.
+    for torque in (-204, -30, -21, -1, 0, 1, 21, 30, 204):
+      with self.subTest(torque=torque):
+        self.safety.set_controls_allowed(True)
+        self.assertTrue(self._rx(self._driver_torque_msg(torque)))
+        self.assertTrue(self.safety.get_controls_allowed())
+        self.assertFalse(self.safety.get_steering_disengage_prev())
 
   def test_cruise_states(self):
     for state in range(8):

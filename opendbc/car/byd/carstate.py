@@ -46,12 +46,14 @@ class CarState(CarStateBase):
     # steering wheel. steeringTorque is the driver's and steeringTorqueEps the motor's; these were
     # the other way round, and the override thresholds were applied to STEER_MODULE_2's
     # DRIVER_EPS_TORQUE, which does not see a steady hold (see the comment in values.py).
+    # An override is only reported, never acted on here: the car controller drops the angle request
+    # while the driver is fighting the EPS. This also set steeringDisengage, which disengaged
+    # openpilot on driver torque - something no brand in opendbc but Tesla does.
     eps = cp.vl["STEERING_TORQUE"]
     ret.steeringAngleDeg = cp.vl["STEER_MODULE_2"]["STEER_ANGLE_2"]
     ret.steeringTorque = eps["DRIVER_TORQUE"]
     ret.steeringTorqueEps = eps["MAIN_TORQUE"]
     ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > CCP.STEER_DRIVER_OVERRIDE, 5)
-    ret.steeringDisengage = abs(ret.steeringTorque) > CCP.STEER_DRIVER_DISENGAGE
 
     # Whether the EPS is executing our angle command. LKS_PREPARED is 0 only while it is, so it is
     # not a fault flag on its own - it is also 1 whenever we aren't requesting - but the car
