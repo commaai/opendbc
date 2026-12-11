@@ -22,6 +22,7 @@ uint32_t ignition_can_cnt = 0U;
 // previous message counter per ignition message, IGNITION_NO_COUNTER if none was seen yet
 static uint8_t prev_counter_rivian = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_tesla = IGNITION_NO_COUNTER;
+static uint8_t prev_counter_tesla_hw1 = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_vw_meb = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_psa[3] = {IGNITION_NO_COUNTER, IGNITION_NO_COUNTER, IGNITION_NO_COUNTER};
 
@@ -30,6 +31,7 @@ void ignition_can_reset(void) {
   ignition_can_cnt = 0U;
   prev_counter_rivian = IGNITION_NO_COUNTER;
   prev_counter_tesla = IGNITION_NO_COUNTER;
+  prev_counter_tesla_hw1 = IGNITION_NO_COUNTER;
   prev_counter_vw_meb = IGNITION_NO_COUNTER;
   for (int i = 0; i < 3; i++) {
     prev_counter_psa[i] = IGNITION_NO_COUNTER;
@@ -69,6 +71,27 @@ void ignition_can_hook(const CANPacket_t *msg) {
       ignition_can_cnt = 0U;
     }
     prev_counter_tesla = counter;
+  }
+
+  // Tesla Model S HW1 exception
+  if (msg_matches(msg, 0x348U, 0U, 8U)) {
+    // 0x348 overlaps with PSA, so the checksum is also checked
+    uint8_t counter = msg->data[6] & 0xFU;
+
+    uint32_t checksum = 0x48U + 0x03U;  // address bytes
+    for (int i = 0; i < 7; i++) {
+      checksum += msg->data[i];
+    }
+    bool checksum_valid = (checksum & 0xFFU) == msg->data[7];
+
+    if (checksum_valid) {
+      if ((prev_counter_tesla_hw1 != IGNITION_NO_COUNTER) && (counter == ((prev_counter_tesla_hw1 + 1U) % 16U))) {
+        // GTW_status->GTW_driveRailReq
+        ignition_can = GET_BIT(msg, 0U);
+        ignition_can_cnt = 0U;
+      }
+      prev_counter_tesla_hw1 = counter;
+    }
   }
 
   // Mazda exception

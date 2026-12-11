@@ -66,4 +66,9 @@ FW_VERSIONS = {
       b'TeM3_SP_XP002p2_0.0.0 (36),XPR003.10.0',
     ],
   },
+  CAR.TESLA_MODEL_S_HW1: {
+    (Ecu.eps, 0x730, None): [
+      b'1016704-00-HAA\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
+    ],
+  },
 }
