@@ -35,7 +35,7 @@ BO_ 375 PCM_CRUISE_3: 8 XXX
  SG_ ACCEL_NET : 7|16@0- (0.0009765625,0) [-32|32] "m/s^2" XXX
  SG_ NEW_SIGNAL_4 : 16|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_6 : 19|1@0+ (1,0) [0|1] "" XXX
- SG_ NEW_SIGNAL_7 : 21|1@0+ (1,0) [0|1] "" XXX
+ SG_ ACC_BRAKING : 21|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_5 : 22|1@0+ (1,0) [0|1] "" XXX
  SG_ GAS_RELEASED : 30|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_2 : 31|1@0+ (1,0) [0|1] "" XXX
@@ -62,6 +62,31 @@ BO_ 401 STEERING_LTA: 8 XXX
  SG_ TORQUE_WIND_DOWN : 47|8@0+ (1,0) [0|255] "" XXX
  SG_ ANGLE : 55|8@0- (0.5,0) [0|255] "" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
+
+BO_ 417 VSC1S07: 8 CGW
+ SG_ FBKRLY : 6|1@0+ (1,0) [0|0] "" DS1
+ SG_ FVSCM : 4|1@0+ (1,0) [0|0] "" DS1
+ SG_ FVSCSFT : 3|1@0+ (1,0) [0|0] "" DS1
+ SG_ FABS : 2|1@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ TSVSC : 1|1@0+ (1,0) [0|0] "" DS1
+ SG_ FVSCL : 0|1@0+ (1,0) [0|0] "" DS1
+ SG_ RQCSTBKB : 15|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PSBSTBY : 14|1@0+ (1,0) [0|0] "" DS1
+ SG_ P2BRXMK : 13|1@0+ (1,0) [0|0] "" DS1
+ SG_ MCC : 11|1@0+ (1,0) [0|0] "" DS1
+ SG_ RQBKB : 10|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BRSTOP : 9|1@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ BRKON : 8|1@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ ASLP : 23|8@0- (1,0) [0|0] "deg" DS1
+ SG_ BRTYPACC : 31|2@0+ (1,0) [0|0] "" DS1
+ SG_ BRKABT3 : 26|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BRKABT2 : 25|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BRKABT1 : 24|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ GVC : 39|8@0- (0.04,0) [0|0] "m/s^2" DS1
+ SG_ XGVCINV : 43|1@0+ (1,0) [0|0] "" DS1
+ SG_ S07CNT : 52|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PCSBRSTA : 50|2@0+ (1,0) [0|0] "" DS1
+ SG_ VSC07SUM : 63|8@0+ (1,0) [0|0] "" DS1,FCM
 
 BO_ 418 CRUISE_RELATED: 8 XXX
  SG_ CRUISE_ACTIVE : 7|1@0+ (1,0) [0|1] "" XXX
@@ -125,6 +150,7 @@ BO_ 1014 BSM: 8 XXX
 
 CM_ SG_ 305 STEER_ANGLE_CMD "Used in place of STEERING_LTA.STEER_ANGLE_CMD on SecOC cars";
 CM_ SG_ 375 ACCEL_NET "the PCM's own acceleration request (Toyota ACCREQ), as PCM_CRUISE->ACCEL_NET on non-SecOC cars: ~our command plus the PCM integrator (PCM_CRUISE_2) and slope terms";
+CM_ SG_ 375 ACC_BRAKING "PCM is in brake mode (MSB of 3-bit ACCSTBK, 4=brake vs 1=drive), matching PCM_CRUISE->ACC_BRAKING on non-SecOC cars";
 CM_ SG_ 387 ACCEL_CMD "Used in place of ACC_CONTROL.ACCEL_CMD on SecOC cars";
 CM_ SG_ 401 STEER_REQUEST "enable bit for steering, 1 to steer, 0 to not";
 CM_ SG_ 401 SETME_X1 "usually 1, seen at 0 on some South American Corollas indicating lack of stock Lane Tracing Assist";
