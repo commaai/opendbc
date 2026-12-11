@@ -64,6 +64,7 @@ class CarControllerParams:
   # pause instead of kicking the driver out.
   STEER_DRIVER_OVERRIDE = 12    # hands on the wheel: report a silent override
   STEER_DRIVER_PAUSE = 25       # fighting the EPS: stop requesting until they let go
+  STEER_DRIVER_PAUSE_FRAMES = 3 # ...but only once it has held for 60 ms, because of the noise below
   STEER_DRIVER_PAUSE_HOLD = 50  # ...and for 1 s after the last one, so it does not chatter
   # The hold has to outlast the release, not just the fight: replaying the 2026-12-09 override
   # through this, |DRIVER_TORQUE| crossed 25 again and again for 4 s as the driver wound the

@@ -19,6 +19,7 @@ class CarController(CarControllerBase):
     self.apply_angle_last = 0.0
     self.lka_fault_frames = 0
     self.driver_pause_frames = 0
+    self.driver_over_frames = 0
 
     # Vehicle model used for lateral limiting
     self.VM = VehicleModel(get_safety_CP())
@@ -37,7 +38,18 @@ class CarController(CarControllerBase):
       # otherwise "EPS will temp fault from high driver and LKAS torque". openpilot stays engaged,
       # and since the limiter resyncs apply_angle_last to the measured angle while inactive, it
       # picks the lane back up from wherever the driver leaves the wheel.
+      # DRIVER_TORQUE carries 20 ms spikes of 20-35 when a hand rests on the wheel - the evening
+      # drive of 2026-12-11 swung from +1 to -23 and back to -2 inside 40 ms - so the threshold has
+      # to be debounced or the noise pauses us. A real override is nothing like that: the two on
+      # 2026-12-09 held past 25 for 51 and 64 frames, against single-frame noise, so a few frames
+      # separates them by an order of magnitude. Every brand debounces this signal the same way,
+      # with update_steering_pressed(..., 5); it was the undebounced steeringDisengage that made a
+      # single noisy frame disengage openpilot 12 times in one drive.
       if abs(CS.out.steeringTorque) > CarControllerParams.STEER_DRIVER_PAUSE:
+        self.driver_over_frames += 1
+      else:
+        self.driver_over_frames = 0
+      if self.driver_over_frames >= CarControllerParams.STEER_DRIVER_PAUSE_FRAMES:
         self.driver_pause_frames = CarControllerParams.STEER_DRIVER_PAUSE_HOLD
       self.driver_pause_frames = max(self.driver_pause_frames - 1, 0)
       lat_active = CC.latActive and self.driver_pause_frames == 0
