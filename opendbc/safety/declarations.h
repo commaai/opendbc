@@ -354,6 +354,7 @@ typedef struct {
   uint32_t ford_lead_ts;
   bool ford_pca_off;
   uint32_t ford_pca_ts;
+  bool ford_aeb_off;        // automatic emergency braking asked off for this ignition
   bool ford_lead_fallback;  // 0x130..0x133 slot taken in this cycle, so next frame up to 0x134 may carry the lead
   bool ford_acc_off_sent;   // adaptive cruise was switched off to cancel; restore allowed once cruise is off
 } SafetyState;

@@ -6,7 +6,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.fordcan import CanBus
-from opendbc.car.ford.lead import BIRTH_SPEED, lead_holds
+from opendbc.car.ford.lead import BIRTH_SPEED, FOLLOW_TABLE, lead_holds
 from opendbc.car.ford.radar_interface import RadarInterface
 from opendbc.car.ford.values import CarControllerParams, DBC, Ecu, FordFlags, RADAR, FordSafetyFlags
 from opendbc.car.interfaces import CarInterfaceBase
@@ -54,7 +54,7 @@ class CarInterface(CarInterfaceBase):
     ret.safetyConfigs = cfgs
 
     # TRON platforms: ACCDATA is signed, so openpilot drives the truck with a made-up lead that the panda adds to
-    # the radar's frames, only while the driver has switched Pre-Collision Assist off
+    # the radar's frames, asking Automatic Emergency Braking (AEB) off for the drive unless switched back on in the menu
     ret.alphaLongitudinalAvailable = ret.radarUnavailable
     if (alpha_long and ret.alphaLongitudinalAvailable) or not ret.radarUnavailable:
       ret.safetyConfigs[-1].safetyParam |= FordSafetyFlags.LONG_CONTROL.value
@@ -115,9 +115,10 @@ class CarInterface(CarInterfaceBase):
     assert isinstance(self.CC, CarController) and isinstance(self.CS, CarState)
     ret = super().update(can_packets)
     ret.longitudinalLost = self.CC.lost_lead_cancel
-    # TRON alpha longitudinal: openpilot engages below the speed a new lead is born at only with a lead kept from earlier
-    # no farther than the following gap for it
-    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON and ret.vEgo < BIRTH_SPEED and \
-       not lead_holds(self.CC.lead, ret.vEgo, self.CS.acc_gap):
-      ret.carNotReady = True
+    # TRON alpha longitudinal: openpilot engages once AEB/PCA is off, a valid gap is set, and (below birth speed)
+    # a kept lead is within its following gap
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      aeb_off = not self.CS.aeb_driver_on and self.CC.aeb_off_sent and (self.CS.aeb_off or self.CS.aeb_ipmb_off)
+      ret.carNotReady = not (self.CS.pca_off or aeb_off) or self.CS.acc_gap not in FOLLOW_TABLE or \
+                        (ret.vEgo < BIRTH_SPEED and not lead_holds(self.CC.lead, ret.vEgo, self.CS.acc_gap))
     return ret

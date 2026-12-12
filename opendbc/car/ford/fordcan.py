@@ -1,6 +1,7 @@
 from opendbc.car import CanBusBase
 
 ACC_MODE_FEATURE = 0x81F  # adaptive cruise mode (0 normal, 1 adaptive, 2 intelligent), in the menu
+AEB_FEATURE = 0x840  # automatic emergency braking, in the menu
 
 
 class CanBus(CanBusBase):
@@ -376,6 +377,19 @@ def create_acc_mode_msg(packer, CAN: CanBus, mode: int, pers_index: int):
     "MsgCntrDsplyOp_D_Rq": 2,  # set
     "MsgCntrFeatNoRq": ACC_MODE_FEATURE,
     "MsgCntrFeatConfigRq": mode,
+    "MsgCntrPersIndex_D_Rq": pers_index,
+  }
+  return packer.make_can_msg("Personality_Data_FD1", CAN.camera, values)
+
+
+def create_aeb_off_msg(packer, CAN: CanBus, pers_index: int):
+  """
+  Creates the menu request that switches automatic emergency braking off for this ignition, sent to the camera on bus 2.
+  """
+  values = {
+    "MsgCntrDsplyOp_D_Rq": 2,  # set
+    "MsgCntrFeatNoRq": AEB_FEATURE,
+    "MsgCntrFeatConfigRq": 0,
     "MsgCntrPersIndex_D_Rq": pers_index,
   }
   return packer.make_can_msg("Personality_Data_FD1", CAN.camera, values)

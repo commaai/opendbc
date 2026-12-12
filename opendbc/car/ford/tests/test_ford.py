@@ -6,6 +6,7 @@ from opendbc.can import CANPacker
 from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
+from opendbc.car.ford.carstate import AEB_OFF_START
 from opendbc.car.ford.interface import CarInterface
 from opendbc.car.ford.lead import LOST_LEAD_ARMING_FRAMES, lead_request
 from opendbc.car.structs import CarParams
@@ -234,3 +235,30 @@ class TestFordTronLong(unittest.TestCase):
     parked = lead_request(0.0, 20.0, 20.0, lead_request(0.0, 20.0, 20.0, None, engaged=False), engaged=False)
     assert parked is not None
     self.assertGreaterEqual(parked.range_rate, 0.0)
+
+  def test_aeb_off_and_ipmb_readback(self):
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    CP = CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], True, False, docs=False)
+    packer = CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
+    CI = CarInterface(CP)
+
+    def step(idx: int, *, ipmb_aeb: int | None = None, menu_aeb: int | None = None):
+      frames = [
+        packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": 20.0 * CV.MS_TO_KPH}),
+        packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 1, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3}),
+      ]
+      if menu_aeb is not None:
+        frames.append(packer.make_can_msg("Personality_Data_FD1", 0, {"MsgCntrDsplyOp_D_Rq": 2, "MsgCntrFeatNoRq": 0x840, "MsgCntrFeatConfigRq": menu_aeb}))
+      if ipmb_aeb is not None:
+        frames.append(packer.make_can_msg("Personality_IPMB_Data", 2, {"FeatNoIpmbActl": 0x840, "FeatConfigIpmbActl": ipmb_aeb}))
+      ts = int((idx + 1) * DT_CTRL * 1e9)
+      return CI.update([(ts, frames)]), CI.apply(structs.CarControl().as_reader(), ts)[1]
+
+    # sends 0x3E0 0x840=0 at 5 s; 0x3EE readback confirms early; driver menu ON re-blocks
+    sends = [m for i in range(AEB_OFF_START + 2) for m in step(i)[1] if m[0] == 0x3E0]
+    self.assertEqual(1, len(sends))
+    CS, _ = step(AEB_OFF_START + 5, ipmb_aeb=0)
+    self.assertFalse(CS.carNotReady)
+    CS, _ = step(AEB_OFF_START + 10, menu_aeb=1)
+    self.assertTrue(CS.carNotReady)

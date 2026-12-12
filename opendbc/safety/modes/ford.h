@@ -42,6 +42,8 @@
 #define FORD_LEAD_MIN_AZIMUTH 7282
 #define FORD_LEAD_MAX_AZIMUTH 9106
 #define FORD_LEAD_AMPLITUDE 70U  // amplitude 6 dBsm
+// The menu request for automatic emergency braking off is passed once the safety mode has run this many seconds
+#define FORD_AEB_OFF_WAIT 4U
 
 static uint8_t ford_get_counter(const CANPacket_t *msg) {
   uint8_t cnt = 0;
@@ -225,7 +227,7 @@ static bool ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
   // radar keeps seeing the car ahead: the pedal overrides cruise
   const bool parked = safety.ford_lead_range_rate >= FORD_LEAD_STILL_RANGE_RATE;
   const bool lead_allowed = (safety.controls_allowed || parked) && safety_setup.ford_tron_longitudinal &&
-                            safety.ford_pca_off && safety.ford_lead_valid && slot_empty &&
+                            (safety.ford_pca_off || safety.ford_aeb_off) && safety.ford_lead_valid && slot_empty &&
                             ford_lead_in_bounds(safety.ford_lead_range, safety.ford_lead_range_rate, safety.ford_lead_azimuth);
   if (radar_frame && lead_allowed) {
     send_reply = true;
@@ -239,19 +241,24 @@ static bool ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
   return send_reply;
 }
 
-// TRON: adaptive cruise mode (feature 0x81F) on bus 2, off to cancel while cruise is engaged then back on (1 adaptive,
-// 2 intelligent) once cruise is off, until the next engagement. Signals: MsgCntrFeatNoRq, MsgCntrFeatConfigRq,
-// MsgCntrDsplyOp_D_Rq 2 (set), MsgCntrPersIndex_D_Rq any, bytes 5-7 zero
-static bool ford_acc_mode_tx(const CANPacket_t *msg) {
+// TRON: the camera's menu requests on bus 2: automatic emergency braking (feature 0x840) off once the safety mode has
+// run FORD_AEB_OFF_WAIT seconds with alpha longitudinal, and adaptive cruise (feature 0x81F) off to cancel while cruise
+// is engaged then back on (1 adaptive, 2 intelligent) once cruise is off, until the next engagement. Signals:
+// MsgCntrFeatNoRq, MsgCntrFeatConfigRq, MsgCntrDsplyOp_D_Rq 2 (set), MsgCntrPersIndex_D_Rq any, bytes 5-7 zero
+static bool ford_personality_tx(const CANPacket_t *msg) {
   const uint32_t req = GET_BYTES_BE(msg, 0, 4);
   const bool header_ok = ((msg->data[4] & 0x1FU) == 0x08U) && (GET_BYTES_BE(msg, 5, 3) == 0U);
+  const bool aeb_off = safety_setup.ford_tron_longitudinal && header_ok && (req == 0x08400000U) &&
+                       (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT);
   const bool acc_off = header_ok && (req == 0x081F0000U) && safety.cruise_engaged_prev;
   const bool acc_on = header_ok && ((req == 0x081F0001U) || (req == 0x081F0002U)) &&
                       safety.ford_acc_off_sent && !safety.cruise_engaged_prev;
+  // the made-up lead is allowed from then on, as with Pre-Collision Assist off
+  safety.ford_aeb_off = safety.ford_aeb_off || aeb_off;
   if (acc_off) {
     safety.ford_acc_off_sent = true;
   }
-  return acc_off || acc_on;
+  return aeb_off || acc_off || acc_on;
 }
 
 static bool ford_tx_hook(const CANPacket_t *msg) {
@@ -322,7 +329,7 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
   }
 
   if (msg->addr == FORD_Personality_Data_FD1) {
-    tx = ford_acc_mode_tx(msg);
+    tx = ford_personality_tx(msg);
   }
 
   // Safety check for Steering_Data_FD1 button signals

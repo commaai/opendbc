@@ -1,10 +1,17 @@
 from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.ford.fordcan import CanBus
+from opendbc.car.ford.fordcan import AEB_FEATURE, CanBus
 from opendbc.car.ford.lead import FOLLOW_TABLE
 from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags
 from opendbc.car.interfaces import CarStateBase
+
+# automatic emergency braking (the menu's feature 0x840) is asked off once a second from 5 to 30 s; the safety mode
+# passes the request from its own 4th second. openpilot counts on it from 10 s (or earlier on 0x3EE readback)
+AEB_OFF_START = 500
+AEB_OFF_STEP = 100
+AEB_OFF_TRIES = 26
+AEB_OFF_READY = 1000
 
 ButtonType = structs.CarState.ButtonEvent.Type
 GearShifter = structs.CarState.GearShifter
@@ -20,6 +27,11 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
+    self.tron_long_frame = 0
+    self.aeb_driver_on = False
+    self.aeb_ipmb_off = False
+    self.aeb_off = False
+    self.aeb_off_request = False
     self.pca_off = False
     self.acc_adaptive = False
     self.iacc_on = False
@@ -150,11 +162,31 @@ class CarState(CarStateBase):
       self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
       rq_set_kph = cp.vl["EngVehicleSpThrottle2"]["Veh_V_RqCcSet"]
       self.acc_set_speed = rq_set_kph * CV.KPH_TO_MS if 0.0 < rq_set_kph < 255.0 else ret.cruiseState.speed
+
+      # automatic emergency braking off for this ignition, asked of the camera as the truck's menu asks it, unless the
+      # driver switches it on in the menu (0x3E0 from the gateway, on its way to the camera)
+      menu = cp.vl_all["Personality_Data_FD1"]
+      for op, feature, value in zip(menu["MsgCntrDsplyOp_D_Rq"], menu["MsgCntrFeatNoRq"], menu["MsgCntrFeatConfigRq"], strict=True):
+        if op == 2 and feature == AEB_FEATURE:
+          self.aeb_driver_on = value != 0
+          if self.aeb_driver_on:
+            self.aeb_ipmb_off = False
+      # non-blocking 0x3EE (Personality_IPMB_Data) readback confirms 0x840=0 early once requests have started
+      ipmb = cp_cam.vl_all["Personality_IPMB_Data"]
+      for feature, value in zip(ipmb["FeatNoIpmbActl"], ipmb["FeatConfigIpmbActl"], strict=True):
+        if feature == AEB_FEATURE and self.tron_long_frame >= AEB_OFF_START:
+          self.aeb_ipmb_off = value == 0
+      tries = (self.tron_long_frame - AEB_OFF_START) // AEB_OFF_STEP
+      self.aeb_off_request = not self.aeb_driver_on and \
+                             (self.tron_long_frame - AEB_OFF_START) % AEB_OFF_STEP == 0 and 0 <= tries < AEB_OFF_TRIES
+      self.aeb_off = not self.aeb_driver_on and self.tron_long_frame >= AEB_OFF_READY
+      self.tron_long_frame += 1
+
       # a hold isn't a cruise standstill: openpilot pulls away by moving its lead off, not with a resume press
       ret.cruiseState.standstill = False
-      # openpilot can't drive the truck with Pre-Collision Assist on or without a gap setting (nor below birth speed
-      # without a kept lead: CarInterface.update)
-      ret.carNotReady = not self.pca_off or self.acc_gap not in FOLLOW_TABLE
+      # openpilot can't drive the truck with emergency braking on or without a gap setting, so it doesn't engage (nor
+      # below the speed a new lead is born at with no lead kept: CarInterface.update)
+      ret.carNotReady = not (self.pca_off or self.aeb_off) or self.acc_gap not in FOLLOW_TABLE
 
     ret.buttonEvents = [
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
@@ -165,7 +197,7 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
-    # the menu requests come once a second and only on some trucks
+    # the menu requests come once a second and only on some trucks; 0x3EE answers menu writes from IPMA
     pt_msgs = []
     cam_msgs = []
     if CP.flags & FordFlags.TRON:
@@ -173,6 +205,7 @@ class CarState(CarStateBase):
       cam_msgs.append(("IPMA_Data2", float('nan')))
       if CP.openpilotLongitudinalControl:
         pt_msgs.append(("EngVehicleSpThrottle2", float('nan')))
+        cam_msgs.append(("Personality_IPMB_Data", float('nan')))
     pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main)
     if 0x202 in pt_parser.message_states:
       # TRON 0x202 (EngVehicleSpThrottle2) uses SecOC bytes 8-15 rather than the legacy DBC counter/checksum

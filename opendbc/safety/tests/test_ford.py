@@ -502,9 +502,11 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
   def test_no_lead_without_longitudinal(self):
     if self.SAFETY_PARAM & FordSafetyFlags.LONG_CONTROL:
       raise unittest.SkipTest("the lead is for openpilot longitudinal")
+    self._ticks(2)
     self.safety.set_controls_allowed(True)
     self._rx(self._pcm_status_msg(True))
     self._rx(self._pca_msg(False))
+    self.assertFalse(self._tx(self._acc_mode_msg(0, feature=0x840)))
     self.assertFalse(self._tx(self._lead_request_msg(2560, 8128, 8194)))
     for addr in (MSG_MRR_Detection_017, MSG_MRR_Detection_018):
       self.assertFalse(self._reply(self._radar_msg(addr))[0])
@@ -818,6 +820,47 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
         msg = self._radar_msg(MSG_MRR_Detection_017)
         self._assert_lead_reply(msg, *self._reply(msg), lead=lead)
 
+  def test_aeb_off_request(self):
+    # only automatic emergency braking off (0x840=0), with any driver profile, on bus 2, from the mode's 4th second
+    self.assertFalse(self._tx(self._acc_mode_msg(0, feature=0x840)))
+    self._ticks(1)
+    self.assertFalse(self._tx(self._acc_mode_msg(0, feature=0x840)))
+    self._ticks(1)
+    for pers_index in range(8):
+      self.assertTrue(self._tx(self._acc_mode_msg(0, feature=0x840, pers_index=pers_index)))
+    for kwargs in ({"config": 1}, {"op": 1}, {"op": 0}, {"op": 3}, {"feature": 0x804}, {"feature": 0x841},
+                   {"feature": 0x40}, {"bus": 0}, {"bus": 1}):
+      with self.subTest(**kwargs):
+        self.assertFalse(self._tx(self._acc_mode_msg(**{"config": 0, "feature": 0x840, **kwargs})))
+    # every other bit zero
+    good_msg = self._acc_mode_msg(0, feature=0x840)
+    good = bytes(good_msg[0].data)[:8]
+    for byte in range(8):
+      for bit in range(8):
+        dat = bytearray(good)
+        dat[byte] ^= 1 << bit
+        allowed = byte == 4 and bit >= 5
+        self.assertEqual(allowed, self._tx(common.make_msg(2, MSG_Personality_Data_FD1, 8, bytes(dat))), f"{byte=} {bit=}")
+
+  def test_aeb_off_lead(self):
+    # with Pre-Collision Assist on, the lead is allowed only once automatic emergency braking has been asked off
+    self._lead_ready()
+    self._rx(self._pca_msg(True))
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    # refused before the mode's 4th second: does not count
+    self.assertFalse(self._tx(self._acc_mode_msg(0, feature=0x840)))
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    # refused requests later do not count either
+    self._ticks(2)
+    self.safety.set_controls_allowed(True)
+    self.assertFalse(self._tx(self._acc_mode_msg(1, feature=0x840)))
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    # valid AEB-off unlocks lead replies even with PCA on
+    self.assertTrue(self._tx(self._acc_mode_msg(0, feature=0x840)))
+    self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    # other gates (controls_allowed on closing lead) stay active
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
 
 class TestFordLongitudinalSafetyBase(TestFordSafetyBase):
   MAX_ACCEL = 2.0  # accel is used for brakes, but openpilot can set positive values

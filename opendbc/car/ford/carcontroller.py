@@ -57,6 +57,7 @@ class CarController(CarControllerBase):
     self.lead = None
     self.lost_lead = LostLead()
     self.lost_lead_cancel = False
+    self.aeb_off_sent = False
     self.engaged_last = False
     self.v_cruise_ramp: float | None = None
     self.acc_restore_mode: int | None = None
@@ -90,8 +91,13 @@ class CarController(CarControllerBase):
     elif CS.acc_tja_status_stock_values["Tja_D_Stat"] != 0 and (self.frame % CarControllerParams.ACC_UI_STEP) == 0:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, tja_toggle=True))
 
-    if self.CP.flags & FordFlags.TRON:
-      can_sends.extend(self.tron_acc_cancel(CC, CS))
+    acc_cancel_sends = self.tron_acc_cancel(CC, CS) if self.CP.flags & FordFlags.TRON else []
+    can_sends.extend(acc_cancel_sends)
+    # automatic emergency braking off for this ignition, as the truck's menu asks it (yields to ACC cancel on 0x3E0)
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON and CS.aeb_off_request and \
+       not (self.aeb_off_sent and CS.aeb_ipmb_off) and not acc_cancel_sends:
+      can_sends.append(fordcan.create_aeb_off_msg(self.packer, self.CAN, CS.pers_index))
+      self.aeb_off_sent = True
 
     ### lateral control ###
     # send steer msg at 20Hz
@@ -216,12 +222,13 @@ class CarController(CarControllerBase):
     v_set = CS.acc_set_speed if CS.acc_set_speed > 0.0 else CS.out.cruiseState.speed
     self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, CS.out.vEgo, v_set, engaged, not CC.longActive)
     v_cruise = max(v_set, self.v_cruise_ramp)
-    if CS.pca_off and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
+    aeb_off = not CS.aeb_driver_on and self.aeb_off_sent and (CS.aeb_off or CS.aeb_ipmb_off)
+    if (CS.pca_off or aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
       lead = lead_request(CC.actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap,
                           not CC.longActive, engaged)
     self.lead = lead
 
-    # cancel cruise on a lost lead or no lead (Pre-Collision Assist on, no gap setting, too slow for a new one),
+    # cancel cruise on a lost lead or no lead (emergency braking on, no gap setting, too slow for a new one),
     # until it is off: openpilot disengages
     lost = self.lost_lead.update(lead is not None, CC.actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise,
                                  not CC.longActive)

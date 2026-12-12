@@ -66,7 +66,8 @@ class Footnote(Enum):
     Column.MODEL,
   )
   TRON_ALPHALONG = CarFootnote(
-    "Longitudinal control (alpha) requires Pre-Collision Assist to be switched off in the vehicle settings.",
+    "Longitudinal control (alpha) asks for Automatic Emergency Braking (AEB) off on each drive (resetting at the " +
+    "next ignition) and does not engage if AEB is switched back on in the truck's settings.",
     Column.LONGITUDINAL,
   )
 
