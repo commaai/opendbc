@@ -17,6 +17,7 @@
 #define FORD_LateralMotionControl  0x3D3U   // TX by OP, Lateral Control message
 #define FORD_LateralMotionControl2 0x3D6U   // TX by OP, alternate Lateral Control message
 #define FORD_IPMA_Data             0x3D8U   // TX by OP, IPMA and LKAS user interface
+#define FORD_Personality_Data_FD1  0x3E0U   // TX by OP, the menu's request: adaptive cruise off to cancel, then back on
 
 // CAN bus numbers.
 #define FORD_MAIN_BUS 0U
@@ -143,8 +144,26 @@ static void ford_rx_hook(const CANPacket_t *msg) {
     // Signal: CcStat_D_Actl
     uint8_t cruise_state = msg->data[1] & 0x07U;
     bool cruise_engaged = (cruise_state == 4U) || (cruise_state == 5U);
+    if (cruise_engaged && !safety.cruise_engaged_prev) {
+      safety.ford_acc_off_sent = false;
+    }
     pcm_cruise_check(cruise_engaged);
   }
+}
+
+// TRON: adaptive cruise mode (feature 0x81F) on bus 2, off to cancel while cruise is engaged then back on (1 adaptive,
+// 2 intelligent) once cruise is off, until the next engagement. Signals: MsgCntrFeatNoRq, MsgCntrFeatConfigRq,
+// MsgCntrDsplyOp_D_Rq 2 (set), MsgCntrPersIndex_D_Rq any, bytes 5-7 zero
+static bool ford_acc_mode_tx(const CANPacket_t *msg) {
+  const uint32_t req = GET_BYTES_BE(msg, 0, 4);
+  const bool header_ok = ((msg->data[4] & 0x1FU) == 0x08U) && (GET_BYTES_BE(msg, 5, 3) == 0U);
+  const bool acc_off = header_ok && (req == 0x081F0000U) && safety.cruise_engaged_prev;
+  const bool acc_on = header_ok && ((req == 0x081F0001U) || (req == 0x081F0002U)) &&
+                      safety.ford_acc_off_sent && !safety.cruise_engaged_prev;
+  if (acc_off) {
+    safety.ford_acc_off_sent = true;
+  }
+  return acc_off || acc_on;
 }
 
 static bool ford_tx_hook(const CANPacket_t *msg) {
@@ -167,6 +186,10 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
   // 2026 F-150 (TRON): the 16-byte lane messages carry the DBC payload in bytes 0-7, the rest must be zero
   if ((GET_LEN(msg) == 16U) && (GET_BYTES_64_LE(msg, 8, 8) != 0U)) {
     tx = false;
+  }
+
+  if (msg->addr == FORD_Personality_Data_FD1) {
+    tx = ford_acc_mode_tx(msg);
   }
 
   // Safety check for ACCDATA accel and brake requests
@@ -310,12 +333,14 @@ static safety_config ford_init(uint16_t param) {
     {.msg = {{FORD_DesiredTorqBrk, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
-  // the lane messages are 16 bytes too, ACCDATA_3 and IPMA_Data stay the camera's
+  // the lane messages are 16 bytes too, ACCDATA_3 and IPMA_Data stay the camera's;
+  // Personality_Data_FD1 on bus 2 cancels adaptive cruise via the camera when 0x083 does not reach PCM
   static const CanMsg FORD_TRON_TX_MSGS[] = {
     {FORD_Steering_Data_FD1, 0, 8, .check_relay = false},
     {FORD_Steering_Data_FD1, 2, 8, .check_relay = false},
     {FORD_Lane_Assist_Data1, 0, 16, .check_relay = true},
     {FORD_LateralMotionControl2, 0, 16, .check_relay = true},
+    {FORD_Personality_Data_FD1, 2, 8, .check_relay = false},
   };
 #endif
 

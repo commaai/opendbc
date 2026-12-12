@@ -341,6 +341,8 @@ typedef struct {
   bool volkswagen_resume_button_prev;
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
+
+  bool ford_acc_off_sent;  // TRON: adaptive cruise was switched off to cancel; restore allowed once cruise is off
 } SafetyState;
 
 typedef struct {

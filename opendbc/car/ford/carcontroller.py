@@ -9,6 +9,10 @@ from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
+# TRON ACC cancel via 0x3E0 (feature 0x81F): restore frames once cruise has disengaged
+ACC_RESTORE_MIN_FRAMES = round(0.20 / DT_CTRL)
+ACC_RESTORE_MAX_FRAMES = round(1.00 / DT_CTRL)
+
 def anti_overshoot(apply_curvature, apply_curvature_last, v_ego):
   diff = 0.1
   tau = 5  # 5s smooths over the overshoot
@@ -48,6 +52,10 @@ class CarController(CarControllerBase):
     self.steer_alert_last = False
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
+    self.acc_restore_mode: int | None = None
+    self.acc_cancel_frames = 0
+    self.acc_restore_frames = 0
+    self.acc_stale_frames = 0
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -70,6 +78,9 @@ class CarController(CarControllerBase):
     # the stock system checks for steering pressed, and eventually disengages cruise control
     elif CS.acc_tja_status_stock_values["Tja_D_Stat"] != 0 and (self.frame % CarControllerParams.ACC_UI_STEP) == 0:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, tja_toggle=True))
+
+    if self.CP.flags & FordFlags.TRON:
+      can_sends.extend(self.tron_acc_cancel(CC, CS))
 
     ### lateral control ###
     # send steer msg at 20Hz
@@ -181,3 +192,34 @@ class CarController(CarControllerBase):
 
     self.frame += 1
     return new_actuators, can_sends
+
+  def tron_acc_cancel(self, CC, CS):
+    # On TRON platforms where SCCM sits on HS2, 0x083 on FD3 never reaches PCM; toggling feature 0x81F off on bus 2
+    # asks the camera to emit AccCancl_B_Rq=1 cleanly, then restores the driver's adaptive/IACC mode once cruise drops
+    can_sends = []
+    canceling = CC.cruiseControl.cancel
+    if canceling and CS.out.cruiseState.enabled and (CS.acc_adaptive or self.acc_restore_mode is not None):
+      if self.acc_restore_mode is None:
+        self.acc_restore_mode = 2 if CS.iacc_on else 1
+        self.acc_cancel_frames = 0
+      elif self.acc_restore_frames > 0:
+        self.acc_cancel_frames = 0
+      if (self.acc_cancel_frames % CarControllerParams.BUTTONS_STEP) == 0:
+        can_sends.append(fordcan.create_acc_mode_msg(self.packer, self.CAN, 0, CS.pers_index))
+      self.acc_cancel_frames += 1
+      self.acc_restore_frames = 0
+      self.acc_stale_frames = 0
+    elif not CS.out.cruiseState.enabled and self.acc_restore_mode is not None:
+      if (self.acc_restore_frames % CarControllerParams.BUTTONS_STEP) == 0:
+        can_sends.append(fordcan.create_acc_mode_msg(self.packer, self.CAN, self.acc_restore_mode, CS.pers_index))
+      self.acc_restore_frames += 1
+      if (self.acc_restore_frames >= ACC_RESTORE_MIN_FRAMES and CS.acc_adaptive) or self.acc_restore_frames >= ACC_RESTORE_MAX_FRAMES:
+        self.acc_restore_mode = None
+        self.acc_restore_frames = 0
+    elif CS.out.cruiseState.enabled and not canceling and self.acc_restore_mode is not None:
+      self.acc_stale_frames += 1
+      if self.acc_restore_frames > 0 or self.acc_stale_frames >= ACC_RESTORE_MAX_FRAMES:
+        self.acc_restore_mode = None
+        self.acc_restore_frames = 0
+        self.acc_stale_frames = 0
+    return can_sends

@@ -18,6 +18,7 @@ MSG_Lane_Assist_Data1 = 0x3CA      # TX by OP, Lane Keep Assist
 MSG_LateralMotionControl = 0x3D3   # TX by OP, Lateral Control message
 MSG_LateralMotionControl2 = 0x3D6  # TX by OP, alternate Lateral Control message
 MSG_IPMA_Data = 0x3D8              # TX by OP, IPMA and LKAS user interface
+MSG_Personality_Data_FD1 = 0x3E0   # TX by OP, camera menu request (ACC mode 0x81F)
 
 
 class Buttons:
@@ -433,10 +434,15 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
   # ACCDATA_3 and IPMA_Data stay the camera's
   TX_MSGS = [
     [MSG_Steering_Data_FD1, 0], [MSG_Steering_Data_FD1, 2], [MSG_Lane_Assist_Data1, 0], [MSG_LateralMotionControl2, 0],
+    [MSG_Personality_Data_FD1, 2],
   ]
   RELAY_MALFUNCTION_ADDRS = {0: (MSG_Lane_Assist_Data1, MSG_LateralMotionControl2)}
 
   FWD_BLACKLISTED_ADDRS = {2: [MSG_Lane_Assist_Data1, MSG_LateralMotionControl2]}
+
+  def _acc_mode_msg(self, config: int, op: int = 2, feature: int = 0x81F, pers_index: int = 0, bus: int = 2):
+    values = {"MsgCntrDsplyOp_D_Rq": op, "MsgCntrFeatNoRq": feature, "MsgCntrFeatConfigRq": config, "MsgCntrPersIndex_D_Rq": pers_index}
+    return self.packer.make_can_msg_safety("Personality_Data_FD1", bus, values)
 
   def test_zero_tail(self):
     # bytes 8-15 of the lane messages must be zero
@@ -444,6 +450,45 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
       self.assertTrue(self._tx(msg))
       msg[0].data[8] = 1
       self.assertFalse(self._tx(msg))
+
+  def test_acc_mode_cancel_and_restore(self):
+    # off (0x81F=0) allowed only while cruise is engaged; restore (1/2) allowed only after off once cruise is off, until next engage
+    self.assertFalse(self._tx(self._acc_mode_msg(0)))
+    self.assertFalse(self._tx(self._acc_mode_msg(1)))
+    self._rx(self._pcm_status_msg(True))
+    self.assertFalse(self._tx(self._acc_mode_msg(1)))
+    self.assertTrue(self._tx(self._acc_mode_msg(0)))
+    self.assertFalse(self._tx(self._acc_mode_msg(1)))
+    self._rx(self._pcm_status_msg(False))
+    self.assertFalse(self._tx(self._acc_mode_msg(0)))
+    for pers_index in range(8):
+      for cfg in (1, 2):
+        self.assertTrue(self._tx(self._acc_mode_msg(cfg, pers_index=pers_index)))
+    for kwargs in ({"config": 3}, {"op": 0}, {"op": 1}, {"op": 3}, {"feature": 0x81E}, {"bus": 0}, {"bus": 1}):
+      with self.subTest(**kwargs):
+        self.assertFalse(self._tx(self._acc_mode_msg(**{"config": 1, **kwargs})))
+    # every non-profile bit outside the command must be zero
+    good_msg = self._acc_mode_msg(1)
+    good = bytes(good_msg[0].data)[:8]
+    for byte in range(8):
+      for bit in range(8):
+        dat = bytearray(good)
+        dat[byte] ^= 1 << bit
+        allowed = (byte == 4 and bit >= 5) or (byte == 3 and bit in (0, 1))
+        if byte == 3 and bit == 0:
+          allowed = False  # 1 ^ 1 = 0 (off) is blocked while cruise is off
+        elif byte == 3 and bit == 1:
+          allowed = False  # 1 ^ 2 = 3 is invalid
+        self.assertEqual(allowed, self._tx(common.make_msg(2, MSG_Personality_Data_FD1, 8, bytes(dat))), f"{byte=} {bit=}")
+    # stale bytes past the 8-byte frame length are ignored
+    stale = self._acc_mode_msg(1)
+    stale[0].data[8] = 1
+    self.assertTrue(self._tx(stale))
+    # re-engaging cruise clears the restore latch
+    self._rx(self._pcm_status_msg(True))
+    self._rx(self._pcm_status_msg(False))
+    self.assertFalse(self._tx(self._acc_mode_msg(1)))
+    self.assertFalse(self._tx(self._acc_mode_msg(2)))
 
 
 class TestFordLongitudinalSafetyBase(TestFordSafetyBase):

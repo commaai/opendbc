@@ -1,9 +1,14 @@
 import random
+import struct
 import unittest
 
+from opendbc.can import CANPacker
+from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
+from opendbc.car.common.conversions import Conversions as CV
+from opendbc.car.ford.interface import CarInterface
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
-from opendbc.car.ford.values import CAR, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.car.ford.fingerprints import FW_VERSIONS
 from opendbc.testing import fuzzy_test, parameterized
 
@@ -135,3 +140,38 @@ class TestFordFW(unittest.TestCase):
     live_fw[(0x760, None)] = {b"M1MC-2D053-XX\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}
     candidates = match_fw_to_car_fuzzy(live_fw, '', {expected_fingerprint: offline_fw})
     assert len(candidates) == 0, "Should not match new model year hint"
+
+
+class TestFordTronStock(unittest.TestCase):
+  def test_metric_non_adaptive_and_cancel(self):
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    CP = CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], False, False, docs=False)
+    packer = CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
+    CI = CarInterface(CP)
+
+    def step(CC, t_idx: int, *, cruise: int = 5, metric: bool = True, adaptive: bool = True, iacc: bool = False):
+      set_raw = 25.0 * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH)
+      frames = [
+        packer.make_can_msg("EngBrakeData", 0, {"Veh_V_DsplyCcSet": set_raw, "CcStat_D_Actl": cruise}),
+        packer.make_can_msg("Cluster_Info1_FD1", 0, {"AccEnbl_B_RqDrv": 1}),
+        packer.make_can_msg("Personality_Data_FD1", 0, {"MsgCntrPersIndex_D_Rq": 3}),
+        packer.make_can_msg("IPMA_Data2", 2, {"IsaVLimUnit_D_Rq": 1 if metric else 2}),
+        packer.make_can_msg("ACCDATA_3", 2, {"AccMemEnbl_B_RqDrv": int(adaptive), "IaccLamp_D_Rq": int(iacc)}),
+      ]
+      ts = int((t_idx + 1) * DT_CTRL * 1e9)
+      CS = CI.update([(ts, frames)])
+      return CS, CI.apply(CC, ts)[1]
+
+    # metric set speed & nonAdaptive from ACCDATA_3
+    step(structs.CarControl().as_reader(), 0, metric=True, adaptive=False)
+    CS, _ = step(structs.CarControl().as_reader(), 1, metric=True, adaptive=False)
+    self.assertAlmostEqual(25.0, CS.cruiseState.speed, delta=0.5)
+    self.assertTrue(CS.cruiseState.nonAdaptive)
+
+    # 0x3E0 0x81F=0 cancels while engaged, then restores IACC (2) once cruise drops
+    cancel_cc = structs.CarControl(cruiseControl=structs.CarControl.CruiseControl(cancel=True)).as_reader()
+    _, sent_off = step(cancel_cc, 2, adaptive=True, iacc=True)
+    self.assertTrue((0x3E0, struct.pack(">HHB", 0x81F, 0, (3 << 5) | 0x08) + b"\x00\x00\x00", 2) in sent_off)
+    restores = [m for i in range(3, 43) for m in step(structs.CarControl().as_reader(), i, cruise=3, adaptive=True)[1] if m[0] == 0x3E0]
+    self.assertEqual([(0x3E0, struct.pack(">HHB", 0x81F, 2, (3 << 5) | 0x08) + b"\x00\x00\x00", 2)] * 4, restores)

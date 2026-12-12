@@ -1,5 +1,7 @@
 from opendbc.car import CanBusBase
 
+ACC_MODE_FEATURE = 0x81F  # adaptive cruise mode (0 normal, 1 adaptive, 2 intelligent), in the menu
+
 
 class CanBus(CanBusBase):
   def __init__(self, CP=None, fingerprint=None) -> None:
@@ -343,3 +345,17 @@ def ford_checksum(address: int, sig, d: bytearray) -> int:
     value = field.get_raw_value(d)
     checksum += value + (value >> 8)
   return ~checksum & 0xFF
+
+
+def create_acc_mode_msg(packer, CAN: CanBus, mode: int, pers_index: int):
+  """
+  Creates the menu request that switches adaptive cruise off (0) to cancel via the camera, then back on (1 adaptive,
+  2 intelligent) once cruise has disengaged.
+  """
+  values = {
+    "MsgCntrDsplyOp_D_Rq": 2,  # set
+    "MsgCntrFeatNoRq": ACC_MODE_FEATURE,
+    "MsgCntrFeatConfigRq": mode,
+    "MsgCntrPersIndex_D_Rq": pers_index,
+  }
+  return packer.make_can_msg("Personality_Data_FD1", CAN.camera, values)
