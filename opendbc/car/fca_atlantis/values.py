@@ -120,13 +120,20 @@ FW_QUERY_CONFIG = FwQueryConfig(
     Request(
       [StdQueries.UDS_VERSION_REQUEST],
       [StdQueries.UDS_VERSION_RESPONSE],
-      whitelist_ecus=[Ecu.eps, Ecu.abs, Ecu.fwdCamera],
+      whitelist_ecus=[Ecu.eps, Ecu.abs, Ecu.fwdCamera, Ecu.srs, Ecu.combinationMeter, Ecu.engine],
       bus=0,
     ),
   ],
   # ABS was added after EPS; older logs and occasional missed responses should still match exactly.
   # The camera stays essential, so a van without the ADAS camera doesn't fingerprint.
   non_essential_ecus={Ecu.abs: [CAR.RAM_PROMASTER]},
+  # These rank this brand ahead of Honda, so it's queried first. With the OBD lead connected, Honda's bus 1
+  # query reaches the EPS through the gateway, and the EPS then ignores later queries.
+  extra_ecus=[
+    (Ecu.srs, 0x18dac0f1, None),
+    (Ecu.combinationMeter, 0x18da60f1, None),
+    (Ecu.engine, 0x18da10f1, None),
+  ],
   match_fw_to_car_fuzzy=match_fw_to_car_fuzzy,
 )
 
