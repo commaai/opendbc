@@ -417,7 +417,7 @@ class CAR(Platforms):
     flags=HondaFlags.HAS_ALL_DOOR_STATES
   )
   ACURA_RLX = HondaNidecPlatformConfig(
-    [HondaCarDocs("Acura RLX 2018")],
+    [HondaCarDocs("Acura RLX Hybrid 2018")],
     CarSpecs(wheelbase=2.85, steerRatio=14.35, centerToFrontRatio=0.43, tireStiffnessFactor=0.82),
     radar_dbc_dict('honda_odyssey_twn_2018_generated'),
     flags=HondaFlags.NIDEC_ALT_SCM_MESSAGES,
