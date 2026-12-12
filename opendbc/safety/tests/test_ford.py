@@ -477,6 +477,7 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
   def test_no_aeb_off_without_radar_silence(self):
     if self.SAFETY_PARAM & FordSafetyFlags.RADAR_SILENCE:
       raise unittest.SkipTest("AEB off is for radar silence")
+    self.assertEqual(0, self.safety.safety_a.setup.current_safety_config.rx_event_msgs_len)
     self._ticks(2)
     self.assertFalse(self._tx(self._aeb_off_msg()))
 
@@ -699,6 +700,50 @@ class TestFordCANFDTronRadarSilenceSafety(TestFordCANFDTronSafety):
     self._lead_ready(reset=True)
     self._rx(self._pca_msg(True))
     self.assertFalse(self._tx(self._detection_msg(MSG_MRR_Detection_001, LEAD)))
+
+  def test_aeb_driver_on_rx(self):
+    # driver turning AEB back ON in SYNC (0x3E0 bus 0) clears ford_aeb_off and blocks further 0x840=0 TX
+    self.assertEqual(1, self.safety.safety_a.setup.current_safety_config.rx_event_msgs_len)
+    self._lead_ready()
+    self._rx(self._pca_msg(True))
+    self._ticks(2)
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._aeb_off_msg()))
+    self.assertTrue(self._tx(self._detection_msg(MSG_MRR_Detection_001, LEAD)))
+
+    def raw_menu_msg(config: int, op: int = 2, feature: int = 0x840, pers_index: int = 4,
+                     bus: int = 0, low_bits: int = 0, tail: int = 0, length: int = 8):
+      byte4 = ((pers_index & 0x7) << 5) | ((op & 0x7) << 2) | (low_bits & 0x3)
+      dat = feature.to_bytes(2, "big") + config.to_bytes(2, "big") + bytes([byte4]) + tail.to_bytes(3, "big")
+      if length > 8:
+        dat += bytes(length - 8)
+      return common.make_msg(bus, MSG_Personality_Data_FD1, length, dat[:length])
+
+    # wrong op, feature, bus, or length on 0x3E0 RX are ignored
+    for kwargs in ({"op": 0}, {"op": 1}, {"op": 3}, {"op": 6}, {"feature": 0x81F}, {"feature": 0x83F},
+                   {"feature": 0x841}, {"feature": 0x0040}, {"feature": 0x0800}, {"bus": 1}, {"bus": 2},
+                   {"length": 7}, {"length": 12}):
+      with self.subTest(**kwargs):
+        self._rx(raw_menu_msg(1, **kwargs))
+        self.assertTrue(self._tx(self._detection_msg(MSG_MRR_Detection_001, LEAD)))
+        self.assertTrue(self._tx(self._aeb_off_msg()))
+
+    # valid driver AEB ON (low or high config byte, any profile/low bits/tail) clears ford_aeb_off & blocks 0x840=0 TX
+    for cfg in (1, 0x0100):
+      with self.subTest(cfg=cfg):
+        self._rx(raw_menu_msg(cfg, pers_index=7, low_bits=3, tail=0x123456))
+        self.assertFalse(self._tx(self._detection_msg(MSG_MRR_Detection_001, LEAD)))
+        self.assertFalse(self._tx(self._aeb_off_msg()))
+        # ACC cancel/restore (0x81F) on 0x3E0 remains allowed
+        self._rx(self._pcm_status_msg(True))
+        self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=0)))
+        self._rx(self._pcm_status_msg(False))
+        self.assertTrue(self._tx(self._aeb_off_msg(feature=0x81F, value=1)))
+        # driver turning AEB back OFF on bus 0 restores ford_aeb_off and unblocks 0x840=0 TX
+        self._rx(raw_menu_msg(0, pers_index=7, low_bits=3))
+        self.safety.set_controls_allowed(True)
+        self.assertTrue(self._tx(self._detection_msg(MSG_MRR_Detection_001, LEAD)))
+        self.assertTrue(self._tx(self._aeb_off_msg()))
 
   def test_radar_live_frames(self):
     # only the radar's ids on its pair count: the camera's frames there, and the radar's ids on the other buses, don't

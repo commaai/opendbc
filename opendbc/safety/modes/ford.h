@@ -128,6 +128,16 @@ static void ford_radar_silence_rx(const CANPacket_t *msg) {
   if (msg_matches(msg, FORD_ACCDATA_3, FORD_CAM_BUS, 16U)) {
     safety.ford_pca_off = !GET_BIT(msg, 13U);
   }
+  // Driver AEB menu writes on bus 0 (0x3E0), whitelisted in radar silence only
+  if (msg_matches(msg, FORD_Personality_Data_FD1, FORD_MAIN_BUS)) {
+    const bool op_set = ((msg->data[4] >> 2) & 0x7U) == 2U;
+    const bool feat_aeb = GET_BYTES_BE(msg, 0, 2) == 0x0840U;
+    if (op_set && feat_aeb) {
+      const bool driver_on = GET_BYTES_BE(msg, 2, 2) != 0U;
+      safety.ford_aeb_driver_on = driver_on;
+      safety.ford_aeb_off = !driver_on;
+    }
+  }
   // No stand-in until the pair carries FD frames (0x10F, its RX check), so none goes out as a classic frame
   if (msg->bus == FORD_RADAR_BUS) {
     safety.ford_fd_seen = safety.ford_fd_seen || (msg->fd != 0U);
@@ -280,7 +290,7 @@ static bool ford_personality_tx(const CANPacket_t *msg) {
   const bool header_ok = ((msg->data[4] & 0x1FU) == 0x08U) && (GET_BYTES_BE(msg, 5, 3) == 0U);
   // only with radar silence enabled and the radar silent: while it still sends, stock cruise and braking work as usual
   const bool aeb_off = safety_setup.ford_tron_radar_silence && header_ok && (req == 0x08400000U) &&
-                       (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !ford_radar_live();
+                       (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !ford_radar_live() && !safety.ford_aeb_driver_on;
   const bool acc_off = header_ok && (req == 0x081F0000U) && safety.cruise_engaged_prev;
   const bool acc_on = header_ok && ((req == 0x081F0001U) || (req == 0x081F0002U)) &&
                       safety.ford_acc_off_sent && !safety.cruise_engaged_prev;
@@ -508,6 +518,10 @@ static safety_config ford_init(uint16_t param) {
     {.msg = {{FORD_IPMA_Radar_HostMotion, 1, 16, 20U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
+  static const CanMsg FORD_TRON_RADAR_SILENCE_RX_EVENT_MSGS[] = {
+    {FORD_Personality_Data_FD1, FORD_MAIN_BUS, 8, .check_relay = false},
+  };
+
   // The radar's 35 frames the stand-in sends, at the radar's lengths. A frame from the radar itself stops the stand-in
   // (ford_fwd_hook): not a relay malfunction, which would also stop lateral
   static const CanMsg FORD_TRON_RADAR_SILENCE_TX_MSGS[] = {
@@ -585,6 +599,8 @@ static safety_config ford_init(uint16_t param) {
       const uint16_t FORD_PARAM_RADAR_SILENCE = 8;
       if (GET_FLAG(param, FORD_PARAM_RADAR_SILENCE)) {
         ret = BUILD_SAFETY_CFG(ford_tron_radar_silence_rx_checks, FORD_TRON_RADAR_SILENCE_TX_MSGS);
+        ret.rx_event_msgs = FORD_TRON_RADAR_SILENCE_RX_EVENT_MSGS;
+        ret.rx_event_msgs_len = SAFETY_ARRAY_LEN(FORD_TRON_RADAR_SILENCE_RX_EVENT_MSGS);
         safety_setup.ford_tron_radar_silence = true;
       }
     }

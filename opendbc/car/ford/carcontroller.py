@@ -5,7 +5,7 @@ from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hystere
 from opendbc.car.can_definitions import CanData
 from opendbc.car.ford import fordcan
 from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LeadBias, LostLead, lead_azimuth, lead_holds, lead_request, ramp_set_speed
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, TRON_RADAR_ADDR, TRON_RADAR_DBC
+from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, RADAR_ORIENT, TRON_RADAR_ADDR, TRON_RADAR_DBC
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -74,6 +74,7 @@ class CarController(CarControllerBase):
     self.acc_cancel_frames = 0
     self.acc_restore_frames = 0
     self.acc_stale_frames = 0
+    self.radar_orient = RADAR_ORIENT.get(CP.carFingerprint, 0)
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -253,7 +254,7 @@ class CarController(CarControllerBase):
     v_cruise = max(v_set, self.v_cruise_ramp)
     bias = self.lead_bias.update(self.lead, actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise,
                                  CS.acc_gap, engaged, not CC.longActive)
-    aeb_off = not CS.aeb_driver_on and self.aeb_off_sent and (CS.aeb_off or CS.aeb_ipmb_off)
+    aeb_off = self.aeb_off_sent and CS.aeb_off
     if (CS.pca_off or aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
       lead = lead_request(actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap,
                           not CC.longActive, engaged, bias)
@@ -270,7 +271,7 @@ class CarController(CarControllerBase):
     clock_index = CS.radar_clock.get('Clock_Index')
     if CS.radar_pair_seen and clock_index != self.clock_index_last:
       self.clock_index_last = clock_index
-      azimuth = 0.0 if lead is None else lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate)
+      azimuth = 0.0 if lead is None else lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient)
       can_sends.extend(fordcan.create_radar_msgs(self.radar_packer, self.CAN, self.radar_cycle, CS.radar_clock, CS.radar_motion,
                                                  CS.radar_host_motion, lead, azimuth))
       self.radar_cycle += 1

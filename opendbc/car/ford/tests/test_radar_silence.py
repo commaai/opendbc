@@ -12,7 +12,7 @@ from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.interface import CarInterface
 from opendbc.car.ford.lead import BIRTH_SPEED, DISENGAGED_BIRTH_SPEED, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, \
                                   LOST_LEAD_FRAMES, LOW_SPEED, MAX_AZIMUTH, PARK_MAX_CLOSING, lead_holds, lead_request
-from opendbc.car.ford.values import CAR, DBC, TRON_RADAR_DBC, CarControllerParams, FordFlags, FordSafetyFlags
+from opendbc.car.ford.values import CAR, DBC, RADAR_ORIENT, TRON_RADAR_DBC, CarControllerParams, FordFlags, FordSafetyFlags
 from opendbc.safety.tests.libsafety import libsafety_py
 
 CarControl = structs.CarControl
@@ -326,6 +326,29 @@ class TestFordRadarSilence(unittest.TestCase):
         raw = int.from_bytes(next(msg.dat for msg in sent if msg.address == 0x120)[5:7], 'big') >> 2
         self.assertTrue(7673 <= raw <= 8715, raw)
 
+  def test_platform_radar_orient(self):
+    neg = {CAR.FORD_F_150_MK14, CAR.FORD_F_150_MK14_5, CAR.FORD_F_150_LIGHTNING_MK1,
+           CAR.FORD_BRONCO_SPORT_MK1, CAR.FORD_MUSTANG_MACH_E_MK1, CAR.FORD_RANGER_MK2}
+    pos = {CAR.FORD_MAVERICK_MK1, CAR.FORD_EXPLORER_MK6, CAR.FORD_EXPEDITION_MK4}
+    for car in CAR:
+      expected = -1 if car in neg else (1 if car in pos else 0)
+      self.assertEqual(expected, RADAR_ORIENT[car], car)
+
+    az = {}
+    base_cp = tron_params(True)
+    for platform in (CAR.FORD_F_150_MK14_5, CAR.FORD_EXPEDITION_MK4, CAR.FORD_ESCAPE_MK4_5):
+      cp = base_cp.as_reader().as_builder()
+      cp.carFingerprint = platform
+      truck = Truck(base_cp)
+      truck.CI.CC = CarController(DBC[TRON], cp.as_reader())
+      yaw = CanData(*truck.pt.make_can_msg('Yaw_Data_FD1', 0, {'VehYaw_W_Actl': 0.1}))
+      for _ in range(5):
+        sent = truck.step(slow_down(), truck.car_frames() + truck.camera_pair() + [yaw])
+      az[platform] = detection(sent)['CAN_DET_AZIMUTH_01_01']
+    self.assertGreater(az[CAR.FORD_F_150_MK14_5], 0.0)
+    self.assertAlmostEqual(0.0, az[CAR.FORD_ESCAPE_MK4_5], delta=0.0005)
+    self.assertAlmostEqual(-az[CAR.FORD_F_150_MK14_5], az[CAR.FORD_EXPEDITION_MK4], delta=0.001)
+
   def test_gap_setting(self):
     # each of the four gap settings has its own tables: openpilot engages at any, and the lead is placed by that gap's
     births = {}
@@ -518,12 +541,28 @@ class TestFordRadarSilence(unittest.TestCase):
     # early confirmation via 0x3EE (Personality_IPMB_Data): ignored before 0x3E0 0x840=0 is sent, then marks ready
     # and stops redundant 0x3E0 retries once IPMA echoes 0x840=0
     truck = Truck(tron_params(True))
+    assert isinstance(truck.CI.CS, CarState)
     truck.pca_on = True
     truck.ipmb = (0x840, 0)
     truck.run(CarControl().as_reader(), 495)
     self.assertTrue(truck.CS.carNotReady)
+    self.assertFalse(truck.CI.CS.aeb_off)
     steps = truck.run(CarControl().as_reader(), 200)
     self.assertEqual(1, len(requests(steps)))
+    self.assertTrue(truck.CI.CS.aeb_off)
+    self.assertFalse(truck.CS.carNotReady)
+    # explicit 0x3EE nonzero after requests started blocks the 10 s fallback timer (no fail-open with live AEB)
+    truck = Truck(tron_params(True))
+    assert isinstance(truck.CI.CS, CarState)
+    truck.pca_on = True
+    truck.ipmb = (0x840, 1)
+    truck.run(CarControl().as_reader(), 1050)
+    self.assertTrue(truck.CI.CS.aeb_ipmb_seen)
+    self.assertFalse(truck.CI.CS.aeb_off)
+    self.assertTrue(truck.CS.carNotReady)
+    truck.ipmb = (0x840, 0)
+    truck.run(CarControl().as_reader(), 2)
+    self.assertTrue(truck.CI.CS.aeb_off)
     self.assertFalse(truck.CS.carNotReady)
     # driver switches AEB on before 5 s and off after 10 s: stays carNotReady until a 0x3E0 0x840=0 is actually sent
     truck = Truck(tron_params(True))
