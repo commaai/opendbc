@@ -29,6 +29,7 @@ class CarState(CarStateBase):
     self.lc_button = 0
     self.tron_long_frame = 0
     self.aeb_driver_on = False
+    self.aeb_ipmb_seen = False
     self.aeb_ipmb_off = False
     self.aeb_off = False
     self.aeb_off_request = False
@@ -171,15 +172,17 @@ class CarState(CarStateBase):
           self.aeb_driver_on = value != 0
           if self.aeb_driver_on:
             self.aeb_ipmb_off = False
-      # non-blocking 0x3EE (Personality_IPMB_Data) readback confirms 0x840=0 early once requests have started
+      # non-blocking 0x3EE (Personality_IPMB_Data) readback confirms 0x840=0 early once requests have started;
+      # an explicit nonzero readback prevents the 10 s fallback timer from assuming AEB is off
       ipmb = cp_cam.vl_all["Personality_IPMB_Data"]
       for feature, value in zip(ipmb["FeatNoIpmbActl"], ipmb["FeatConfigIpmbActl"], strict=True):
-        if feature == AEB_FEATURE and self.tron_long_frame >= AEB_OFF_START:
-          self.aeb_ipmb_off = value == 0
+        if feature == AEB_FEATURE and self.tron_long_frame > AEB_OFF_START:
+          self.aeb_ipmb_seen = True
+          self.aeb_ipmb_off = value == 0 and not self.aeb_driver_on
       tries = (self.tron_long_frame - AEB_OFF_START) // AEB_OFF_STEP
       self.aeb_off_request = not self.aeb_driver_on and \
                              (self.tron_long_frame - AEB_OFF_START) % AEB_OFF_STEP == 0 and 0 <= tries < AEB_OFF_TRIES
-      self.aeb_off = not self.aeb_driver_on and self.tron_long_frame >= AEB_OFF_READY
+      self.aeb_off = not self.aeb_driver_on and (self.aeb_ipmb_off if self.aeb_ipmb_seen else self.tron_long_frame >= AEB_OFF_READY)
       self.tron_long_frame += 1
 
       # a hold isn't a cruise standstill: openpilot pulls away by moving its lead off, not with a resume press

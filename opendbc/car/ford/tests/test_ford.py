@@ -6,7 +6,7 @@ from opendbc.can import CANPacker
 from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
-from opendbc.car.ford.carstate import AEB_OFF_START
+from opendbc.car.ford.carstate import AEB_OFF_READY, AEB_OFF_START, CarState
 from opendbc.car.ford.interface import CarInterface
 from opendbc.car.ford.lead import LOST_LEAD_ARMING_FRAMES, lead_request
 from opendbc.car.structs import CarParams
@@ -282,24 +282,68 @@ class TestFordTronLong(unittest.TestCase):
     fp[0][0x5A], fp[2][0x3D6] = 8, 16
     CP = CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], True, False, docs=False)
     packer = CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
-    CI = CarInterface(CP)
 
-    def step(idx: int, *, ipmb_aeb: int | None = None, menu_aeb: int | None = None):
-      frames = [
-        packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": 20.0 * CV.MS_TO_KPH}),
-        packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 1, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3}),
-      ]
-      if menu_aeb is not None:
-        frames.append(packer.make_can_msg("Personality_Data_FD1", 0, {"MsgCntrDsplyOp_D_Rq": 2, "MsgCntrFeatNoRq": 0x840, "MsgCntrFeatConfigRq": menu_aeb}))
-      if ipmb_aeb is not None:
-        frames.append(packer.make_can_msg("Personality_IPMB_Data", 2, {"FeatNoIpmbActl": 0x840, "FeatConfigIpmbActl": ipmb_aeb}))
-      ts = int((idx + 1) * DT_CTRL * 1e9)
-      return CI.update([(ts, frames)]), CI.apply(structs.CarControl().as_reader(), ts)[1]
+    def make_runner():
+      CI = CarInterface(CP)
+      assert isinstance(CI.CS, CarState)
 
-    # sends 0x3E0 0x840=0 at 5 s; 0x3EE readback confirms early; driver menu ON re-blocks
-    sends = [m for i in range(AEB_OFF_START + 2) for m in step(i)[1] if m[0] == 0x3E0]
+      def step(idx: int, *, ipmb_aeb: int | None = None, menu_aeb: int | None = None):
+        frames = [
+          packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": 20.0 * CV.MS_TO_KPH}),
+          packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 1, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3}),
+        ]
+        if menu_aeb is not None:
+          frames.append(packer.make_can_msg("Personality_Data_FD1", 0, {"MsgCntrDsplyOp_D_Rq": 2, "MsgCntrFeatNoRq": 0x840, "MsgCntrFeatConfigRq": menu_aeb}))
+        if ipmb_aeb is not None:
+          frames.append(packer.make_can_msg("Personality_IPMB_Data", 2, {"FeatNoIpmbActl": 0x840, "FeatConfigIpmbActl": ipmb_aeb}))
+        ts = int((idx + 1) * DT_CTRL * 1e9)
+        return CI.update([(ts, frames)]), CI.apply(structs.CarControl().as_reader(), ts)[1]
+
+      return CI, step
+
+    # early 0x3EE=0 before/at AEB_OFF_START is ignored; after AEB_OFF_START it sets CS.aeb_off & clears carNotReady early
+    CI, step = make_runner()
+    sends = []
+    for i in range(AEB_OFF_START + 1):
+      CS, sent = step(i, ipmb_aeb=0)
+      sends.extend(m for m in sent if m[0] == 0x3E0)
     self.assertEqual(1, len(sends))
-    CS, _ = step(AEB_OFF_START + 5, ipmb_aeb=0)
-    self.assertFalse(CS.carNotReady)
-    CS, _ = step(AEB_OFF_START + 10, menu_aeb=1)
+    self.assertFalse(CI.CS.aeb_ipmb_seen)
+    self.assertFalse(CI.CS.aeb_off)
     self.assertTrue(CS.carNotReady)
+    CS, _ = step(AEB_OFF_START + 1, ipmb_aeb=0)
+    self.assertTrue(CI.CS.aeb_ipmb_seen)
+    self.assertTrue(CI.CS.aeb_off)
+    self.assertFalse(CS.carNotReady)
+    # no redundant 0x3E0 retries once 0x3EE confirmed off
+    extra = [m for i in range(AEB_OFF_START + 2, AEB_OFF_START + 205) for m in step(i)[1] if m[0] == 0x3E0]
+    self.assertEqual([], extra)
+    # driver menu ON re-blocks even if a stale 0x3EE=0 arrives
+    CS, _ = step(AEB_OFF_START + 206, menu_aeb=1, ipmb_aeb=0)
+    self.assertFalse(CI.CS.aeb_off)
+    self.assertTrue(CS.carNotReady)
+
+    # explicit 0x3EE nonzero after requests started blocks the 10 s fallback timer (no fail-open with live AEB)
+    CI, step = make_runner()
+    for i in range(AEB_OFF_START + 1):
+      step(i)
+    for i in range(AEB_OFF_START + 1, AEB_OFF_READY + 25):
+      CS, _ = step(i, ipmb_aeb=1 if i == AEB_OFF_START + 5 else None)
+    self.assertTrue(CI.CS.aeb_ipmb_seen)
+    self.assertFalse(CI.CS.aeb_off)
+    self.assertTrue(CS.carNotReady)
+    # later 0x3EE=0 confirmation unblocks immediately
+    CS, _ = step(AEB_OFF_READY + 26, ipmb_aeb=0)
+    self.assertTrue(CI.CS.aeb_off)
+    self.assertFalse(CS.carNotReady)
+
+    # trims where 0x3EE for 0x840 is never seen still fall back to the 10 s timer
+    CI, step = make_runner()
+    for i in range(AEB_OFF_READY):
+      CS, _ = step(i)
+    self.assertFalse(CI.CS.aeb_ipmb_seen)
+    self.assertFalse(CI.CS.aeb_off)
+    self.assertTrue(CS.carNotReady)
+    CS, _ = step(AEB_OFF_READY)
+    self.assertTrue(CI.CS.aeb_off)
+    self.assertFalse(CS.carNotReady)
