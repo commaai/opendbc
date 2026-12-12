@@ -60,16 +60,18 @@ class Truck:
     self.set_speed = 25.0
     self.cruise = 5
     self.stop_mode = 0
+    self.stop_res_dsply = 0
+    self.stop_stat_dsply = 0
     self.gas = self.brake = self.pca_on = False
     self.adaptive = True
     self.iacc = False
     self.gap = 3
-    self.gtw_kg = 2100
     self.rq_set_speed: float | None = None
     self.ford_accel = -5.0
     self.standstill = False
     self.radar_live = False
     self.menu = None  # a request in the truck's menu: (operation, feature, value)
+    self.ipmb = None  # a 0x3EE readback from IPMA: (feature, value)
     self.metric = None
     self.clock_index = 1000
     self.step_count = 0
@@ -84,17 +86,19 @@ class Truck:
       self.pt.make_can_msg('Cluster_Info1_FD1', 0, {'AccEnbl_B_RqDrv': 1}),
       self.pt.make_can_msg('EngVehicleSpThrottle', 0, {'ApedPos_Pc_ActlArb': 20.0 if self.gas else 0.0}),
       self.pt.make_can_msg('DesiredTorqBrk', 0, {'VehStop_D_Stat': 1 if self.standstill else 0}),
-      self.pt.make_can_msg('PowertrainData_9', 0, {'GrossTrainWeight_M_Est': self.gtw_kg}),
       *([self.pt.make_can_msg('EngVehicleSpThrottle2', 0, {'Veh_V_RqCcSet': self.rq_set_speed * CV.MS_TO_KPH})]
         if self.rq_set_speed is not None else []),
       *([self.pt.make_can_msg('Personality_Data_FD1', 0, {'MsgCntrDsplyOp_D_Rq': self.menu[0], 'MsgCntrFeatNoRq': self.menu[1],
                                                          'MsgCntrFeatConfigRq': self.menu[2], 'MsgCntrPersIndex_D_Rq': 3})]
         if self.menu else []),
+      *([self.pt.make_can_msg('Personality_IPMB_Data', 2, {'FeatNoIpmbActl': self.ipmb[0], 'FeatConfigIpmbActl': self.ipmb[1]})]
+        if self.ipmb else []),
       *([self.pt.make_can_msg('IPMA_Data2', 2, {'IsaVLimUnit_D_Rq': 1 if self.metric else 2})]
         if self.metric is not None else []),
       self.pt.make_can_msg('ACCDATA', 2, {'AccPrpl_A_Pred': self.ford_accel, 'AccPrpl_A_Rq': self.ford_accel}),
       self.pt.make_can_msg('ACCDATA_3', 2, {'FcwMemStat_B_Actl': int(self.pca_on), 'AccMemEnbl_B_RqDrv': int(self.adaptive),
-                                            'IaccLamp_D_Rq': int(self.iacc), 'AccTGap_D_Dsply': self.gap}),
+                                            'IaccLamp_D_Rq': int(self.iacc), 'AccTGap_D_Dsply': self.gap,
+                                            'AccStopRes_B_Dsply': self.stop_res_dsply, 'AccStopStat_D_Dsply': self.stop_stat_dsply}),
     )]
 
   def camera_pair(self):
@@ -213,8 +217,8 @@ class TestFordRadarSilence(unittest.TestCase):
         self.assertFalse(any(msg.address == 0x083 for sent in steps for msg in sent))
         self.assertFalse(truck.CS.longitudinalLost)
 
-    # parked at 20 m/s, then stopped by the driver: the lead stays where it was, farther than the following gap
-    # for it, so openpilot doesn't engage at rest
+    # parked at 20 m/s, then slowed by hand below LOW_SPEED: immediately re-birthed closer (0 ms silence),
+    # and once stopped behind a far parked lead (below DISENGAGED_BIRTH_SPEED), openpilot doesn't engage at rest
     truck = Truck(tron_params(True))
     truck.cruise = 3
     steps = truck.run(CarControl().as_reader(), 300)
@@ -224,24 +228,32 @@ class TestFordRadarSilence(unittest.TestCase):
     truck.run(CarControl().as_reader(), 5)
     self.assertTrue(truck.CS.carNotReady)
 
-    # parked far at 20 m/s and slowed by hand: engaging below LOW_SPEED gets a new lead where a birth puts it, not the
-    # far one; at LOW_SPEED or faster the kept lead is taken up as it is
+    # parked far at 20 m/s and slowed by hand: below LOW_SPEED (while >= DISENGAGED_BIRTH_SPEED) the stale far lead is
+    # immediately re-born closer while disengaged so engaging at 9 m/s already holds; at LOW_SPEED+ the far lead stays
     for speed, reborn in ((9.0, True), (LOW_SPEED + 0.5, False)):
       with self.subTest(engage_at=speed):
         truck = Truck(tron_params(True))
         truck.cruise = 3
         truck.run(CarControl().as_reader(), 1000)
-        truck.speed = speed
-        truck.run(CarControl().as_reader(), 5)
         assert isinstance(truck.CI.CC, CarController)
+        far_kept = truck.CI.CC.lead
+        truck.speed = speed
+        truck.run(CarControl().as_reader(), 60)
         kept = truck.CI.CC.lead
-        truck.cruise = 5
-        truck.run(slow_down(-1.5), 1)
-        lead = truck.CI.CC.lead
-        expected = lead_request(-1.5, speed, truck.set_speed, None, truck.gap)
-        assert kept is not None and lead is not None and expected is not None
-        self.assertEqual(reborn, abs(lead.range - expected.range) < 0.01)
-        self.assertEqual(not reborn, abs(lead.range - kept.range - kept.range_rate * DT_CTRL) < 0.01)
+        assert far_kept is not None and kept is not None
+        if reborn:
+          self.assertLess(kept.range, far_kept.range - 5.0)
+          self.assertTrue(lead_holds(kept, speed, truck.gap))
+          # stays stable once re-born (no repeated rebirths)
+          truck.run(CarControl().as_reader(), 60)
+          assert truck.CI.CC.lead is not None
+          self.assertGreater(truck.CI.CC.lead.age, kept.age + 0.5)
+        else:
+          truck.cruise = 5
+          truck.run(slow_down(-1.5), 1)
+          lead = truck.CI.CC.lead
+          assert lead is not None
+          self.assertLess(abs(lead.range - kept.range - kept.range_rate * DT_CTRL), 0.01)
 
     # closing faster than PARK_MAX_CLOSING when disengaged: dropped; born again parked at DISENGAGED_BIRTH_SPEED or faster only
     for speed, born in ((20.0, True), (DISENGAGED_BIRTH_SPEED - 0.1, False)):
@@ -357,22 +369,25 @@ class TestFordRadarSilence(unittest.TestCase):
     self.assertFalse(truck.CS.longitudinalLost)
     self.assertTrue(all(lead_in(sent) for sent in steps[::5]))
 
-  def test_gtw_unavailable(self):
-    # with GrossTrainWeight_M_Est unavailable (>= 25400 kg), the camera switches to its fallback standoff table
-    for gap in (1, 2, 3, 4):
-      births = {}
-      for unavailable, gtw_kg in ((False, 2100), (True, 25400)):
+  def test_standstill_hold_resume(self):
+    # once the 30 s auto-resume hold expires (AccStopRes_B_Dsply=1 or AccStopStat_D_Dsply=3) while openpilot asks to
+    # pull away, pulse 0x083 resume while moving the lead off; silent while braking or before hold expiry
+    for res_dsply, stat_dsply, accel, should_resume in (
+      (0, 0, 0.5, False),
+      (1, 0, 0.0, False),
+      (1, 0, 0.5, True),
+      (0, 3, 0.5, True),
+    ):
+      with self.subTest(res=res_dsply, stat=stat_dsply, accel=accel):
         truck = Truck(tron_params(True))
-        truck.gap, truck.gtw_kg = gap, gtw_kg
-        sent = truck.run(slow_down(-1.0), 5)
-        assert isinstance(truck.CI.CS, CarState)
-        self.assertIs(truck.CI.CS.gtw_unavailable, unavailable)
-        births[unavailable] = detection(sent[0])['CAN_DET_RANGE_01_01']
-        expected = lead_request(-1.0, 20.0, truck.set_speed, None, gap, unavailable)
-        assert expected is not None
-        self.assertAlmostEqual(expected.range, births[unavailable], delta=0.05)
-      # the same command needs the lead further off when gross train weight is unavailable
-      self.assertGreater(births[True], births[False] + 0.5, (gap, births))
+        truck.run(slow_down(-1.0), 20)
+        truck.speed = 0.0
+        truck.stop_mode = 3
+        truck.stop_res_dsply = res_dsply
+        truck.stop_stat_dsply = stat_dsply
+        steps = truck.run(slow_down(accel), 20)
+        resumes = [msg for sent in steps for msg in sent if msg.address == 0x083 and (msg.dat[3] & 0x02)]
+        self.assertEqual(should_resume, bool(resumes))
 
   def test_acc_set_speed_from_0x202(self):
     # camera ACC set-speed controller follows Veh_V_RqCcSet (0x202), not cluster Veh_V_DsplyCcSet (0x165)
@@ -500,6 +515,29 @@ class TestFordRadarSilence(unittest.TestCase):
     # and then the lead goes with Pre-Collision Assist on
     truck.run(CarControl().as_reader(), 2)
     self.assertTrue(all(lead_in(sent) for sent in truck.run(slow_down(), 20)[::5]))
+    # early confirmation via 0x3EE (Personality_IPMB_Data): ignored before 0x3E0 0x840=0 is sent, then marks ready
+    # and stops redundant 0x3E0 retries once IPMA echoes 0x840=0
+    truck = Truck(tron_params(True))
+    truck.pca_on = True
+    truck.ipmb = (0x840, 0)
+    truck.run(CarControl().as_reader(), 495)
+    self.assertTrue(truck.CS.carNotReady)
+    steps = truck.run(CarControl().as_reader(), 200)
+    self.assertEqual(1, len(requests(steps)))
+    self.assertFalse(truck.CS.carNotReady)
+    # driver switches AEB on before 5 s and off after 10 s: stays carNotReady until a 0x3E0 0x840=0 is actually sent
+    truck = Truck(tron_params(True))
+    truck.pca_on = True
+    truck.menu = (2, 0x840, 1)
+    truck.run(CarControl().as_reader(), 1020)
+    self.assertTrue(truck.CS.carNotReady)
+    truck.menu = (2, 0x840, 0)
+    truck.run(CarControl().as_reader(), 5)
+    self.assertTrue(truck.CS.carNotReady)  # no 0x3E0 sent yet, so safety.ford_aeb_off is still false
+    truck.menu = (0, 0, 0)
+    steps = truck.run(CarControl().as_reader(), 110)
+    self.assertEqual(1, len(requests(steps)))
+    self.assertFalse(truck.CS.carNotReady)
     # toggle off: no request
     self.assertEqual([], requests(Truck(tron_params(False)).run(CarControl().as_reader(), 1000)))
 

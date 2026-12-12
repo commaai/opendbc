@@ -7,7 +7,7 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.fordcan import CanBus
-from opendbc.car.ford.lead import BIRTH_SPEED, lead_holds
+from opendbc.car.ford.lead import BIRTH_SPEED, FOLLOW_TABLE, lead_holds
 from opendbc.car.ford.radar_interface import RadarInterface
 from opendbc.car.ford.values import CarControllerParams, DBC, Ecu, FordFlags, RADAR, FordSafetyFlags, TRON_RADAR_ADDR
 from opendbc.car.interfaces import CarInterfaceBase
@@ -121,11 +121,12 @@ class CarInterface(CarInterfaceBase):
     assert isinstance(self.CC, CarController) and isinstance(self.CS, CarState)
     ret = super().update(can_packets)
     ret.longitudinalLost = self.CC.lost_lead_cancel
-    # with the radar silenced, openpilot engages below the speed a new lead is born at only with a lead kept from earlier
-    # no farther than the following gap for it
-    if self.CP.flags & FordFlags.RADAR_SILENCE and not self.CS.radar_live and ret.vEgo < BIRTH_SPEED and \
-       not lead_holds(self.CC.lead, ret.vEgo, self.CS.acc_gap):
-      ret.carNotReady = True
+    # with the radar silenced, openpilot engages once AEB/PCA is off, a valid gap is set, and (below birth speed)
+    # a kept lead is within its following gap
+    if self.CP.flags & FordFlags.RADAR_SILENCE and not self.CS.radar_live:
+      aeb_off = not self.CS.aeb_driver_on and self.CC.aeb_off_sent and (self.CS.aeb_off or self.CS.aeb_ipmb_off)
+      ret.carNotReady = not (self.CS.pca_off or aeb_off) or self.CS.acc_gap not in FOLLOW_TABLE or \
+                        (ret.vEgo < BIRTH_SPEED and not lead_holds(self.CC.lead, ret.vEgo, self.CS.acc_gap))
     return ret
 
   @staticmethod

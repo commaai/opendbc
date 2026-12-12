@@ -4,11 +4,12 @@ import numpy as np
 
 from opendbc.car import DT_CTRL
 from opendbc.car.ford.lead import (
-  AZIMUTH_MIN_SPEED, DISENGAGED_BIRTH_SPEED, GAP, MAX_AZIMUTH, PARK_HOLD_MARGIN, PARK_HOLD_MAX_OPENING,
-  PARK_MAX_CLOSING, BIRTH_HOLD, BIRTH_SPEED, FAR_RANGE, FOLLOW_CLOSING_BP,
-  FOLLOW_RANGE_BP, FOLLOW_SPEED_BP, FOLLOW_TABLE, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN,
-  PARK_MARGIN, PULL_AWAY_SPEED, RANGE_RATE_OPEN_STEP, RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL, STOP_RANGE,
-  Lead, LostLead, interp_rows, lead_azimuth, lead_holds, lead_request, ramp_set_speed, set_speed_accel
+  AZIMUTH_MIN_SPEED, BIRTH_HOLD, BIRTH_SPEED, DISENGAGED_BIRTH_SPEED, DOB_MAX, FAR_RANGE, FOLLOW_CLOSING_BP,
+  FOLLOW_RANGE_BP, FOLLOW_SPEED_BP, FOLLOW_TABLE, GAP, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_DELAY_FRAMES,
+  LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN, MAX_AZIMUTH, PARK_HOLD_MARGIN, PARK_HOLD_MAX_OPENING,
+  PARK_MAX_CLOSING, PARK_MARGIN, PULL_AWAY_SPEED, RANGE_RATE_OPEN_STEP, RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL,
+  STOP_RANGE, Lead, LeadBias, LostLead, follow_accel, following, interp_rows, lead_azimuth, lead_holds,
+  lead_request, ramp_set_speed, set_speed_accel
 )
 
 
@@ -200,19 +201,23 @@ class TestFordLead(unittest.TestCase):
       self.assertAlmostEqual(ahead, lead.v_ground, places=6)
 
   def test_ramp_set_speed(self):
+    # disengaged, gas override, first frame, or v_ego <= v_cruise tracks v_ego (not a stale higher standby set speed)
     self.assertEqual(13.0, ramp_set_speed(None, 13.0, 8.9, engaged=True))
     self.assertEqual(13.0, ramp_set_speed(31.3, 13.0, 31.3, engaged=False))
     self.assertEqual(13.0, ramp_set_speed(10.0, 13.0, 8.9, engaged=True, override=True))
     self.assertEqual(13.4, ramp_set_speed(31.3, 13.4, 13.4, engaged=True))
     self.assertEqual(13.0, ramp_set_speed(20.0, 13.0, 25.0, engaged=True))
 
+    # engaged above v_cruise decays toward v_cruise at SET_SPEED_RAMP_DECEL (0.1562 m/s^2)
     v_ramp = 13.0
     for _ in range(round(10.0 / DT_CTRL)):
       v_ramp = ramp_set_speed(v_ramp, 12.0, 8.9, engaged=True)
     self.assertAlmostEqual(13.0 - 10.0 * SET_SPEED_RAMP_DECEL, v_ramp, places=6)
 
+    # clamps at v_cruise while v_ego > v_cruise
     self.assertEqual(8.9, ramp_set_speed(8.9001, 9.5, 8.9, engaged=True))
 
+    # right after engaging above v_cruise (13.0 > 8.9 m/s), a -0.49 m/s^2 request must close the lead instead of parking
     lead = Lead(25.0, 0.0, 5.0, 13.0)
     v_ramp = ramp_set_speed(None, 13.0, 8.9, engaged=False)
     v_ramp = ramp_set_speed(v_ramp, 13.0, 8.9, engaged=True)
@@ -220,19 +225,128 @@ class TestFordLead(unittest.TestCase):
     self.assertLess(nxt.range_rate, 0.0)
 
   def test_lead_azimuth(self):
+    # left turn (yaw_rate > 0): F-150 (orient=-1) uses positive raw azimuth; Maverick/Explorer (orient=+1) uses negative
     self.assertAlmostEqual(0.5 * 0.1 / 10.0 * 20.0, lead_azimuth(20.0, 10.0, 0.1, orient=-1), places=6)
     self.assertAlmostEqual(-0.5 * 0.1 / 10.0 * 20.0, lead_azimuth(20.0, 10.0, 0.1, orient=1), places=6)
     self.assertEqual(0.0, lead_azimuth(20.0, 10.0, 0.1, orient=0))
+    # speed floor and safety azimuth clip
     self.assertAlmostEqual(0.5 * 0.1 / AZIMUTH_MIN_SPEED * 10.0, lead_azimuth(10.0, 1.0, 0.1), places=6)
     self.assertEqual(MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=-1))
     self.assertEqual(-MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=1))
 
-  def test_gtw_unavailable(self):
-    for gap in (1, 2, 3, 4):
-      normal = lead_request(-1.0, 20.0, 25.0, None, gap, gtw_unavailable=False)
-      no_gtw = lead_request(-1.0, 20.0, 25.0, None, gap, gtw_unavailable=True)
-      assert normal is not None and no_gtw is not None
-      self.assertGreater(no_gtw.range, normal.range + 0.5)
+  def test_stale_parked_lead_rebirth(self):
+    # slowing disengaged below LOW_SPEED behind a far settled parked lead immediately re-births closer (0 ms silence)
+    stale = Lead(45.0, 0.0, age=5.0, v_ground=5.0)
+    reborn = lead_request(0.0, 5.0, 5.0, stale, gap=3, engaged=False)
+    assert reborn is not None
+    self.assertEqual(0.0, reborn.age)
+    self.assertAlmostEqual(BIRTH_SPEED, reborn.v_ground, places=6)
+    self.assertLess(reborn.range, 15.0)
+    # an opening birth still settling (range_rate > PARK_HOLD_MAX_OPENING) is never re-dropped
+    settling = lead_request(0.0, 5.0, 5.0, Lead(10.0, 2.0, age=BIRTH_HOLD, v_ground=7.0), gap=3, engaged=False)
+    assert settling is not None
+    self.assertGreater(settling.age, BIRTH_HOLD)
+
+  def test_delay_matched_lost_lead_ramp(self):
+    # sustained -1.0 m/s^3 braking ramp with realistic 0.35 s pipeline lag must NOT false-cancel
+    lost = LostLead()
+    for _ in range(LOST_LEAD_ARMING_FRAMES + 50):
+      self.assertFalse(lost.update(True, 0.0, 0.0, 20.0, 25.0))
+    history = [0.0] * (LOST_LEAD_DELAY_FRAMES + 1)
+    for i in range(round(2.5 / DT_CTRL)):
+      t = i * DT_CTRL
+      accel = max(-1.5, -1.0 * t)
+      history.append(accel)
+      ford_accel = history.pop(0) + 0.15  # 0.35 s delay + 0.15 m/s^2 lag
+      self.assertFalse(lost.update(True, accel, ford_accel, 20.0, 25.0))
+
+  def test_lead_bias_dob(self):
+    # matched vehicle has zero steady bias; +0.40 m/s^2 mismatched vehicle converges cleanly and unwinds on release
+    dob = LeadBias()
+    lead = Lead(30.0, -3.0, age=2.0, v_ground=17.0)
+    a_nom = follow_accel(lead.range, -lead.range_rate, following(20.0, 3))
+    for _ in range(round(3.0 / DT_CTRL)):
+      bias = dob.update(lead, a_nom, a_nom, 20.0, 30.0, 3, engaged=True)
+    self.assertAlmostEqual(0.0, bias, places=3)
+
+    # +0.40 m/s^2 calibration offset converges to +0.40
+    for _ in range(round(6.0 / DT_CTRL)):
+      bias = dob.update(lead, a_nom, a_nom + 0.40, 20.0, 30.0, 3, engaged=True)
+    self.assertAlmostEqual(0.40, bias, delta=0.05)
+
+    # negative braking bias unwinds quickly when openpilot commands positive acceleration
+    dob_neg = LeadBias()
+    for _ in range(round(6.0 / DT_CTRL)):
+      dob_neg.update(lead, -1.5, a_nom - 0.70, 20.0, 30.0, 3, engaged=True)
+    self.assertLess(dob_neg.bias, -0.5)
+    for _ in range(round(0.4 / DT_CTRL)):
+      dob_neg.update(lead, 0.5, a_nom, 20.0, 30.0, 3, engaged=True)
+    self.assertGreater(dob_neg.bias, -0.25)
+
+    # gap switch resets bias cleanly; clipping stays within DOB_MAX
+    self.assertEqual(0.0, dob.update(lead, a_nom, a_nom + 0.40, 20.0, 30.0, 1, engaged=True))
+    for _ in range(round(8.0 / DT_CTRL)):
+      bias = dob.update(lead, a_nom, a_nom + 2.0, 20.0, 30.0, 1, engaged=True)
+    self.assertLessEqual(abs(bias), DOB_MAX + 1e-9)
+
+    # set-speed-clamped camera output (ford_accel >= a_s - 0.1) must not wind up bias
+    dob_ss = LeadBias()
+    for _ in range(round(4.0 / DT_CTRL)):
+      b = dob_ss.update(Lead(20.0, -2.0, age=2.0, v_ground=18.0), -0.1, 0.0, 20.0, 20.0, 3, engaged=True)
+    self.assertEqual(0.0, b)
+
+    # negative braking bias clears on disengage/override/low-speed (positive calibration offset is kept)
+    dob_clr = LeadBias()
+    dob_clr.gap, dob_clr.bias = 3, -0.60
+    self.assertEqual(0.0, dob_clr.update(lead, 0.0, 0.0, 20.0, 25.0, 3, engaged=False))
+    dob_clr.bias = -0.60
+    self.assertEqual(0.0, dob_clr.update(lead, 0.0, 0.0, 20.0, 25.0, 3, engaged=True, override=True))
+    dob_clr.bias = 0.35
+    self.assertEqual(0.35, dob_clr.update(lead, 0.0, 0.0, 5.0, 25.0, 3, engaged=True))
+
+    # stale negative braking bias near v_cruise unwinds instead of deadlocking at the set-speed ceiling
+    for v_ego, v_cruise, accel in ((20.0, 20.0, -0.45), (19.8, 20.0, -0.25)):
+      with self.subTest(v_ego=v_ego, accel=accel):
+        dob_rec = LeadBias()
+        dob_rec.gap, dob_rec.bias = 3, -0.60
+        lost_rec = LostLead()
+        cur_lead = Lead(40.0, 0.0, age=5.0, v_ground=v_ego)
+        for _ in range(round(3.5 / DT_CTRL)):
+          a_f = follow_accel(cur_lead.range, -cur_lead.range_rate, following(v_ego, 3))
+          ford_a = min(a_f, set_speed_accel(v_ego, v_cruise))
+          bias = dob_rec.update(cur_lead, accel, ford_a, v_ego, v_cruise, 3, engaged=True)
+          cur_lead = lead_request(accel, v_ego, v_cruise, cur_lead, gap=3, bias=bias)
+          assert cur_lead is not None
+          self.assertFalse(lost_rec.update(True, accel, ford_a, v_ego, v_cruise))
+        self.assertGreater(dob_rec.bias, -0.10)
+        self.assertLess(follow_accel(cur_lead.range, -cur_lead.range_rate, following(v_ego, 3)), accel + 0.15)
+
+  def test_bias_isolated_from_low_speed_and_park(self):
+    # below LOW_SPEED, bias never enters kinematic v_ground (no standstill creep while braking, no stall on pull-away)
+    stopped = Lead(6.0, 0.0, age=5.0, v_ground=0.0)
+    lead_hold = stopped
+    for _ in range(200):
+      lead_hold = lead_request(-0.4, 0.0, 15.0, lead_hold, gap=3, bias=-0.65)
+      assert lead_hold is not None
+    self.assertEqual(0.0, lead_hold.v_ground)
+    self.assertEqual(0.0, lead_hold.range_rate)
+
+    lead_go = stopped
+    for _ in range(100):
+      lead_go = lead_request(0.4, 0.0, 15.0, lead_go, gap=3, bias=0.50)
+      assert lead_go is not None
+    self.assertGreater(lead_go.v_ground, 0.2)
+
+    # above LOW_SPEED, park is decided on raw accel (never shifted by bias)
+    # negative bias while braking gently below set_speed=0 must still close (not park)
+    far = Lead(60.0, 0.0, age=5.0, v_ground=20.0)
+    braking = lead_request(-0.35, 20.0, 20.0, far, gap=3, bias=-0.50)
+    assert braking is not None
+    self.assertLess(braking.range_rate, 0.0)
+    # positive bias while cruising at set_speed=0 must stay parked (range_rate >= 0, never close)
+    cruising = lead_request(0.10, 20.0, 20.0, far, gap=3, bias=0.50)
+    assert cruising is not None
+    self.assertGreaterEqual(cruising.range_rate, 0.0)
 
 
 if __name__ == '__main__':

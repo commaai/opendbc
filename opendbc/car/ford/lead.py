@@ -1,3 +1,4 @@
+from collections import deque
 from typing import NamedTuple
 
 import numpy as np
@@ -200,215 +201,6 @@ FOLLOW_ACCEL = {  # m/s^2, by gap setting: [truck speed][closing speed][range]
   ],
 }
 FOLLOW_TABLE = {gap: np.array(table).transpose(0, 2, 1) for gap, table in FOLLOW_ACCEL.items()}  # [truck speed][range][closing speed]
-# When PowertrainData_9 GrossTrainWeight_M_Est is unavailable (>= 25400, raw 254/255, e.g. right after ignition),
-# the camera switches to its fallback distance standoff and asks for more braking at the same lead
-FOLLOW_ACCEL_NO_GTW = {  # m/s^2, by gap setting: [truck speed][closing speed][range]
-  1: [
-    [[1.20, 1.30, 1.48, 1.57, 1.69, 1.76, 1.76, 1.76, 1.75, 1.75],
-     [0.48, 0.67, 0.88, 1.01, 1.23, 1.33, 1.32, 1.30, 1.27, 1.25],
-     [-0.70, -0.41, -0.10, 0.30, 0.48, 0.59, 0.57, 0.51, 0.52, 0.52],
-     [-2.52, -1.73, -0.80, -0.38, 0.15, 0.20, 0.43, 0.48, 0.48, 0.48],
-     [-3.93, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48]],
-    [[1.18, 1.20, 1.27, 1.42, 1.63, 1.73, 1.77, 1.76, 1.76, 1.75],
-     [0.45, 0.45, 0.60, 0.81, 1.07, 1.27, 1.34, 1.31, 1.28, 1.26],
-     [-0.70, -0.69, -0.41, -0.28, 0.36, 0.52, 0.58, 0.53, 0.51, 0.52],
-     [-2.51, -2.48, -1.74, -0.98, -0.14, 0.18, 0.20, 0.22, 0.24, 0.25],
-     [-3.86, -3.88, -3.42, -2.10, -1.08, -0.61, -0.20, 0.02, 0.10, 0.11],
-     [-5.51, -5.51, -4.65, -3.52, -2.41, -1.93, -1.43, -0.77, -0.40, 0.11],
-     [-6.46, -6.47, -4.65, -3.52, -2.41, -1.93, -1.43, -0.91, -0.40, 0.11]],
-    [[1.18, 1.18, 1.18, 1.19, 1.41, 1.62, 1.81, 1.82, 1.83, 1.83],
-     [0.45, 0.45, 0.45, 0.45, 0.78, 1.05, 1.36, 1.36, 1.35, 1.32],
-     [-0.70, -0.70, -0.70, -0.65, -0.30, 0.33, 0.59, 0.57, 0.52, 0.52],
-     [-2.52, -2.52, -2.52, -2.34, -1.02, -0.25, 0.20, 0.21, 0.23, 0.25],
-     [-3.88, -3.88, -3.88, -3.79, -2.15, -1.13, -0.40, -0.09, 0.06, 0.10],
-     [-5.39, -5.39, -5.40, -5.46, -4.80, -3.25, -1.84, -1.01, -0.62, -0.44],
-     [-6.45, -6.45, -6.45, -6.55, -4.94, -3.86, -2.70, -2.27, -1.72, -1.26]],
-    [[1.19, 1.19, 1.19, 1.18, 1.35, 1.59, 1.82, 1.89, 1.94, 1.93],
-     [0.45, 0.45, 0.45, 0.45, 0.71, 1.02, 1.37, 1.43, 1.46, 1.44],
-     [-0.70, -0.70, -0.70, -0.64, -0.37, 0.26, 0.61, 0.65, 0.66, 0.66],
-     [-2.53, -2.53, -2.51, -2.30, -1.10, -0.50, 0.23, 0.22, 0.24, 0.27],
-     [-3.85, -3.85, -3.86, -3.78, -2.24, -1.21, -0.44, -0.09, 0.06, 0.10],
-     [-5.34, -5.34, -5.37, -5.44, -4.68, -3.21, -1.85, -1.03, -0.63, -0.45],
-     [-6.39, -6.39, -6.41, -6.49, -6.57, -5.69, -3.57, -2.13, -1.51, -1.18]],
-    [[1.14, 1.14, 1.13, 1.14, 1.32, 1.55, 1.78, 1.88, 1.93, 1.93],
-     [0.41, 0.41, 0.41, 0.42, 0.65, 0.97, 1.32, 1.46, 1.53, 1.50],
-     [-0.70, -0.70, -0.69, -0.60, -0.38, 0.13, 0.58, 0.72, 0.82, 0.84],
-     [-2.54, -2.54, -2.52, -2.20, -1.15, -0.57, 0.23, 0.26, 0.31, 0.33],
-     [-3.92, -3.92, -3.93, -3.74, -2.34, -1.33, -0.50, -0.04, 0.10, 0.10],
-     [-5.37, -5.37, -5.41, -5.47, -4.80, -3.26, -1.86, -1.10, -0.66, -0.42],
-     [-6.45, -6.45, -6.47, -6.51, -6.54, -5.57, -3.54, -2.16, -1.53, -1.19]],
-    [[1.07, 1.07, 1.07, 1.08, 1.12, 1.44, 1.72, 1.86, 1.92, 1.93],
-     [0.34, 0.34, 0.34, 0.34, 0.42, 0.81, 1.22, 1.43, 1.51, 1.51],
-     [-0.70, -0.70, -0.70, -0.69, -0.38, -0.11, 0.47, 0.66, 0.79, 0.84],
-     [-2.54, -2.54, -2.53, -2.49, -1.51, -0.78, 0.07, 0.26, 0.34, 0.36],
-     [-3.92, -3.92, -3.91, -3.93, -2.90, -1.74, -0.81, -0.19, 0.10, 0.10],
-     [-5.46, -5.46, -5.45, -5.49, -5.43, -3.82, -2.07, -1.25, -0.73, -0.35],
-     [-6.18, -6.18, -6.39, -6.52, -6.54, -6.10, -3.79, -2.50, -1.67, -1.32]],
-    [[1.01, 1.01, 1.01, 1.02, 1.06, 1.25, 1.65, 1.84, 1.90, 1.93],
-     [0.27, 0.27, 0.27, 0.27, 0.30, 0.58, 1.09, 1.39, 1.49, 1.51],
-     [-0.70, -0.70, -0.70, -0.69, -0.49, -0.31, 0.37, 0.62, 0.76, 0.84],
-     [-2.54, -2.54, -2.54, -2.50, -1.85, -1.10, -0.25, 0.23, 0.32, 0.37],
-     [-3.89, -3.89, -3.89, -3.91, -3.43, -2.21, -0.91, -0.40, 0.04, 0.10],
-     [-5.51, -5.51, -5.51, -5.47, -5.51, -4.52, -2.42, -1.46, -0.97, -0.48],
-     [-5.96, -5.96, -5.96, -6.47, -6.58, -6.51, -4.17, -2.84, -1.79, -1.44]],
-  ],
-  2: [
-    [[1.18, 1.24, 1.40, 1.55, 1.69, 1.77, 1.78, 1.78, 1.77, 1.78],
-     [0.47, 0.60, 0.82, 1.00, 1.22, 1.34, 1.34, 1.32, 1.29, 1.27],
-     [-0.70, -0.42, -0.14, 0.29, 0.47, 0.59, 0.57, 0.51, 0.52, 0.52],
-     [-2.49, -1.78, -0.83, -0.44, 0.14, 0.20, 0.43, 0.48, 0.48, 0.48],
-     [-3.93, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48]],
-    [[1.18, 1.18, 1.19, 1.26, 1.57, 1.72, 1.86, 1.89, 1.91, 1.91],
-     [0.45, 0.45, 0.49, 0.65, 1.02, 1.23, 1.40, 1.41, 1.40, 1.38],
-     [-0.70, -0.68, -0.46, -0.37, 0.32, 0.49, 0.61, 0.56, 0.53, 0.54],
-     [-2.49, -2.48, -1.77, -1.08, -0.23, 0.16, 0.21, 0.22, 0.25, 0.26],
-     [-3.85, -3.86, -3.35, -2.18, -1.12, -0.66, -0.22, 0.01, 0.10, 0.11],
-     [-5.51, -5.51, -4.65, -3.52, -2.41, -1.93, -1.43, -0.78, -0.40, 0.11],
-     [-6.45, -6.49, -4.65, -3.52, -2.41, -1.93, -1.43, -0.91, -0.40, 0.11]],
-    [[1.15, 1.15, 1.14, 1.15, 1.34, 1.56, 1.80, 1.88, 1.93, 1.92],
-     [0.42, 0.42, 0.42, 0.42, 0.70, 1.01, 1.36, 1.46, 1.51, 1.48],
-     [-0.70, -0.70, -0.69, -0.51, -0.29, 0.27, 0.61, 0.72, 0.81, 0.82],
-     [-2.53, -2.52, -2.49, -1.91, -0.92, -0.24, 0.24, 0.25, 0.29, 0.30],
-     [-3.87, -3.88, -3.86, -3.44, -1.81, -1.05, -0.40, -0.08, 0.06, 0.10],
-     [-5.43, -5.45, -5.46, -5.47, -4.15, -2.89, -1.66, -0.91, -0.59, -0.42],
-     [-6.45, -6.45, -6.54, -6.63, -4.94, -3.86, -2.70, -2.20, -1.61, -1.19]],
-    [[1.07, 1.07, 1.08, 1.09, 1.20, 1.48, 1.75, 1.88, 1.93, 1.93],
-     [0.34, 0.34, 0.34, 0.35, 0.54, 0.90, 1.28, 1.45, 1.52, 1.50],
-     [-0.70, -0.70, -0.69, -0.58, -0.38, 0.04, 0.55, 0.71, 0.82, 0.84],
-     [-2.52, -2.51, -2.50, -2.10, -1.16, -0.58, 0.25, 0.28, 0.34, 0.35],
-     [-3.84, -3.85, -3.88, -3.60, -2.15, -1.21, -0.51, -0.12, 0.04, 0.11],
-     [-5.32, -5.34, -5.40, -5.45, -4.34, -3.01, -1.73, -0.98, -0.64, -0.45],
-     [-6.45, -6.45, -6.49, -6.53, -6.42, -5.30, -3.36, -1.97, -1.44, -1.14]],
-    [[0.96, 0.97, 0.98, 0.99, 1.07, 1.36, 1.68, 1.85, 1.91, 1.93],
-     [0.25, 0.25, 0.25, 0.25, 0.36, 0.73, 1.17, 1.42, 1.51, 1.51],
-     [-0.70, -0.70, -0.69, -0.63, -0.40, -0.18, 0.46, 0.67, 0.80, 0.84],
-     [-2.53, -2.52, -2.51, -2.25, -1.38, -0.76, 0.10, 0.28, 0.35, 0.37],
-     [-3.91, -3.91, -3.92, -3.73, -2.53, -1.55, -0.72, -0.16, 0.06, 0.10],
-     [-5.36, -5.36, -5.40, -5.47, -4.76, -3.30, -1.90, -1.16, -0.73, -0.48],
-     [-6.24, -6.37, -6.48, -6.51, -6.56, -5.42, -3.47, -2.26, -1.59, -1.23]],
-    [[0.90, 0.91, 0.91, 0.93, 0.98, 1.16, 1.58, 1.80, 1.89, 1.93],
-     [0.17, 0.17, 0.17, 0.17, 0.22, 0.49, 1.03, 1.35, 1.48, 1.52],
-     [-0.70, -0.70, -0.70, -0.69, -0.44, -0.29, 0.27, 0.59, 0.75, 0.84],
-     [-2.54, -2.54, -2.52, -2.50, -1.66, -1.08, -0.36, 0.22, 0.32, 0.38],
-     [-3.94, -3.93, -3.93, -3.89, -3.03, -2.01, -0.88, -0.40, 0.05, 0.09],
-     [-5.54, -5.52, -5.50, -5.49, -5.33, -4.03, -2.27, -1.38, -0.91, -0.52],
-     [-5.87, -5.98, -6.31, -6.56, -6.50, -5.87, -3.75, -2.60, -1.74, -1.37]],
-    [[0.90, 0.90, 0.91, 0.91, 0.94, 1.03, 1.46, 1.73, 1.87, 1.93],
-     [0.14, 0.14, 0.14, 0.14, 0.17, 0.30, 0.89, 1.25, 1.45, 1.53],
-     [-0.70, -0.70, -0.70, -0.69, -0.52, -0.37, 0.04, 0.51, 0.71, 0.84],
-     [-2.53, -2.53, -2.52, -2.49, -1.88, -1.30, -0.50, 0.13, 0.29, 0.39],
-     [-3.93, -3.91, -3.89, -3.86, -3.23, -2.30, -1.04, -0.72, -0.10, 0.08],
-     [-5.35, -5.45, -5.54, -5.51, -5.45, -4.44, -2.58, -1.57, -1.08, -0.64],
-     [-5.63, -5.73, -5.97, -6.44, -6.55, -6.10, -4.17, -2.88, -1.89, -1.50]],
-  ],
-  3: [
-    [[1.18, 1.21, 1.37, 1.55, 1.73, 1.81, 1.85, 1.86, 1.86, 1.87],
-     [0.46, 0.56, 0.82, 1.01, 1.22, 1.36, 1.37, 1.37, 1.34, 1.33],
-     [-0.69, -0.41, -0.09, 0.30, 0.48, 0.59, 0.57, 0.51, 0.52, 0.52],
-     [-2.46, -1.66, -0.76, -0.39, 0.13, 0.20, 0.43, 0.48, 0.48, 0.48],
-     [-3.93, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48]],
-    [[1.14, 1.14, 1.15, 1.23, 1.54, 1.69, 1.86, 1.91, 1.94, 1.94],
-     [0.41, 0.41, 0.43, 0.62, 1.01, 1.21, 1.43, 1.46, 1.47, 1.44],
-     [-0.70, -0.69, -0.41, -0.37, 0.32, 0.50, 0.68, 0.69, 0.69, 0.69],
-     [-2.44, -2.30, -1.60, -1.00, -0.30, 0.16, 0.24, 0.24, 0.28, 0.28],
-     [-3.82, -3.79, -2.96, -1.94, -1.09, -0.67, -0.22, 0.01, 0.10, 0.11],
-     [-5.52, -5.51, -4.65, -3.52, -2.41, -1.93, -1.39, -0.76, -0.40, 0.11],
-     [-6.45, -6.55, -4.65, -3.52, -2.41, -1.93, -1.43, -0.91, -0.40, 0.11]],
-    [[1.03, 1.04, 1.05, 1.06, 1.19, 1.46, 1.74, 1.87, 1.92, 1.93],
-     [0.32, 0.32, 0.32, 0.33, 0.56, 0.91, 1.28, 1.45, 1.52, 1.50],
-     [-0.70, -0.70, -0.69, -0.52, -0.37, 0.10, 0.57, 0.72, 0.82, 0.84],
-     [-2.51, -2.49, -2.40, -1.88, -1.01, -0.52, 0.27, 0.28, 0.32, 0.34],
-     [-3.88, -3.89, -3.82, -3.32, -1.87, -1.06, -0.45, -0.11, 0.05, 0.10],
-     [-5.43, -5.46, -5.48, -5.44, -3.93, -2.80, -1.64, -0.91, -0.60, -0.43],
-     [-6.45, -6.46, -6.62, -6.60, -4.94, -3.86, -2.70, -2.13, -1.57, -1.15]],
-    [[0.92, 0.92, 0.94, 0.96, 1.05, 1.33, 1.65, 1.84, 1.91, 1.93],
-     [0.20, 0.20, 0.20, 0.22, 0.37, 0.72, 1.16, 1.41, 1.51, 1.51],
-     [-0.70, -0.70, -0.69, -0.57, -0.39, -0.16, 0.46, 0.68, 0.81, 0.84],
-     [-2.53, -2.52, -2.52, -2.05, -1.27, -0.67, 0.13, 0.28, 0.35, 0.38],
-     [-3.86, -3.88, -3.87, -3.49, -2.21, -1.34, -0.67, -0.18, 0.02, 0.10],
-     [-5.37, -5.39, -5.45, -5.45, -4.22, -3.00, -1.73, -1.02, -0.67, -0.47],
-     [-6.51, -6.51, -6.53, -6.54, -6.26, -5.04, -3.24, -1.94, -1.45, -1.15]],
-    [[0.90, 0.91, 0.92, 0.96, 1.06, 1.25, 1.57, 1.76, 1.87, 1.93],
-     [0.14, 0.14, 0.14, 0.18, 0.32, 0.61, 1.04, 1.34, 1.48, 1.52],
-     [-0.70, -0.69, -0.69, -0.57, -0.37, -0.23, 0.37, 0.62, 0.79, 0.85],
-     [-2.54, -2.50, -2.41, -2.01, -1.36, -0.84, -0.13, 0.25, 0.35, 0.39],
-     [-3.91, -3.91, -3.80, -3.41, -2.38, -1.53, -0.78, -0.32, -0.00, 0.08],
-     [-5.46, -5.45, -5.46, -5.47, -4.40, -3.16, -1.84, -1.13, -0.76, -0.51],
-     [-6.04, -6.53, -6.54, -6.53, -6.36, -5.01, -3.30, -2.16, -1.57, -1.22]],
-    [[0.90, 0.90, 0.91, 0.92, 0.97, 1.09, 1.44, 1.66, 1.83, 1.93],
-     [0.14, 0.14, 0.14, 0.15, 0.24, 0.43, 0.89, 1.18, 1.41, 1.53],
-     [-0.70, -0.70, -0.69, -0.63, -0.42, -0.24, 0.06, 0.47, 0.68, 0.83],
-     [-2.52, -2.48, -2.46, -2.24, -1.63, -1.13, -0.46, 0.05, 0.30, 0.39],
-     [-3.94, -3.89, -3.84, -3.60, -2.79, -1.97, -0.90, -0.63, -0.14, 0.03],
-     [-5.31, -5.51, -5.49, -5.49, -4.89, -3.66, -2.23, -1.39, -0.96, -0.63],
-     [-5.63, -6.10, -6.55, -6.55, -6.22, -5.52, -3.57, -2.48, -1.67, -1.34]],
-    [[0.90, 0.90, 0.90, 0.91, 0.93, 0.98, 1.30, 1.59, 1.78, 1.89],
-     [0.14, 0.14, 0.14, 0.14, 0.18, 0.28, 0.71, 1.05, 1.33, 1.51],
-     [-0.70, -0.70, -0.69, -0.67, -0.49, -0.33, -0.07, 0.34, 0.60, 0.80],
-     [-2.50, -2.48, -2.46, -2.36, -1.84, -1.35, -0.62, -0.24, 0.20, 0.38],
-     [-3.87, -3.89, -3.90, -3.73, -3.07, -2.30, -1.13, -0.75, -0.52, -0.18],
-     [-4.93, -5.36, -5.50, -5.43, -5.09, -4.08, -2.56, -1.56, -1.11, -0.81],
-     [-5.27, -5.72, -6.15, -6.55, -6.38, -5.64, -3.94, -2.76, -1.81, -1.46]],
-  ],
-  4: [
-    [[1.17, 1.18, 1.40, 1.57, 1.73, 1.83, 1.90, 1.94, 1.95, 1.96],
-     [0.44, 0.55, 0.85, 1.04, 1.23, 1.36, 1.40, 1.42, 1.40, 1.39],
-     [-0.69, -0.36, 0.03, 0.33, 0.49, 0.58, 0.56, 0.51, 0.52, 0.52],
-     [-2.41, -1.37, -0.62, -0.27, 0.13, 0.20, 0.43, 0.48, 0.48, 0.48],
-     [-3.93, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48],
-     [-4.82, -2.19, -1.44, -1.14, -0.22, 0.09, 0.43, 0.48, 0.48, 0.48]],
-    [[1.04, 1.05, 1.07, 1.10, 1.44, 1.64, 1.85, 1.90, 1.94, 1.94],
-     [0.34, 0.34, 0.35, 0.49, 0.92, 1.15, 1.41, 1.49, 1.52, 1.50],
-     [-0.70, -0.66, -0.42, -0.38, 0.18, 0.45, 0.67, 0.78, 0.84, 0.86],
-     [-2.46, -2.23, -1.57, -1.03, -0.38, 0.12, 0.24, 0.29, 0.32, 0.31],
-     [-3.83, -3.69, -2.74, -1.87, -1.06, -0.72, -0.24, 0.01, 0.10, 0.11],
-     [-5.52, -5.52, -4.65, -3.52, -2.41, -1.93, -1.30, -0.74, -0.40, 0.11],
-     [-6.46, -6.64, -4.65, -3.52, -2.41, -1.93, -1.43, -0.91, -0.40, 0.11]],
-    [[0.91, 0.93, 0.95, 0.97, 1.10, 1.35, 1.68, 1.87, 1.92, 1.93],
-     [0.20, 0.20, 0.21, 0.22, 0.46, 0.80, 1.23, 1.44, 1.52, 1.51],
-     [-0.70, -0.69, -0.59, -0.44, -0.38, 0.01, 0.53, 0.71, 0.82, 0.85],
-     [-2.53, -2.55, -2.09, -1.64, -0.96, -0.48, 0.24, 0.30, 0.36, 0.37],
-     [-3.90, -3.87, -3.50, -2.77, -1.65, -1.01, -0.46, -0.09, 0.05, 0.12],
-     [-5.46, -5.49, -5.51, -4.94, -3.34, -2.44, -1.44, -0.80, -0.58, -0.43],
-     [-6.46, -6.64, -6.59, -6.54, -4.94, -3.86, -2.70, -1.97, -1.44, -1.07]],
-    [[0.90, 0.90, 0.90, 0.91, 0.96, 1.14, 1.58, 1.80, 1.90, 1.93],
-     [0.14, 0.14, 0.14, 0.15, 0.22, 0.50, 1.05, 1.38, 1.50, 1.52],
-     [-0.70, -0.69, -0.67, -0.55, -0.40, -0.30, 0.36, 0.64, 0.80, 0.85],
-     [-2.53, -2.50, -2.32, -1.94, -1.32, -0.83, 0.00, 0.27, 0.35, 0.39],
-     [-3.89, -3.90, -3.64, -3.18, -2.19, -1.39, -0.73, -0.27, -0.01, 0.08],
-     [-5.42, -5.44, -5.48, -5.31, -3.96, -2.90, -1.68, -1.01, -0.68, -0.48],
-     [-6.58, -6.55, -6.57, -6.53, -5.95, -4.65, -3.07, -1.92, -1.45, -1.12]],
-    [[0.90, 0.90, 0.90, 0.90, 0.92, 1.00, 1.34, 1.66, 1.87, 1.93],
-     [0.14, 0.14, 0.14, 0.14, 0.17, 0.30, 0.81, 1.19, 1.45, 1.54],
-     [-0.70, -0.69, -0.69, -0.62, -0.42, -0.39, 0.02, 0.51, 0.74, 0.86],
-     [-2.50, -2.49, -2.47, -2.16, -1.59, -1.14, -0.40, 0.20, 0.32, 0.40],
-     [-3.90, -3.87, -3.76, -3.42, -2.64, -1.87, -0.84, -0.55, -0.11, 0.03],
-     [-5.44, -5.45, -5.45, -5.46, -4.52, -3.34, -2.04, -1.26, -0.85, -0.59],
-     [-5.94, -6.45, -6.56, -6.52, -6.12, -5.08, -3.34, -2.27, -1.61, -1.26]],
-    [[0.90, 0.90, 0.90, 0.90, 0.91, 0.91, 1.09, 1.52, 1.76, 1.90],
-     [0.14, 0.14, 0.14, 0.14, 0.16, 0.19, 0.45, 1.00, 1.33, 1.51],
-     [-0.70, -0.70, -0.69, -0.68, -0.51, -0.41, -0.25, 0.23, 0.61, 0.84],
-     [-2.49, -2.48, -2.46, -2.32, -1.84, -1.42, -0.74, -0.12, 0.25, 0.38],
-     [-3.89, -3.90, -3.76, -3.53, -3.08, -2.35, -1.08, -0.74, -0.34, -0.04],
-     [-5.00, -5.42, -5.47, -5.35, -4.87, -3.96, -2.53, -1.54, -1.05, -0.75],
-     [-5.40, -5.85, -6.28, -6.62, -6.23, -5.44, -3.77, -2.63, -1.73, -1.40]],
-    [[0.90, 0.90, 0.90, 0.90, 0.90, 0.91, 0.99, 1.28, 1.63, 1.86],
-     [0.14, 0.14, 0.14, 0.14, 0.15, 0.17, 0.27, 0.73, 1.15, 1.43],
-     [-0.70, -0.70, -0.69, -0.69, -0.57, -0.43, -0.39, -0.03, 0.42, 0.75],
-     [-2.50, -2.49, -2.49, -2.49, -2.03, -1.62, -0.98, -0.44, 0.13, 0.31],
-     [-3.88, -3.88, -3.89, -3.79, -3.25, -2.63, -1.56, -0.88, -0.68, -0.16],
-     [-4.69, -5.07, -5.45, -5.46, -5.08, -4.32, -2.85, -1.90, -1.22, -0.94],
-     [-4.98, -5.39, -5.80, -6.15, -6.51, -5.90, -4.17, -2.98, -2.01, -1.47]],
-  ],
-}
-FOLLOW_TABLE_NO_GTW = {gap: np.array(table).transpose(0, 2, 1) for gap, table in FOLLOW_ACCEL_NO_GTW.items()}
 # the following gap, where a new lead is placed: GAP + T x the lead's speed, T by the truck's speed and gap setting
 GAP = 6.0  # m
 TIME_GAP_BP = [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 45.0, 55.0]  # m/s
@@ -449,9 +241,21 @@ MIN_RANGE_RATE, MAX_RANGE_RATE = -14.5, 5.0  # m/s
 MAX_AZIMUTH = 0.349  # rad, inside the safety mode's +/-0.35 rad clamp
 AZIMUTH_MIN_SPEED = 1.5  # m/s, tracks the camera's 1.0 m/s path-curvature cutoff down through tight low-speed turns
 
-# Lost lead: once armed, cruise's request held above openpilot's command for LOST_LEAD_FRAMES cancels cruise, and cruise
-# asking for more than LOST_LEAD_FAST_ACCEL (below LOST_LEAD_COAST_SPEED, LOST_LEAD_LOW_SPEED_ACCEL) while openpilot
-# asks to slow for LOST_LEAD_FAST_FRAMES. A spell back of up to LOST_LEAD_BRIDGE_FRAMES doesn't reset either
+# Delay-matched disturbance observer (DOB): absorbs cross-vehicle calibration offsets (missing distance margin,
+# low-speed time-gap differences, unavailable GTW) and closed-loop braking lead-decel feedforward by comparing the
+# camera's 0x186 acceleration against the pipeline-delayed nominal following model of the emitted lead
+DOB_DELAY_FRAMES = round(0.35 / DT_CTRL)
+DOB_LAG_TAU = 0.15  # s
+DOB_TAU = 1.5  # s
+DOB_UNWIND_TAU = 0.30  # s, fast unwind of negative braking bias when accelerating again
+DOB_MAX = 0.9  # m/s^2
+DOB_MIN_FORD_ACCEL = -3.3  # m/s^2, freeze near camera brake floor clamp
+DOB_MAX_FORD_ACCEL = 2.2  # m/s^2, freeze near camera upper accel ceiling
+
+# Lost lead: once armed, cruise's request held above openpilot's pipeline-delayed command for LOST_LEAD_FRAMES cancels
+# cruise, and cruise asking for more than LOST_LEAD_FAST_ACCEL (below LOST_LEAD_COAST_SPEED, LOST_LEAD_LOW_SPEED_ACCEL)
+# while openpilot asks to slow for LOST_LEAD_FAST_FRAMES. A spell back of up to LOST_LEAD_BRIDGE_FRAMES doesn't reset
+LOST_LEAD_DELAY_FRAMES = DOB_DELAY_FRAMES
 LOST_LEAD_MARGIN = 0.3  # m/s^2
 LOST_LEAD_FRAMES = round(1.0 / DT_CTRL)
 LOST_LEAD_FAST_ACCEL = 0.5  # m/s^2
@@ -501,10 +305,14 @@ def closing_speed(accel: float, v_ego: float, rng: float, follow: np.ndarray) ->
   return max(min(wanted, v_ego, max(0.0, (rng - STOP_RANGE) / STOP_TIME)), -max(0.0, (FAR_RANGE - rng) / STOP_TIME))
 
 
-def following(v_ego: float, gap: int, gtw_unavailable: bool) -> np.ndarray:
-  # the following term's table at the truck's speed, the gap setting and gross train weight validity: [range][closing speed]
-  if gtw_unavailable:
-    return interp_rows(v_ego, SPEED_BP, FOLLOW_TABLE_NO_GTW[gap])
+def follow_accel(rng: float, closing: float, follow: np.ndarray) -> float:
+  # forward lookup of the following table for a lead at rng closing at closing (inverse of closing_speed)
+  by_closing = interp_rows(rng, FOLLOW_RANGE_BP, follow)
+  return float(np.interp(closing, FOLLOW_CLOSING_BP, by_closing))
+
+
+def following(v_ego: float, gap: int) -> np.ndarray:
+  # the following term's table at the truck's speed and gap setting: [range][closing speed]
   return interp_rows(v_ego, FOLLOW_SPEED_BP[gap], FOLLOW_TABLE[gap])
 
 
@@ -533,17 +341,26 @@ def birth_range(accel: float, v_ego: float, follow: np.ndarray, gap: int) -> flo
 
 
 def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None, gap: int = 3,
-                 gtw_unavailable: bool = False, override: bool = False, engaged: bool = True) -> Lead | None:
-  # the lead this frame at the driver's gap setting (1 to 4) and gross train weight validity, while the gas is pressed with
-  # override; None where no lead can be born. Asked for no less than the set-speed term, it is parked: placed for
-  # that term plus PARK_MARGIN, coming no nearer. Disengaged, it is parked as if set at the truck's own speed
+                 override: bool = False, engaged: bool = True, bias: float = 0.0) -> Lead | None:
+  # the lead this frame at the driver's gap setting (1 to 4), while the gas is pressed with override; None where no lead
+  # can be born. Asked for no less than the set-speed term, it is parked: placed for that term plus PARK_MARGIN, coming
+  # no nearer. Disengaged, it is parked as if set at the truck's own speed. bias corrects only the FOLLOW_TABLE lookup
+  # above LOW_SPEED, never the low-speed kinematic mode or the set-speed parking decision
   if not engaged:
     accel, v_cruise = 0.0, v_ego
   set_speed = set_speed_accel(v_ego, v_cruise)
   park = accel >= set_speed
   if park:
     accel = set_speed + PARK_MARGIN
-  follow = following(v_ego, gap, gtw_unavailable)
+  follow_cmd = accel - (bias if engaged else 0.0)
+  follow = following(v_ego, gap)
+  if last is not None and not engaged:
+    if last.range_rate < -PARK_MAX_CLOSING:
+      return None
+    # slowing disengaged below LOW_SPEED behind a stale far parked lead: immediately re-birth closer (0 ms silence)
+    if (DISENGAGED_BIRTH_SPEED <= v_ego < LOW_SPEED and last.age >= BIRTH_HOLD - 1e-9 and
+        last.range_rate <= PARK_HOLD_MAX_OPENING and not lead_holds(last, v_ego, gap)):
+      last = None
   if last is None:
     if v_ego < BIRTH_SPEED:
       # engaged cannot birth with a positive range rate (Ford ACC would accelerate); disengaged (ACC off) can earn the
@@ -555,11 +372,9 @@ def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None,
       rng = max(GAP, gap_range(v_ego, v_ego, gap) - birth_travel)
       return _clip(rng, birth_rr, 0.0, v_ego)
     # a new lead starts at the truck's own speed
-    rng = birth_range(accel, v_ego, follow, gap)
+    rng = birth_range(follow_cmd if v_ego >= LOW_SPEED else accel, v_ego, follow, gap)
     return _clip(rng, 0.0, 0.0, v_ego)
 
-  if not engaged and last.range_rate < -PARK_MAX_CLOSING:
-    return None
   age = last.age + DT_CTRL
   rng = last.range + last.range_rate * DT_CTRL
   if age < BIRTH_HOLD - 1e-9:
@@ -581,7 +396,7 @@ def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None,
     v_ground = min(max(last.v_ground + accel * DT_CTRL, 0.0, v_ego - max(0.0, (rng - STOP_RANGE) / STOP_TIME)), v_ego + ahead)
     target = max(v_ground - v_ego, 0.0) if park else v_ground - v_ego
   else:
-    closing = closing_speed(accel, v_ego, rng, follow)
+    closing = closing_speed(follow_cmd, v_ego, rng, follow)
     target = max(-(min(closing, 0.0) if park else closing), last.v_ground - MAX_LEAD_DECEL * DT_CTRL - v_ego)
   step_down = RANGE_RATE_OPEN_STEP if not engaged else RANGE_RATE_STEP
   range_rate = float(np.clip(target, last.range_rate - step_down, last.range_rate + RANGE_RATE_OPEN_STEP))
@@ -601,6 +416,51 @@ def lead_azimuth(rng: float, v_ego: float, yaw_rate: float, orient: int = -1) ->
   return float(np.clip(-orient * 0.5 * yaw_rate / max(v_ego, AZIMUTH_MIN_SPEED) * rng, -MAX_AZIMUTH, MAX_AZIMUTH))
 
 
+class LeadBias:
+  def __init__(self):
+    self.bias = 0.0
+    self.gap: int | None = None
+    self.history: deque[tuple[float, float, float]] = deque(maxlen=DOB_DELAY_FRAMES + 1)
+    self.ref_filt: float | None = None
+
+  def update(self, lead: Lead | None, accel: float, ford_accel: float, v_ego: float, v_cruise: float,
+             gap: int, engaged: bool, override: bool = False) -> float:
+    if gap != self.gap:
+      self.bias = 0.0
+      self.gap = gap
+      self.history.clear()
+      self.ref_filt = None
+    if not engaged or override or lead is None or v_ego < LOW_SPEED or gap not in FOLLOW_TABLE:
+      self.bias = max(0.0, self.bias)
+      self.history.clear()
+      self.ref_filt = None
+      return self.bias
+
+    if accel > 0.0 and self.bias < 0.0:
+      # braking lead-decel feedforward vanishes on release; unwind negative braking bias quickly
+      self.bias = min(0.0, self.bias * (1.0 - DT_CTRL / DOB_UNWIND_TAU))
+
+    a_follow = follow_accel(lead.range, -lead.range_rate, following(v_ego, gap))
+    a_set = set_speed_accel(v_ego, v_cruise)
+    self.history.append((a_follow, a_set, lead.age))
+    if len(self.history) > DOB_DELAY_FRAMES:
+      a_f, a_s, age = self.history[0]
+      a_nom = min(a_f, a_s)
+      if self.ref_filt is None:
+        self.ref_filt = a_nom
+      else:
+        self.ref_filt += (DT_CTRL / DOB_LAG_TAU) * (a_nom - self.ref_filt)
+      if (age >= BIRTH_HOLD - 1e-9 and a_s >= a_f + 0.1 and ford_accel < a_s - 0.1 and
+          DOB_MIN_FORD_ACCEL < ford_accel < DOB_MAX_FORD_ACCEL):
+        err = ford_accel - self.ref_filt
+        self.bias = float(np.clip(self.bias + (DT_CTRL / DOB_TAU) * (err - self.bias), -DOB_MAX, DOB_MAX))
+      elif (self.bias < 0.0 and age >= BIRTH_HOLD - 1e-9 and accel < a_s and
+            ford_accel > accel + 0.1 and DOB_MIN_FORD_ACCEL < ford_accel < DOB_MAX_FORD_ACCEL):
+        # negative bias pushed follow_cmd into the set-speed ceiling while still under-braking: unwind
+        self.bias = min(0.0, self.bias * (1.0 - DT_CTRL / DOB_UNWIND_TAU))
+    return self.bias
+
+
 class LostLead:
   def __init__(self):
     self.lead_frames = 0
@@ -608,25 +468,29 @@ class LostLead:
     self.below_frames = 0
     self.against_frames = 0
     self.with_frames = 0
+    self.accel_history: deque[float] = deque(maxlen=LOST_LEAD_DELAY_FRAMES + 1)
 
   def update(self, lead_sent: bool, accel: float, ford_accel: float, v_ego: float, v_cruise: float,
              override: bool = False) -> bool:
     # with override (the gas pressed) nothing counts
     if not lead_sent:
       self.lead_frames = 0
+      self.accel_history.clear()
     else:
       self.lead_frames += 1
+      self.accel_history.append(accel)
     armed = lead_sent and not override and self.lead_frames >= LOST_LEAD_ARMING_FRAMES
+    accel_delayed = self.accel_history[0] if self.accel_history else accel
 
     ford_min = min(LOST_LEAD_FORD_MIN, set_speed_accel(v_ego, v_cruise) - LOST_LEAD_MARGIN)
     if v_ego < LOW_SPEED:
-      coast = v_ego >= LOST_LEAD_COAST_SPEED and accel < LOST_LEAD_LOW_SPEED_SLOW
+      coast = v_ego >= LOST_LEAD_COAST_SPEED and accel_delayed < LOST_LEAD_LOW_SPEED_SLOW
       ford_min = max(ford_min, LOST_LEAD_LOW_SPEED_COAST if coast else LOST_LEAD_LOW_SPEED_ACCEL)
-    self.above_frames, self.below_frames = self._count(armed and ford_accel > accel + LOST_LEAD_MARGIN and ford_accel > ford_min,
+    self.above_frames, self.below_frames = self._count(armed and ford_accel > accel_delayed + LOST_LEAD_MARGIN and ford_accel > ford_min,
                                                        self.above_frames, self.below_frames)
     # a request above fast_min while openpilot asks to slow
     fast_min = LOST_LEAD_FAST_ACCEL if v_ego >= LOST_LEAD_COAST_SPEED else LOST_LEAD_LOW_SPEED_ACCEL
-    self.against_frames, self.with_frames = self._count(armed and accel < 0.0 and ford_accel > fast_min,
+    self.against_frames, self.with_frames = self._count(armed and accel_delayed < 0.0 and accel < 0.0 and ford_accel > fast_min,
                                                         self.against_frames, self.with_frames)
     return self.above_frames >= LOST_LEAD_FRAMES or self.against_frames >= LOST_LEAD_FAST_FRAMES
 

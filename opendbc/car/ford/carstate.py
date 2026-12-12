@@ -42,6 +42,7 @@ class CarState(CarStateBase):
     self.radar_live = False
     self.radar_silence_frame = 0
     self.aeb_driver_on = False
+    self.aeb_ipmb_off = False
     self.aeb_off = False
     self.aeb_off_request = False
     self.pers_index = 0
@@ -49,8 +50,8 @@ class CarState(CarStateBase):
     self.acc_adaptive = False
     self.iacc_on = False
     self.acc_gap = 3
-    self.gtw_unavailable = False
     self.acc_set_speed = 0.0
+    self.acc_hold_resume = False
     self.ford_accel = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
@@ -180,10 +181,9 @@ class CarState(CarStateBase):
         self.ford_accel = min(acc_prpl_pred, acc_prpl_rq)
       else:
         self.ford_accel = min(acc_prpl_pred, acc_brk_tot)
-      # the gap setting and gross train weight validity pick the lead's tables; the camera's set-speed controller
-      # tracks Veh_V_RqCcSet (0x202) rather than cluster display speed (0x165)
+      # the gap setting picks the lead's tables; the camera's set-speed controller tracks Veh_V_RqCcSet (0x202)
+      # rather than cluster display speed (0x165)
       self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
-      self.gtw_unavailable = cp.vl["PowertrainData_9"]["GrossTrainWeight_M_Est"] >= 25400
       rq_set_kph = cp.vl["EngVehicleSpThrottle2"]["Veh_V_RqCcSet"]
       self.acc_set_speed = rq_set_kph * CV.KPH_TO_MS if 0.0 < rq_set_kph < 255.0 else ret.cruiseState.speed
 
@@ -193,6 +193,13 @@ class CarState(CarStateBase):
       for op, feature, value in zip(menu["MsgCntrDsplyOp_D_Rq"], menu["MsgCntrFeatNoRq"], menu["MsgCntrFeatConfigRq"], strict=True):
         if op == 2 and feature == AEB_FEATURE:
           self.aeb_driver_on = value != 0
+          if self.aeb_driver_on:
+            self.aeb_ipmb_off = False
+      # non-blocking 0x3EE (Personality_IPMB_Data) readback confirms 0x840=0 early once requests have started
+      ipmb = cp_cam.vl_all["Personality_IPMB_Data"]
+      for feature, value in zip(ipmb["FeatNoIpmbActl"], ipmb["FeatConfigIpmbActl"], strict=True):
+        if feature == AEB_FEATURE and self.radar_silence_frame >= AEB_OFF_START:
+          self.aeb_ipmb_off = value == 0
       # counted while the radar is silent: while it still sends, stock cruise and braking stay as the driver set them
       tries = (self.radar_silence_frame - AEB_OFF_START) // AEB_OFF_STEP
       self.aeb_off_request = not self.radar_live and not self.aeb_driver_on and \
@@ -200,8 +207,13 @@ class CarState(CarStateBase):
       self.aeb_off = not self.aeb_driver_on and self.radar_silence_frame >= AEB_OFF_READY
       if not self.radar_live:
         self.radar_silence_frame += 1
-        # openpilot pulls away by moving its lead off, not with a resume press
+        # openpilot pulls away by moving its lead off; once the 30 s auto-resume hold expires
+        # (AccStopRes_B_Dsply=1 or AccStopStat_D_Dsply=3), also pulse resume while openpilot asks to move
+        self.acc_hold_resume = ret.cruiseState.standstill and (cp_cam.vl["ACCDATA_3"]["AccStopRes_B_Dsply"] == 1 or
+                                                               cp_cam.vl["ACCDATA_3"]["AccStopStat_D_Dsply"] == 3)
         ret.cruiseState.standstill = False
+      else:
+        self.acc_hold_resume = False
 
       # no engaging with emergency braking on or no gap setting, nor slow with no lead kept (CarInterface.update)
       ret.carNotReady = not self.radar_live and (not (self.pca_off or self.aeb_off) or self.acc_gap not in FOLLOW_TABLE)
@@ -215,14 +227,15 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
-    # the truck's menu requests come once a second, and only on some trucks; PowertrainData_9 comes at 1 Hz on some platforms
+    # the truck's menu requests come once a second, and only on some trucks; 0x3EE answers menu writes from IPMA
     pt_msgs = []
     cam_msgs = []
     if CP.flags & FordFlags.TRON:
       pt_msgs.append(("Personality_Data_FD1", float('nan')))
       cam_msgs.append(("IPMA_Data2", float('nan')))
       if CP.flags & FordFlags.RADAR_SILENCE:
-        pt_msgs += [("PowertrainData_9", float('nan')), ("EngVehicleSpThrottle2", float('nan'))]
+        pt_msgs.append(("EngVehicleSpThrottle2", float('nan')))
+        cam_msgs.append(("Personality_IPMB_Data", float('nan')))
     pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main)
     if 0x202 in pt_parser.message_states:
       # TRON 0x202 (EngVehicleSpThrottle2) uses SecOC bytes 8-15 rather than the legacy DBC counter/checksum

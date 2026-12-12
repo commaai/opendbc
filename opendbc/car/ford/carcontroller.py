@@ -4,7 +4,7 @@ from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, make_tester_present_msg, structs, uds
 from opendbc.car.can_definitions import CanData
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LostLead, lead_azimuth, lead_holds, lead_request, ramp_set_speed
+from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LeadBias, LostLead, lead_azimuth, lead_holds, lead_request, ramp_set_speed
 from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, TRON_RADAR_ADDR, TRON_RADAR_DBC
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
@@ -64,8 +64,10 @@ class CarController(CarControllerBase):
     self.radar_cycle = 0
     self.clock_index_last = None
     self.lead = None
+    self.lead_bias = LeadBias()
     self.lost_lead = LostLead()
     self.lost_lead_cancel = False
+    self.aeb_off_sent = False
     self.engaged_last = False
     self.v_cruise_ramp: float | None = None
     self.acc_restore_mode: int | None = None
@@ -90,7 +92,8 @@ class CarController(CarControllerBase):
     if CC.cruiseControl.cancel or self.lost_lead_cancel:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, cancel=True))
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.main, CS.buttons_stock_values, cancel=True))
-    elif CC.cruiseControl.resume and (self.frame % CarControllerParams.BUTTONS_STEP) == 0:
+    elif (CC.cruiseControl.resume or (CS.acc_hold_resume and CC.longActive and actuators.accel > 0.0)) and \
+         (self.frame % CarControllerParams.BUTTONS_STEP) == 0:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, resume=True))
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.main, CS.buttons_stock_values, resume=True))
     # if stock lane centering isn't off, send a button press to toggle it off
@@ -101,8 +104,9 @@ class CarController(CarControllerBase):
     acc_cancel_sends = self.tron_acc_cancel(CC, CS) if self.CP.flags & FordFlags.TRON else []
     can_sends.extend(acc_cancel_sends)
     # automatic emergency braking off for this ignition, as the truck's menu asks it (yields to ACC cancel on 0x3E0)
-    if self.CP.flags & FordFlags.RADAR_SILENCE and CS.aeb_off_request and not acc_cancel_sends:
+    if self.CP.flags & FordFlags.RADAR_SILENCE and CS.aeb_off_request and not (self.aeb_off_sent and CS.aeb_ipmb_off) and not acc_cancel_sends:
       can_sends.append(fordcan.create_aeb_off_msg(self.packer, self.CAN, CS.pers_index))
+      self.aeb_off_sent = True
 
     ### lateral control ###
     # send steer msg at 20Hz
@@ -227,6 +231,7 @@ class CarController(CarControllerBase):
     # off it is silenced, as at start, once a second until it goes quiet
     if CS.radar_live:
       self.lead = None
+      self.lead_bias = LeadBias()
       self.v_cruise_ramp = None
       step = self.frame % CarControllerParams.RADAR_SILENCE_STEP
       if CS.out.standstill and not CS.out.cruiseState.enabled and step in (0, 10):
@@ -246,9 +251,12 @@ class CarController(CarControllerBase):
     v_set = CS.acc_set_speed if CS.acc_set_speed > 0.0 else CS.out.cruiseState.speed
     self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, CS.out.vEgo, v_set, engaged, not CC.longActive)
     v_cruise = max(v_set, self.v_cruise_ramp)
-    if (CS.pca_off or CS.aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
-      lead = lead_request(actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap, CS.gtw_unavailable,
-                          not CC.longActive, engaged)
+    bias = self.lead_bias.update(self.lead, actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise,
+                                 CS.acc_gap, engaged, not CC.longActive)
+    aeb_off = not CS.aeb_driver_on and self.aeb_off_sent and (CS.aeb_off or CS.aeb_ipmb_off)
+    if (CS.pca_off or aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
+      lead = lead_request(actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap,
+                          not CC.longActive, engaged, bias)
     self.lead = lead
 
     # cancel cruise on a lost lead or no lead (emergency braking switched on, no gap setting, too slow for a new
