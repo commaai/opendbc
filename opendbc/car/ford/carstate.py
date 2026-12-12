@@ -19,6 +19,9 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
+    self.acc_adaptive = False
+    self.iacc_on = False
+    self.pers_index = 0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -58,7 +61,12 @@ class CarState(CarStateBase):
       ret.steerFaultTemporary |= cp.vl["Lane_Assist_Data3_FD1"]["LatCtlSte_D_Stat"] not in (1, 2, 3)
 
     # cruise state
-    is_metric = cp.vl["INSTRUMENT_PANEL"]["METRIC_UNITS"] == 1 if not self.CP.flags & FordFlags.CANFD else False
+    if self.CP.flags & FordFlags.TRON:
+      is_metric = cp_cam.vl["IPMA_Data2"]["IsaVLimUnit_D_Rq"] == 1
+    elif not self.CP.flags & FordFlags.CANFD:
+      is_metric = cp.vl["INSTRUMENT_PANEL"]["METRIC_UNITS"] == 1
+    else:
+      is_metric = False
     ret.cruiseState.speed = cp.vl["EngBrakeData"]["Veh_V_DsplyCcSet"] * (CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS)
     ret.cruiseState.enabled = cp.vl["EngBrakeData"]["CcStat_D_Actl"] in (4, 5)
     ret.cruiseState.available = cp.vl["EngBrakeData"]["CcStat_D_Actl"] in (3, 4, 5)
@@ -108,6 +116,13 @@ class CarState(CarStateBase):
     # Stock values from IPMA so that we can retain some stock functionality
     self.acc_tja_status_stock_values = cp_cam.vl["ACCDATA_3"]
     self.lkas_status_stock_values = cp_cam.vl["IPMA_Data"]
+    if self.CP.flags & FordFlags.TRON:
+      # adaptive/IACC state and menu profile index (default 0 until 0x3E0 arrives) drive camera-side ACC cancel
+      self.acc_adaptive = cp_cam.vl["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] == 1
+      self.iacc_on = cp_cam.vl["ACCDATA_3"]["IaccLamp_D_Rq"] == 1
+      self.pers_index = int(cp.vl["Personality_Data_FD1"]["MsgCntrPersIndex_D_Rq"])
+      if cp_cam.ts_nanos["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] != 0:
+        ret.cruiseState.nonAdaptive = ret.cruiseState.nonAdaptive or not self.acc_adaptive
 
     ret.buttonEvents = [
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
@@ -118,7 +133,12 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    pt_msgs = []
+    cam_msgs = []
+    if CP.flags & FordFlags.TRON:
+      pt_msgs.append(("Personality_Data_FD1", float('nan')))
+      cam_msgs.append(("IPMA_Data2", float('nan')))
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).main),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).camera),
+      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, CanBus(CP).camera),
     }
