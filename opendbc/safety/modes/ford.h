@@ -17,9 +17,36 @@
 #define FORD_LateralMotionControl  0x3D3U   // TX by OP, Lateral Control message
 #define FORD_LateralMotionControl2 0x3D6U   // TX by OP, alternate Lateral Control message
 #define FORD_IPMA_Data             0x3D8U   // TX by OP, IPMA and LKAS user interface
+#define FORD_Personality_Data_FD1  0x3E0U   // TX by OP, the menu's request: AEB off or adaptive cruise cancel/restore
+
+// TRON radar silence: openpilot stands in for the silenced front radar on its pair (bus 1)
+#define FORD_IPMA_Radar_HostMotion 0x10FU   // RX from the camera on the radar's pair, 16 bytes: always FD
+#define FORD_MRR_Detection_001     0x120U   // TX by OP, the first of the 22 detection frames, the lead in its slot 0
+#define FORD_MRR_Detection_022     0x135U   // TX by OP, the last, with 2 detections instead of 6
+#define FORD_MRR_Header_Detections 0x1A0U   // TX by OP, the first id after the detections
+#define FORD_MRR_Diag              0x764U   // TX by OP, tester present to the radar
 
 // CAN bus numbers.
 #define FORD_MAIN_BUS 0U
+#define FORD_RADAR_BUS 1U
+#define FORD_CAM_BUS 2U
+
+// A detection is 9 bytes, 6 to a frame (2 in 0x135): valid and amplitude, range rate, range, azimuth, flags
+#define FORD_DET_LEN 9U
+#define FORD_LEAD_VALID_AMPLITUDE 0x8DU  // valid, amplitude 6
+// The lead's bounds in the radar's raw units: range 2 to 120 m, range rate -14.5 to +5 m/s, azimuth within 0.35 rad
+// (the lead sits on the truck's own arc in a bend)
+#define FORD_LEAD_MIN_RANGE 128
+#define FORD_LEAD_MAX_RANGE 7680
+#define FORD_LEAD_MIN_RANGE_RATE 7264
+#define FORD_LEAD_MAX_RANGE_RATE 8512
+#define FORD_LEAD_STILL_RANGE_RATE 8192U  // range rate 0
+#define FORD_LEAD_MIN_AZIMUTH 7282
+#define FORD_LEAD_MAX_AZIMUTH 9106
+// The radar's own frames on its pair: no stand-in frame for this long after the last one
+#define FORD_RADAR_LIVE_TIMEOUT 200000U  // us
+// The menu request for automatic emergency braking off is passed once the safety mode has run this many seconds
+#define FORD_AEB_OFF_WAIT 4U
 
 static uint8_t ford_get_counter(const CANPacket_t *msg) {
   uint8_t cnt = 0;
@@ -96,6 +123,17 @@ static const CurvatureSteeringLimits FORD_STEERING_LIMITS = {
   .max_steer_power = 0,               // disabled, Ford has no steed power signal
 };
 
+static void ford_radar_silence_rx(const CANPacket_t *msg) {
+  // Pre-Collision Assist: the lead only while it is off. Signal: FcwMemStat_B_Actl
+  if (msg_matches(msg, FORD_ACCDATA_3, FORD_CAM_BUS, 16U)) {
+    safety.ford_pca_off = !GET_BIT(msg, 13U);
+  }
+  // No stand-in until the pair carries FD frames (0x10F, its RX check), so none goes out as a classic frame
+  if (msg->bus == FORD_RADAR_BUS) {
+    safety.ford_fd_seen = safety.ford_fd_seen || (msg->fd != 0U);
+  }
+}
+
 static void ford_rx_hook(const CANPacket_t *msg) {
   // Update in motion state from standstill signal
   if (msg_matches(msg, FORD_DesiredTorqBrk, FORD_MAIN_BUS)) {
@@ -143,8 +181,137 @@ static void ford_rx_hook(const CANPacket_t *msg) {
     // Signal: CcStat_D_Actl
     uint8_t cruise_state = msg->data[1] & 0x07U;
     bool cruise_engaged = (cruise_state == 4U) || (cruise_state == 5U);
+    if (cruise_engaged && !safety.cruise_engaged_prev) {
+      safety.ford_acc_off_sent = false;
+    }
     pcm_cruise_check(cruise_engaged);
   }
+
+  ford_radar_silence_rx(msg);
+}
+
+// One of the radar's 35 ids, which the stand-in sends in its place
+static bool ford_radar_addr(int addr) {
+  return ((addr >= 0x021) && (addr <= 0x023)) || (addr == 0x100) || (addr == 0x101) || (addr == 0x108) ||
+         (addr == 0x10A) || ((addr >= (int)FORD_MRR_Detection_001) && (addr <= (int)FORD_MRR_Detection_022)) ||
+         ((addr >= (int)FORD_MRR_Header_Detections) && (addr <= 0x1A5));
+}
+
+// TRON radar silence: the radar may still be sending after the request that silences it. The fwd hook
+// sees every frame on the pair, the rx hook only the checked ones, so the radar's frames are noted here in place of
+// comma's relay check, which would block every frame openpilot sends, lateral included
+static bool ford_fwd_hook(int bus_num, int addr) {
+  if ((bus_num == (int)FORD_RADAR_BUS) && ford_radar_addr(addr)) {
+    safety.ford_radar_seen = true;
+    safety.ford_radar_ts = safety_ts;
+  }
+  return false;
+}
+
+static bool ford_radar_live(void) {
+  // forgotten once the window has passed, so the clock wrapping round can't bring it back
+  if (safety.ford_radar_seen && (safety_get_ts_elapsed(safety_ts, safety.ford_radar_ts) > FORD_RADAR_LIVE_TIMEOUT)) {
+    safety.ford_radar_seen = false;
+  }
+  return safety.ford_radar_seen;
+}
+
+static bool ford_lead_in_bounds(uint32_t range, uint32_t range_rate, uint32_t azimuth) {
+  const bool range_violation = safety_max_limit_check((int)range, FORD_LEAD_MAX_RANGE, FORD_LEAD_MIN_RANGE);
+  const bool range_rate_violation = safety_max_limit_check((int)range_rate, FORD_LEAD_MAX_RANGE_RATE, FORD_LEAD_MIN_RANGE_RATE);
+  const bool azimuth_violation = safety_max_limit_check((int)azimuth, FORD_LEAD_MAX_AZIMUTH, FORD_LEAD_MIN_AZIMUTH);
+  return !range_violation && !range_rate_violation && !azimuth_violation;
+}
+
+// The radar's empty slot
+static bool ford_det_empty(const CANPacket_t *msg, uint32_t start) {
+  static const uint8_t FORD_DET_EMPTY[FORD_DET_LEN] = {0x80U, 0x80U, 0x00U, 0x00U, 0x00U, 0x80U, 0x08U, 0x80U, 0x00U};
+  bool empty = true;
+  for (uint32_t i = 0U; i < FORD_DET_LEN; i++) {
+    if (msg->data[start + i] != FORD_DET_EMPTY[i]) {
+      empty = false;
+    }
+  }
+  return empty;
+}
+
+// The made-up lead: valid, amplitude 6, inside the bounds, every flag and confidence 0
+static bool ford_det_lead(const CANPacket_t *msg, uint32_t start) {
+  const int s = (int)start;
+  const uint32_t range_rate = GET_BYTES_BE(msg, s + 1, 2) >> 2;
+  const uint32_t range = GET_BYTES_BE(msg, s + 3, 2) >> 2;
+  const uint32_t azimuth = GET_BYTES_BE(msg, s + 5, 2) >> 2;
+  const bool flags_clear = ((msg->data[start + 2U] & 0x3U) == 0U) && ((msg->data[start + 4U] & 0x3U) == 0U) &&
+                           ((msg->data[start + 6U] & 0x3U) == 0U) && (msg->data[start + 7U] == 0U) &&
+                           (msg->data[start + 8U] == 0U);
+  return (msg->data[start] == FORD_LEAD_VALID_AMPLITUDE) && flags_clear && ford_lead_in_bounds(range, range_rate, azimuth);
+}
+
+// Every slot empty but slot 0 of 0x120, which may hold the lead: with Pre-Collision Assist off or automatic emergency
+// braking asked off, and without controls allowed only a lead that isn't closing (parked). The bytes after the slots zero
+static bool ford_detection_check(const CANPacket_t *msg) {
+  const uint32_t slots = (msg->addr == FORD_MRR_Detection_022) ? 2U : 6U;
+  bool allowed = true;
+  for (uint32_t slot = 0U; slot < slots; slot++) {
+    const uint32_t start = slot * FORD_DET_LEN;
+    if ((msg->addr == FORD_MRR_Detection_001) && (slot == 0U) && ford_det_lead(msg, start)) {
+      const bool closing = (GET_BYTES_BE(msg, (int)start + 1, 2) >> 2) < FORD_LEAD_STILL_RANGE_RATE;
+      allowed = (safety.ford_pca_off || safety.ford_aeb_off) && (safety.controls_allowed || !closing);
+    } else if (!ford_det_empty(msg, start)) {
+      allowed = false;
+    } else {
+      // an empty slot
+    }
+  }
+  for (uint32_t i = slots * FORD_DET_LEN; i < GET_LEN(msg); i++) {
+    if (msg->data[i] != 0U) {
+      allowed = false;
+    }
+  }
+  return allowed;
+}
+
+// TRON radar silence: the camera's menu requests on bus 2: automatic emergency braking (feature 0x840) off once the
+// radar is silent, and adaptive cruise (feature 0x81F) off to cancel while cruise is engaged then back on (1 adaptive,
+// 2 intelligent) once cruise is off, until the next engagement. Signals: MsgCntrFeatNoRq, MsgCntrFeatConfigRq,
+// MsgCntrDsplyOp_D_Rq 2 (set), MsgCntrPersIndex_D_Rq any, bytes 5-7 zero
+static bool ford_personality_tx(const CANPacket_t *msg) {
+  const uint32_t req = GET_BYTES_BE(msg, 0, 4);
+  const bool header_ok = ((msg->data[4] & 0x1FU) == 0x08U) && (GET_BYTES_BE(msg, 5, 3) == 0U);
+  // only with radar silence enabled and the radar silent: while it still sends, stock cruise and braking work as usual
+  const bool aeb_off = safety_setup.ford_tron_radar_silence && header_ok && (req == 0x08400000U) &&
+                       (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !ford_radar_live();
+  const bool acc_off = header_ok && (req == 0x081F0000U) && safety.cruise_engaged_prev;
+  const bool acc_on = header_ok && ((req == 0x081F0001U) || (req == 0x081F0002U)) &&
+                      safety.ford_acc_off_sent && !safety.cruise_engaged_prev;
+  // the made-up lead is allowed from then on, as with Pre-Collision Assist off
+  safety.ford_aeb_off = safety.ford_aeb_off || aeb_off;
+  if (acc_off) {
+    safety.ford_acc_off_sent = true;
+  }
+  return aeb_off || acc_off || acc_on;
+}
+
+// TRON radar silence: tester present, the request that silences the radar at a standstill, and the stand-in once the
+// pair carries FD frames and the radar is quiet
+static bool ford_radar_silence_tx(const CANPacket_t *msg) {
+  bool allowed;
+  if (msg->addr == FORD_MRR_Diag) {
+    const uint64_t request = GET_BYTES_64_LE(msg, 0, 8);
+    // Tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00"), or the extended ("\x02\x10\x03") and programming
+    // ("\x02\x10\x02") sessions while the truck stands, openpilot isn't engaged and cruise is off
+    const bool session = (request == 0x0000000000031002ULL) || (request == 0x0000000000021002ULL);
+    allowed = (request == 0x0000000000803E02ULL) ||
+              (session && !safety.vehicle_moving && !safety.controls_allowed && !safety.cruise_engaged_prev);
+  } else if (ford_radar_live()) {
+    allowed = false;
+  } else if ((msg->addr >= FORD_MRR_Detection_001) && (msg->addr < FORD_MRR_Header_Detections)) {
+    // the lead stays while the gas is pressed, as the radar keeps seeing the car ahead: the pedal overrides cruise
+    allowed = safety.ford_fd_seen && ford_detection_check(msg);
+  } else {
+    allowed = safety.ford_fd_seen;
+  }
+  return allowed;
 }
 
 static bool ford_tx_hook(const CANPacket_t *msg) {
@@ -163,6 +330,19 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
   };
 
   bool tx = true;
+
+  // 2026 F-150 (TRON): the 16-byte lane messages carry the DBC payload in bytes 0-7, the rest must be zero
+  if ((GET_LEN(msg) == 16U) && (GET_BYTES_64_LE(msg, 8, 8) != 0U)) {
+    tx = false;
+  }
+
+  // TRON radar silence: the only frames on the radar's pair
+  if (msg->bus == FORD_RADAR_BUS) {
+    tx = ford_radar_silence_tx(msg);
+  }
+  if (msg->addr == FORD_Personality_Data_FD1) {
+    tx = ford_personality_tx(msg);
+  }
 
   // Safety check for ACCDATA accel and brake requests
   if (msg->addr == FORD_ACCDATA) {
@@ -294,6 +474,85 @@ static safety_config ford_init(uint16_t param) {
     {FORD_ACCDATA, 0, 8, .check_relay = true},
     {FORD_LateralMotionControl2, 0, 8, .check_relay = true},
   };
+
+  // 2026 F-150 (TRON): these are 16 bytes with the DBC payload in bytes 0-7, only Yaw_Data_FD1 is still 8 bytes
+  static const RxCheck ford_tron_rx_checks[] = {
+    {.msg = {{FORD_BrakeSysFeatures, 0, 16, 50U, .max_counter = 15U}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngVehicleSpThrottle2, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_Yaw_Data_FD1, 0, 8, 100U, .max_counter = 255U}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngBrakeData, 0, 16, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngVehicleSpThrottle, 0, 16, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_DesiredTorqBrk, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+  };
+
+  // the lane messages are 16 bytes too, ACCDATA_3 and IPMA_Data stay the camera's;
+  // Personality_Data_FD1 on bus 2 cancels adaptive cruise via the camera when 0x083 does not reach PCM
+  static const CanMsg FORD_TRON_TX_MSGS[] = {
+    {FORD_Steering_Data_FD1, 0, 8, .check_relay = false},
+    {FORD_Steering_Data_FD1, 2, 8, .check_relay = false},
+    {FORD_Lane_Assist_Data1, 0, 16, .check_relay = true},
+    {FORD_LateralMotionControl2, 0, 16, .check_relay = true},
+    {FORD_Personality_Data_FD1, 2, 8, .check_relay = false},
+  };
+
+  // TRON radar silence: also ACCDATA_3 (Pre-Collision Assist) and the camera's 0x10F (the radar's pair is FD), neither
+  // with a counter or checksum; ACCDATA_3 at the lowest rate allowed
+  static const RxCheck ford_tron_radar_silence_rx_checks[] = {
+    {.msg = {{FORD_BrakeSysFeatures, 0, 16, 50U, .max_counter = 15U}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngVehicleSpThrottle2, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_Yaw_Data_FD1, 0, 8, 100U, .max_counter = 255U}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngBrakeData, 0, 16, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngVehicleSpThrottle, 0, 16, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_DesiredTorqBrk, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_ACCDATA_3, 2, 16, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_IPMA_Radar_HostMotion, 1, 16, 20U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+  };
+
+  // The radar's 35 frames the stand-in sends, at the radar's lengths. A frame from the radar itself stops the stand-in
+  // (ford_fwd_hook): not a relay malfunction, which would also stop lateral
+  static const CanMsg FORD_TRON_RADAR_SILENCE_TX_MSGS[] = {
+    {FORD_Steering_Data_FD1, 0, 8, .check_relay = false},
+    {FORD_Steering_Data_FD1, 2, 8, .check_relay = false},
+    {FORD_Lane_Assist_Data1, 0, 16, .check_relay = true},
+    {FORD_LateralMotionControl2, 0, 16, .check_relay = true},
+    {FORD_MRR_Diag, 1, 8, .check_relay = false},
+    {FORD_Personality_Data_FD1, 2, 8, .check_relay = false},
+    {0x021U, 1, 16, .check_relay = false},
+    {0x022U, 1, 16, .check_relay = false},
+    {0x023U, 1, 8, .check_relay = false},
+    {0x100U, 1, 8, .check_relay = false},
+    {0x101U, 1, 32, .check_relay = false},
+    {0x108U, 1, 32, .check_relay = false},
+    {0x10AU, 1, 64, .check_relay = false},
+    {FORD_MRR_Detection_001, 1, 64, .check_relay = false},
+    {0x121U, 1, 64, .check_relay = false},
+    {0x122U, 1, 64, .check_relay = false},
+    {0x123U, 1, 64, .check_relay = false},
+    {0x124U, 1, 64, .check_relay = false},
+    {0x125U, 1, 64, .check_relay = false},
+    {0x126U, 1, 64, .check_relay = false},
+    {0x127U, 1, 64, .check_relay = false},
+    {0x128U, 1, 64, .check_relay = false},
+    {0x129U, 1, 64, .check_relay = false},
+    {0x12AU, 1, 64, .check_relay = false},
+    {0x12BU, 1, 64, .check_relay = false},
+    {0x12CU, 1, 64, .check_relay = false},
+    {0x12DU, 1, 64, .check_relay = false},
+    {0x12EU, 1, 64, .check_relay = false},
+    {0x12FU, 1, 64, .check_relay = false},
+    {0x130U, 1, 64, .check_relay = false},
+    {0x131U, 1, 64, .check_relay = false},
+    {0x132U, 1, 64, .check_relay = false},
+    {0x133U, 1, 64, .check_relay = false},
+    {0x134U, 1, 64, .check_relay = false},
+    {FORD_MRR_Detection_022, 1, 24, .check_relay = false},
+    {FORD_MRR_Header_Detections, 1, 8, .check_relay = false},
+    {0x1A1U, 1, 8, .check_relay = false},
+    {0x1A2U, 1, 8, .check_relay = false},
+    {0x1A3U, 1, 8, .check_relay = false},
+    {0x1A4U, 1, 16, .check_relay = false},
+    {0x1A5U, 1, 8, .check_relay = false},
+  };
 #endif
 
   static const CanMsg FORD_CANFD_STOCK_TX_MSGS[] = {
@@ -310,6 +569,7 @@ static safety_config ford_init(uint16_t param) {
   const uint16_t FORD_PARAM_CANFD = 2;
   const bool ford_canfd = GET_FLAG(param, FORD_PARAM_CANFD);
 
+  safety_setup.ford_tron_radar_silence = false;
   safety_config ret;
   if (ford_canfd) {
     ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_CANFD_STOCK_TX_MSGS);
@@ -317,6 +577,16 @@ static safety_config ford_init(uint16_t param) {
     const uint16_t FORD_PARAM_LONGITUDINAL = 1;
     if (GET_FLAG(param, FORD_PARAM_LONGITUDINAL)) {
       ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_CANFD_LONG_TX_MSGS);
+    }
+    const uint16_t FORD_PARAM_TRON = 4;
+    if (GET_FLAG(param, FORD_PARAM_TRON)) {
+      ret = BUILD_SAFETY_CFG(ford_tron_rx_checks, FORD_TRON_TX_MSGS);
+      // TRON radar silence: the alpha longitudinal toggle's own bit
+      const uint16_t FORD_PARAM_RADAR_SILENCE = 8;
+      if (GET_FLAG(param, FORD_PARAM_RADAR_SILENCE)) {
+        ret = BUILD_SAFETY_CFG(ford_tron_radar_silence_rx_checks, FORD_TRON_RADAR_SILENCE_TX_MSGS);
+        safety_setup.ford_tron_radar_silence = true;
+      }
     }
 #endif
   } else {
@@ -333,6 +603,7 @@ static const safety_hooks ford_hooks = {
   .get_checksum = ford_get_checksum,
   .compute_checksum = ford_compute_checksum,
   .get_quality_flag_valid = ford_get_quality_flag_valid,
+  .fwd = ford_fwd_hook,
 };
 
 #endif  // SAFETY_MODES_FORD_H

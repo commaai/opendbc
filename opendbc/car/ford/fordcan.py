@@ -1,5 +1,8 @@
 from opendbc.car import CanBusBase
 
+AEB_FEATURE = 0x840  # automatic emergency braking, in the truck's menu
+ACC_MODE_FEATURE = 0x81F  # adaptive cruise mode (0 normal, 1 adaptive, 2 intelligent), in the menu
+
 
 class CanBus(CanBusBase):
   def __init__(self, CP=None, fingerprint=None) -> None:
@@ -271,6 +274,33 @@ def create_lkas_ui_msg(packer, CAN: CanBus, main_on: bool, enabled: bool, steer_
   return packer.make_can_msg("IPMA_Data", CAN.main, values)
 
 
+def create_aeb_off_msg(packer, CAN: CanBus, pers_index: int):
+  """
+  Creates the truck's menu request that switches automatic emergency braking off, to the camera, until the next ignition.
+  """
+  values = {
+    "MsgCntrDsplyOp_D_Rq": 2,  # set
+    "MsgCntrFeatNoRq": AEB_FEATURE,
+    "MsgCntrFeatConfigRq": 0,  # off
+    "MsgCntrPersIndex_D_Rq": pers_index,  # as the gateway's own frames
+  }
+  return packer.make_can_msg("Personality_Data_FD1", CAN.camera, values)
+
+
+def create_acc_mode_msg(packer, CAN: CanBus, mode: int, pers_index: int):
+  """
+  Creates the menu request that switches adaptive cruise off (0) to cancel via the camera, then back on (1 adaptive,
+  2 intelligent) once cruise has disengaged.
+  """
+  values = {
+    "MsgCntrDsplyOp_D_Rq": 2,  # set
+    "MsgCntrFeatNoRq": ACC_MODE_FEATURE,
+    "MsgCntrFeatConfigRq": mode,
+    "MsgCntrPersIndex_D_Rq": pers_index,
+  }
+  return packer.make_can_msg("Personality_Data_FD1", CAN.camera, values)
+
+
 def create_button_msg(packer, bus: int, stock_values: dict, cancel=False, resume=False, tja_toggle=False):
   """
   Creates a CAN message for the Ford SCCM buttons/switches.
@@ -320,6 +350,97 @@ def create_button_msg(packer, bus: int, stock_values: dict, cancel=False, resume
     "TjaButtnOnOffPress": 1 if tja_toggle else 0,   # LCA/TJA toggle button
   })
   return packer.make_can_msg("Steering_Data_FD1", bus, values)
+
+
+# TRON radar silence: the radar's frames as a 2026 F-150's radar sends them
+RADAR_SCAN_INDEX_OFFSET = 16  # the radar's scan index runs 16 behind the camera's 0x004
+RADAR_LOOK_ID = (0, 3, 2, 1)  # by scan index & 3
+RADAR_COVERAGE = {0: (208.609375, 35.578125), 1: (217.09375, 29.8203125), 2: (208.609375, 36.7109375),
+                  3: (217.09375, 30.953125)}  # by look id: range (m) and Doppler (m/s)
+RADAR_STAMP_OFFSET = 70290  # us before the camera's 0x004
+RADAR_RESYNC_CYCLES = 20
+# 0x101 with its flag bits clear, but CAN_XCVR_OPERATIONAL
+RADAR_STATUS = bytes.fromhex('80f0000000000042a80000429c00004208000042980000425800004160000080')
+# the radar's constant frames, as a 2026 F-150's radar sends them, with 0x10A's unit number and date zeroed
+RADAR_CONSTANTS = {
+  0x108: bytes.fromhex('052103000316003d010004060001021b0201ff01010002000000000000000000'),
+  0x10A: bytes.fromhex('36534eff3030303000000000000000000b07fffffffaaaaaffffffffffffffff' +
+                       '400200069221d3040101aae50c4c945b08220426000000000000000000000000'),
+  0x1A2: bytes.fromhex('83f83c7e37e02020'),
+}
+RADAR_EMPTY_DETECTION = {'CAN_DET_AMPLITUDE': 0, 'CAN_DET_RANGE_RATE': 0, 'CAN_DET_AZIMUTH': 0, 'CAN_DET_SECOND_ANGLE': 0}
+
+
+def create_radar_msgs(packer, CAN: CanBus, cycle: int, clock, motion, host_motion, lead: tuple[float, ...] | None,
+                      azimuth: float = 0.0):
+  """
+  Creates the front radar's frames on its pair with the camera, while it is silenced, with the lead in the first
+  detection slot. Sent once after each new 0x004 from the camera, in the radar's order.
+  """
+  bus = CAN.radar
+  scan = (int(clock['Clock_Index']) - RADAR_SCAN_INDEX_OFFSET) & 0xFFFF
+  look = RADAR_LOOK_ID[scan & 3]
+  range_coverage, doppler_coverage = RADAR_COVERAGE[look]
+
+  msgs = [
+    packer.make_can_msg('MRR_Status_21', bus, {}),
+    packer.make_can_msg('MRR_Status_22', bus, {}),
+    packer.make_can_msg('MRR_Status_23', bus, {'Status23_39': 1}),
+    packer.make_can_msg('MRR_Status_Format', bus, {'Detection_Format': 3, 'Format_23': 2, 'Format_Version': 6}),
+    (0x101, RADAR_STATUS, bus),
+    (0x108, RADAR_CONSTANTS[0x108], bus),
+    (0x10A, RADAR_CONSTANTS[0x10A], bus),
+  ]
+
+  for frame in range(1, 23):
+    values = {}
+    for slot in range(1, 7 if frame < 22 else 3):
+      values.update({f'{name}_{frame:02d}_{slot:02d}': v for name, v in RADAR_EMPTY_DETECTION.items()})
+    if frame == 1 and lead is not None:
+      values.update({
+        'CAN_DET_VALID_LEVEL_01_01': 1,
+        'CAN_DET_AMPLITUDE_01_01': 6,  # dBsm
+        'CAN_DET_RANGE_01_01': lead[0],
+        'CAN_DET_RANGE_RATE_01_01': lead[1],
+        'CAN_DET_AZIMUTH_01_01': azimuth,
+        'CAN_DET_SECOND_ANGLE_01_01': -0.1745,
+      })
+    msgs.append(packer.make_can_msg(f'MRR_Detection_{frame:03d}', bus, values))
+
+  msgs += [
+    packer.make_can_msg('MRR_Header_Detections', bus, {
+      'CAN_LOOK_INDEX': scan,
+      'CAN_LOOK_ID': look,
+      'CAN_SCAN_INDEX': scan,
+      'CAN_NUMBER_OF_DET': 0 if lead is None else 1,
+    }),
+    packer.make_can_msg('MRR_Header_Timestamps', bus, {
+      'CAN_MEAS_TIME_STAMP': (int(clock['Clock_Time']) - RADAR_STAMP_OFFSET) & 0xFFFFFFFF,
+      'CAN_TIME_SINCE_MEAS': 98.7,
+      'CAN_RESYNC_COUNT': (cycle // RADAR_RESYNC_CYCLES) & 0xFFFF,
+    }),
+    (0x1A2, RADAR_CONSTANTS[0x1A2], bus),
+    packer.make_can_msg('MRR_Header_SensorCoverage', bus, {
+      'CAN_RANGE_COVERAGE': range_coverage,
+      'CAN_DOPPLER_COVERAGE': doppler_coverage,
+      'CAN_COVERAGE_47': 90,
+    }),
+    # the radar echoes 0x10F unsigned, a negative value as 0
+    packer.make_can_msg('MRR_HostMotion_Echo', bus, {
+      **host_motion,
+      'HostMotion_1': max(host_motion['HostMotion_1'], 0),
+      'HostMotion_2': max(host_motion['HostMotion_2'], 0),
+    }),
+    packer.make_can_msg('MRR_Motion_Echo', bus, {
+      'YawRate': motion['YawRate'],
+      'YawRate_Qf': motion['YawRate_Qf'],
+      'Motion_Third': motion['Motion_Third'],
+      'Motion_25': 2,
+      'Speed': motion['Speed'],
+      'Speed_Qf': motion['Speed_Qf'],
+    }),
+  ]
+  return msgs
 
 
 FORD_CHECKSUM_FIELDS = {
