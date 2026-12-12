@@ -428,7 +428,9 @@ class CarController(CarControllerBase):
               tau_lead = self.lead_tau_brake if da_ref < 0.0 else 0.0
             else:
               tau_lead = float(np.interp(v, TAU_DRIVE_BP, self.tau_drive_v))
-            a_lead = float(np.clip(LEAD_GAIN * max(tau_lead - LEAD_TAU_REF, 0.0) * da_ref, -LEAD_MAX, LEAD_MAX))
+            # Cap downward jerk symmetrically during positive-accel drive so brief request dips don't chop throttle
+            da_use = max(da_ref, -LEAD_JERK_UP) if (not self.permit_braking and accel > 0.0) else da_ref
+            a_lead = float(np.clip(LEAD_GAIN * max(tau_lead - LEAD_TAU_REF, 0.0) * da_use, -LEAD_MAX, LEAD_MAX))
             a_req = accel + a_lead + grade + drag + fb
             if in_brake:
               # In brake mode VSC/ECB tracks ACCEL_NET (= F - rebase) against live neutral creep/regen
@@ -440,8 +442,9 @@ class CarController(CarControllerBase):
           fall_floor = self.accel - float(np.interp(v, PCM_CMD_FALL_RATE_BP, PCM_CMD_FALL_RATE_V)) * dt_c
           hit_fall = pcm_accel_cmd < fall_floor
           pcm_accel_cmd = max(pcm_accel_cmd, fall_floor)
-          # Hold lead filter while the PCM down-rate limit blocks a falling request so braking pre-charge isn't lost
-          self.accel_ref_lp = ref_lp_cur if (hit_fall and accel < ref_lp_cur and not (standstill and not launching)) else ref_lp_next
+          # Hold lead filter while the PCM down-rate limit blocks a coast/braking ramp so pre-charge isn't lost
+          hold_ref = hit_fall and accel < ref_lp_cur and (self.permit_braking or accel <= 0.0) and not (standstill and not launching)
+          self.accel_ref_lp = ref_lp_cur if hold_ref else ref_lp_next
         else:
           pcm_accel_cmd = accel
           self.accel_ref_lp = ref_lp_next
