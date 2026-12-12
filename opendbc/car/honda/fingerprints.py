@@ -1291,4 +1291,15 @@ FW_VERSIONS = {
       b'77959-3BH-A830\x00\x00',
     ],
   },
+  CAR.ACURA_RLX: {
+    (Ecu.fwdRadar, 0x18dab0f1, None): [
+      b'36161-TY3-A150\x00\x00',
+    ],
+    (Ecu.eps, 0x18da30f1, None): [
+      b'39990-TY2-A220\x00\x00',
+    ],
+    (Ecu.srs, 0x18da53f1, None): [
+      b'77959-TY3-B110\x00\x00',
+    ],
+  },
 }
