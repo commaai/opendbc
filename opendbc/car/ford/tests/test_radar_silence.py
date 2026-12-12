@@ -10,8 +10,8 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.interface import CarInterface
-from opendbc.car.ford.lead import BIRTH_SPEED, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, LOST_LEAD_FRAMES, LOW_SPEED, MAX_AZIMUTH, \
-                                  PARK_MAX_CLOSING, lead_holds, lead_request
+from opendbc.car.ford.lead import BIRTH_SPEED, DISENGAGED_BIRTH_SPEED, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, \
+                                  LOST_LEAD_FRAMES, LOW_SPEED, MAX_AZIMUTH, PARK_MAX_CLOSING, lead_holds, lead_request
 from opendbc.car.ford.values import CAR, DBC, TRON_RADAR_DBC, CarControllerParams, FordFlags, FordSafetyFlags
 from opendbc.safety.tests.libsafety import libsafety_py
 
@@ -92,7 +92,7 @@ class Truck:
         if self.menu else []),
       *([self.pt.make_can_msg('IPMA_Data2', 2, {'IsaVLimUnit_D_Rq': 1 if self.metric else 2})]
         if self.metric is not None else []),
-      self.pt.make_can_msg('ACCDATA', 2, {'AccPrpl_A_Pred': self.ford_accel}),
+      self.pt.make_can_msg('ACCDATA', 2, {'AccPrpl_A_Pred': self.ford_accel, 'AccPrpl_A_Rq': self.ford_accel}),
       self.pt.make_can_msg('ACCDATA_3', 2, {'FcwMemStat_B_Actl': int(self.pca_on), 'AccMemEnbl_B_RqDrv': int(self.adaptive),
                                             'IaccLamp_D_Rq': int(self.iacc), 'AccTGap_D_Dsply': self.gap}),
     )]
@@ -243,8 +243,8 @@ class TestFordRadarSilence(unittest.TestCase):
         self.assertEqual(reborn, abs(lead.range - expected.range) < 0.01)
         self.assertEqual(not reborn, abs(lead.range - kept.range - kept.range_rate * DT_CTRL) < 0.01)
 
-    # closing faster than PARK_MAX_CLOSING when disengaged: dropped; born again parked at BIRTH_SPEED or faster only
-    for speed, born in ((20.0, True), (BIRTH_SPEED - 0.1, False)):
+    # closing faster than PARK_MAX_CLOSING when disengaged: dropped; born again parked at DISENGAGED_BIRTH_SPEED or faster only
+    for speed, born in ((20.0, True), (DISENGAGED_BIRTH_SPEED - 0.1, False)):
       with self.subTest(speed=speed):
         truck = Truck(tron_params(True))
         truck.run(slow_down(-3.5), 300)

@@ -34,15 +34,15 @@
 // A detection is 9 bytes, 6 to a frame (2 in 0x135): valid and amplitude, range rate, range, azimuth, flags
 #define FORD_DET_LEN 9U
 #define FORD_LEAD_VALID_AMPLITUDE 0x8DU  // valid, amplitude 6
-// The lead's bounds in the radar's raw units: range 2 to 120 m, range rate -14.5 to +5 m/s, azimuth within 0.2 rad
+// The lead's bounds in the radar's raw units: range 2 to 120 m, range rate -14.5 to +5 m/s, azimuth within 0.35 rad
 // (the lead sits on the truck's own arc in a bend)
 #define FORD_LEAD_MIN_RANGE 128
 #define FORD_LEAD_MAX_RANGE 7680
 #define FORD_LEAD_MIN_RANGE_RATE 7264
 #define FORD_LEAD_MAX_RANGE_RATE 8512
 #define FORD_LEAD_STILL_RANGE_RATE 8192U  // range rate 0
-#define FORD_LEAD_MIN_AZIMUTH 7673
-#define FORD_LEAD_MAX_AZIMUTH 8715
+#define FORD_LEAD_MIN_AZIMUTH 7282
+#define FORD_LEAD_MAX_AZIMUTH 9106
 // The radar's own frames on its pair: no stand-in frame for this long after the last one
 #define FORD_RADAR_LIVE_TIMEOUT 200000U  // us
 // The menu request for automatic emergency braking off is passed once the safety mode has run this many seconds

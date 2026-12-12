@@ -419,13 +419,18 @@ TIME_GAP = {  # s, by gap setting
   4: [0.5, 1.2, 1.75, 2.1, 2.06, 2.06, 2.1, 2.11, 2.12, 2.14],
 }
 
-# how fast the lead's range rate may change
+# how fast the lead's range rate may change (closing fast for braking; opening gentler so the camera tracker keeps lock)
 RANGE_RATE_STEP = 0.05  # m/s per frame
+RANGE_RATE_OPEN_STEP = 0.025  # m/s per frame
 BIRTH_HOLD = 0.4  # s, a new lead keeps its birth range rate this long
 MAX_LEAD_DECEL = 6.0  # m/s^2, the lead's ground speed falls no faster than this
-# a lead is born at BIRTH_SPEED or faster and kept for the drive (lead_request)
+# a lead needs ground speed >= BIRTH_SPEED (above camera's 7.5 m/s protection gate) at birth: engaged that requires
+# v_ego >= BIRTH_SPEED; disengaged (ACC off) an opening birth works down to DISENGAGED_BIRTH_SPEED
 BIRTH_SPEED = 8.0  # m/s
+DISENGAGED_BIRTH_SPEED = 3.5  # m/s
 PARK_MARGIN = 0.2  # m/s^2
+PARK_HOLD_MARGIN = 4.0  # m, margin beyond gap_range so a parked lead still holds for low-speed engage
+PARK_HOLD_MAX_OPENING = 0.5  # m/s, wait for a disengaged low-speed birth to settle before engaging below BIRTH_SPEED
 # disengaged, a lead closing faster than this is dropped rather than parked
 PARK_MAX_CLOSING = 1.0  # m/s
 # Below LOW_SPEED the lead moves as openpilot asks the truck to, and stops when it stops. Pulling away, it gets ahead
@@ -441,8 +446,8 @@ STOP_TIME = 1.0  # s
 # the Ford safety mode's bounds
 MIN_RANGE, MAX_RANGE = 2.0, 120.0  # m
 MIN_RANGE_RATE, MAX_RANGE_RATE = -14.5, 5.0  # m/s
-MAX_AZIMUTH = 0.1995  # rad
-AZIMUTH_MIN_SPEED = 4.5  # m/s, the arc's curvature is taken at no lower speed
+MAX_AZIMUTH = 0.349  # rad, inside the safety mode's +/-0.35 rad clamp
+AZIMUTH_MIN_SPEED = 1.5  # m/s, tracks the camera's 1.0 m/s path-curvature cutoff down through tight low-speed turns
 
 # Lost lead: once armed, cruise's request held above openpilot's command for LOST_LEAD_FRAMES cancels cruise, and cruise
 # asking for more than LOST_LEAD_FAST_ACCEL (below LOST_LEAD_COAST_SPEED, LOST_LEAD_LOW_SPEED_ACCEL) while openpilot
@@ -509,8 +514,10 @@ def gap_range(v_lead: float, v_ego: float, gap: int) -> float:
 
 
 def lead_holds(lead: Lead | None, v_ego: float, gap: int) -> bool:
-  # a lead no farther than the following gap for it
-  return lead is not None and lead.range <= gap_range(v_ego + lead.range_rate, v_ego, gap)
+  # a kept lead that has finished its birth hold, is not pulling away fast, and sits near its following gap
+  return (lead is not None and gap in TIME_GAP and lead.age >= BIRTH_HOLD - 1e-9 and
+          lead.range_rate <= PARK_HOLD_MAX_OPENING and
+          lead.range <= gap_range(v_ego + lead.range_rate, v_ego, gap) + PARK_HOLD_MARGIN)
 
 
 def birth_range(accel: float, v_ego: float, follow: np.ndarray, gap: int) -> float:
@@ -539,7 +546,14 @@ def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None,
   follow = following(v_ego, gap, gtw_unavailable)
   if last is None:
     if v_ego < BIRTH_SPEED:
-      return None
+      # engaged cannot birth with a positive range rate (Ford ACC would accelerate); disengaged (ACC off) can earn the
+      # camera's >7.5 m/s permanent track-protection flag using an opening birth down to DISENGAGED_BIRTH_SPEED
+      if engaged or v_ego < DISENGAGED_BIRTH_SPEED:
+        return None
+      birth_rr = min(BIRTH_SPEED - v_ego, MAX_RANGE_RATE)
+      birth_travel = birth_rr * BIRTH_HOLD + 0.5 * birth_rr * birth_rr / (RANGE_RATE_OPEN_STEP / DT_CTRL)
+      rng = max(GAP, gap_range(v_ego, v_ego, gap) - birth_travel)
+      return _clip(rng, birth_rr, 0.0, v_ego)
     # a new lead starts at the truck's own speed
     rng = birth_range(accel, v_ego, follow, gap)
     return _clip(rng, 0.0, 0.0, v_ego)
@@ -569,7 +583,8 @@ def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None,
   else:
     closing = closing_speed(accel, v_ego, rng, follow)
     target = max(-(min(closing, 0.0) if park else closing), last.v_ground - MAX_LEAD_DECEL * DT_CTRL - v_ego)
-  range_rate = float(np.clip(target, last.range_rate - RANGE_RATE_STEP, last.range_rate + RANGE_RATE_STEP))
+  step_down = RANGE_RATE_OPEN_STEP if not engaged else RANGE_RATE_STEP
+  range_rate = float(np.clip(target, last.range_rate - step_down, last.range_rate + RANGE_RATE_OPEN_STEP))
   if not engaged:
     range_rate = max(range_rate, 0.0)
   return _clip(rng, range_rate, age, v_ego)

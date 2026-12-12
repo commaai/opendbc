@@ -166,7 +166,20 @@ class CarState(CarStateBase):
       self.radar_live_frames = RADAR_LIVE_FRAMES if radar_frame else max(self.radar_live_frames - 1, 0)
       self.radar_live = self.radar_live_frames > 0
       self.pca_off = cp_cam.vl["ACCDATA_3"]["FcwMemStat_B_Actl"] == 0
-      self.ford_accel = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
+      # Jerk-limited ACC acceleration request from ACCDATA (0x186, m/s^2):
+      # AccBrkTot_A_Rq is the exact jerk-limited ABS brake request when AccBrkDecel_B_Rq is 1 (echoes a_ego when 0);
+      # min(AccPrpl_A_Pred, AccPrpl_A_Rq) gives the jerk-limited PCM command when propulsion is active (>-4.9) while
+      # stripping F-150's +1.0 m/s^2 brake-exit offset and pre-jerk-limiter spikes.
+      acc_brk_decel = bool(cp_cam.vl["ACCDATA"]["AccBrkDecel_B_Rq"])
+      acc_brk_tot = cp_cam.vl["ACCDATA"]["AccBrkTot_A_Rq"]
+      acc_prpl_pred = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
+      acc_prpl_rq = cp_cam.vl["ACCDATA"]["AccPrpl_A_Rq"]
+      if acc_brk_decel:
+        self.ford_accel = acc_brk_tot
+      elif acc_prpl_rq > -4.9:
+        self.ford_accel = min(acc_prpl_pred, acc_prpl_rq)
+      else:
+        self.ford_accel = min(acc_prpl_pred, acc_brk_tot)
       # the gap setting and gross train weight validity pick the lead's tables; the camera's set-speed controller
       # tracks Veh_V_RqCcSet (0x202) rather than cluster display speed (0x165)
       self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])

@@ -4,10 +4,11 @@ import numpy as np
 
 from opendbc.car import DT_CTRL
 from opendbc.car.ford.lead import (
-  AZIMUTH_MIN_SPEED, GAP, MAX_AZIMUTH, PARK_MAX_CLOSING, BIRTH_HOLD, BIRTH_SPEED, FAR_RANGE, FOLLOW_CLOSING_BP,
+  AZIMUTH_MIN_SPEED, DISENGAGED_BIRTH_SPEED, GAP, MAX_AZIMUTH, PARK_HOLD_MARGIN, PARK_HOLD_MAX_OPENING,
+  PARK_MAX_CLOSING, BIRTH_HOLD, BIRTH_SPEED, FAR_RANGE, FOLLOW_CLOSING_BP,
   FOLLOW_RANGE_BP, FOLLOW_SPEED_BP, FOLLOW_TABLE, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN,
-  PARK_MARGIN, PULL_AWAY_SPEED, RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL, STOP_RANGE, Lead, LostLead, interp_rows,
-  lead_azimuth, lead_holds, lead_request, ramp_set_speed, set_speed_accel
+  PARK_MARGIN, PULL_AWAY_SPEED, RANGE_RATE_OPEN_STEP, RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL, STOP_RANGE,
+  Lead, LostLead, interp_rows, lead_azimuth, lead_holds, lead_request, ramp_set_speed, set_speed_accel
 )
 
 
@@ -125,18 +126,43 @@ class TestFordLead(unittest.TestCase):
       lead = lead_request(-2.0, v_ego, 0.0, lead, engaged=False)
       assert lead is not None
       self.assertGreaterEqual(lead.range_rate, 0.0)
-    # born at BIRTH_SPEED, not below
-    self.assertIsNone(lead_request(0.0, BIRTH_SPEED - 0.1, 0.0, None, engaged=False))
+    # disengaged below DISENGAGED_BIRTH_SPEED returns None; between DISENGAGED_BIRTH_SPEED and BIRTH_SPEED births
+    # with ground speed == BIRTH_SPEED (range_rate > 0), holds for BIRTH_HOLD, and ramps down cleanly into lead_holds
+    self.assertIsNone(lead_request(0.0, DISENGAGED_BIRTH_SPEED - 0.1, 0.0, None, engaged=False))
+    for v_ego in (DISENGAGED_BIRTH_SPEED, 5.0, 7.5):
+      lead = lead_request(0.0, v_ego, 0.0, None, gap=2, engaged=False)
+      assert lead is not None
+      self.assertAlmostEqual(BIRTH_SPEED, lead.v_ground, places=6)
+      self.assertGreater(lead.range_rate, 0.0)
+      self.assertFalse(lead_holds(lead, v_ego, 2))
+      for _ in range(round(3.0 / DT_CTRL)):
+        lead = lead_request(0.0, v_ego, 0.0, lead, gap=2, engaged=False)
+        assert lead is not None
+        self.assertGreaterEqual(lead.range_rate, 0.0)
+      self.assertLess(lead.range_rate, 0.05)
+      self.assertTrue(lead_holds(lead, v_ego, 2))
     self.assertIsNotNone(lead_request(0.0, BIRTH_SPEED, 0.0, None, engaged=False))
 
   def test_lead_holds(self):
-    # a lead no farther than the following gap for it: at a standstill GAP, moving more
+    # a kept lead holds within gap_range + PARK_HOLD_MARGIN once birth hold finishes and opening rate settles
     self.assertTrue(lead_holds(Lead(3.8, 0.0), 0.0, 3))
-    self.assertTrue(lead_holds(Lead(GAP, 0.0), 0.0, 3))
-    self.assertFalse(lead_holds(Lead(GAP + 0.1, 0.0), 0.0, 3))
-    self.assertTrue(lead_holds(Lead(12.0, 0.0), 6.0, 3))
+    self.assertTrue(lead_holds(Lead(GAP + PARK_HOLD_MARGIN, 0.0), 0.0, 3))
+    self.assertFalse(lead_holds(Lead(GAP + PARK_HOLD_MARGIN + 0.1, 0.0), 0.0, 3))
+    self.assertTrue(lead_holds(Lead(16.58, 0.0), 7.55, 2))
+    self.assertFalse(lead_holds(Lead(12.0, 0.0, age=0.1), 6.0, 3))
+    self.assertFalse(lead_holds(Lead(12.0, PARK_HOLD_MAX_OPENING + 0.1), 6.0, 3))
     self.assertFalse(lead_holds(Lead(15.5, 0.0), 0.0, 1))
+    self.assertFalse(lead_holds(Lead(3.8, 0.0), 0.0, 0))
     self.assertFalse(lead_holds(None, 0.0, 3))
+
+  def test_opening_slew_limit(self):
+    lead = Lead(28.4, 0.0, 5.0, 12.1)
+    nxt_open = lead_request(1.0, 12.1, 20.0, lead, gap=2, engaged=True)
+    assert nxt_open is not None
+    self.assertAlmostEqual(RANGE_RATE_OPEN_STEP, nxt_open.range_rate - lead.range_rate, places=6)
+    nxt_close = lead_request(-2.0, 12.1, 20.0, lead, gap=2, engaged=True)
+    assert nxt_close is not None
+    self.assertAlmostEqual(-RANGE_RATE_STEP, nxt_close.range_rate - lead.range_rate, places=6)
 
   def test_birth_hold(self):
     # a new lead keeps its birth range rate for BIRTH_HOLD, its range moving by it
