@@ -1,5 +1,7 @@
 from opendbc.car import CanBusBase
 
+ACC_MODE_FEATURE = 0x81F  # adaptive cruise mode (0 normal, 1 adaptive, 2 intelligent), in the menu
+
 
 class CanBus(CanBusBase):
   def __init__(self, CP=None, fingerprint=None) -> None:
@@ -16,6 +18,11 @@ class CanBus(CanBusBase):
   @property
   def camera(self) -> int:
     return self.offset + 2
+
+  @property
+  def lead_request(self) -> int:
+    # TRON alpha longitudinal: the panda's safety mode reads this bus and never sends it
+    return self.offset + 3
 
 
 def create_lka_msg(packer, CAN: CanBus):
@@ -343,3 +350,32 @@ def ford_checksum(address: int, sig, d: bytearray) -> int:
     value = field.get_raw_value(d)
     checksum += value + (value >> 8)
   return ~checksum & 0xFF
+
+
+def create_lead_request_msg(packer, CAN: CanBus, lead, azimuth: float = 0.0):
+  """
+  Creates openpilot's request for the made-up lead on the truck's path. Bus 3 is never sent: the Ford safety mode keeps
+  the request and adds it to the front radar's next frame, and drops it after 100 ms without one.
+
+  Frequency is 100Hz.
+  """
+  values = {
+    "Lead_Range": lead.range,
+    "Lead_RangeRate": lead.range_rate,
+    "Lead_Azimuth": azimuth,
+  }
+  return packer.make_can_msg("Lead_Request", CAN.lead_request, values)
+
+
+def create_acc_mode_msg(packer, CAN: CanBus, mode: int, pers_index: int):
+  """
+  Creates the menu request that switches adaptive cruise off (0) to cancel via the camera, then back on (1 adaptive,
+  2 intelligent) once cruise has disengaged.
+  """
+  values = {
+    "MsgCntrDsplyOp_D_Rq": 2,  # set
+    "MsgCntrFeatNoRq": ACC_MODE_FEATURE,
+    "MsgCntrFeatConfigRq": mode,
+    "MsgCntrPersIndex_D_Rq": pers_index,
+  }
+  return packer.make_can_msg("Personality_Data_FD1", CAN.camera, values)
