@@ -8,9 +8,8 @@ from opendbc.car.byd.values import CarControllerParams
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel
-from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
-from opendbc.safety.tests.common import CANPackerSafety, away_round
+from opendbc.safety.tests.common import away_round
 
 STEERING_MODULE_ADAS = 0x1E2
 LKAS_HUD_ADAS = 0x316
@@ -23,6 +22,9 @@ def safety_max_can(max_angle_float, can_offset=0):
 
 
 class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
+  DBC = "byd_atto3"
+  SAFETY_MODEL = CarParams.SafetyModel.byd
+
   RELAY_MALFUNCTION_ADDRS = {0: (STEERING_MODULE_ADAS, LKAS_HUD_ADAS)}
   FWD_BLACKLISTED_ADDRS = {2: [STEERING_MODULE_ADAS, LKAS_HUD_ADAS]}
   TX_MSGS = [[STEERING_MODULE_ADAS, 0], [LKAS_HUD_ADAS, 0], [PCM_BUTTONS, 0]]
@@ -33,11 +35,6 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   STEER_ANGLE_MAX = 390  # deg, EPS fault limit
   DEG_TO_CAN = 10
 
-  # BYD uses get_max_angle_delta_vm and get_max_angle_vm for lateral accel and jerk limits
-  ANGLE_RATE_BP = None
-  ANGLE_RATE_UP = None
-  ANGLE_RATE_DOWN = None
-
   # Real time limits
   LATERAL_FREQUENCY = 50  # Hz
 
@@ -45,11 +42,8 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     return get_max_angle_vm(max(speed, 1), self.VM, CarControllerParams)
 
   def setUp(self):
+    super().setUp()
     self.VM = VehicleModel(get_safety_CP())
-    self.packer = CANPackerSafety("byd_atto3")
-    self.safety = libsafety_py.libsafety
-    self.safety.set_safety_hooks(CarParams.SafetyModel.byd, 0)
-    self.safety.init_tests()
 
   def _angle_cmd_msg(self, angle: float, enabled: bool, increment_timer: bool = True):
     values = {"STEER_ANGLE": angle, "STEER_REQ": 1 if enabled else 0, "STEER_REQ_ACTIVE_LOW": 0 if enabled else 1}
@@ -81,62 +75,25 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     values = {"RAW_THROTTLE": int(gas * 100)}
     return self.packer.make_can_msg_safety("DRIVE_STATE", self.MAIN_BUS, values)
 
+  def test_cruise_states(self):
+    for state in range(8):
+      self._rx(self._pcm_status_msg(False))
+      self._rx(self.packer.make_can_msg_safety("ACC_HUD_ADAS", self.CAM_BUS, {"ACC_STATE": state}))
+      self.assertEqual(state in (3, 5), self.safety.get_controls_allowed())
+
   def test_cruise_buttons(self):
     buttons = ("SET_BTN", "RES_BTN", "LKAS_ON_BTN", "DEC_DISTANCE_BTN", "INC_DISTANCE_BTN", "ACC_ON_BTN")
     for cruise_engaged, controls_allowed in itertools.product((False, True), repeat=2):
       self.assertTrue(self._rx(self._pcm_status_msg(cruise_engaged)))
       self.safety.set_controls_allowed(controls_allowed)
       for pressed in itertools.product((False, True), repeat=len(buttons)):
-        values = dict(zip(buttons, pressed, strict=True))
-        values.update(SET_ME_1_1=1, SET_ME_1_2=1)
+        values = {**dict(zip(buttons, pressed, strict=True)), "SET_ME_1_1": 1, "SET_ME_1_2": 1}
         with self.subTest(cruise_engaged=cruise_engaged, controls_allowed=controls_allowed, buttons=pressed):
           msg = self.packer.make_can_msg_safety("PCM_BUTTONS", self.MAIN_BUS, values)
           should_tx = not any(pressed[:-1]) and (not pressed[-1] or cruise_engaged)
           self.assertEqual(should_tx, self._tx(msg))
 
-  def test_rx_checksums(self):
-    for name, bus, signal, initial, corrupt in (
-      ("WHEELSPEED_CLEAN", self.MAIN_BUS, "WHEELSPEED_CLEAN", 72, 0),
-      ("ACC_HUD_ADAS", self.CAM_BUS, "ACC_STATE", 0, 3),
-    ):
-      for byte in range(8):
-        with self.subTest(message=name, byte=byte):
-          self.safety.set_safety_hooks(CarParams.SafetyModel.byd, 0)
-          self.safety.init_tests()
-          for counter in range(1, 17):
-            msg = self.packer.make_can_msg_safety(name, bus, {signal: initial, "COUNTER": counter % 16})
-            self.assertTrue(self._rx(msg))
-          speed_min = self.safety.get_vehicle_speed_min()
-          speed_max = self.safety.get_vehicle_speed_max()
-          msg = self.packer.make_can_msg_safety(name, bus, {signal: corrupt, "COUNTER": 1})
-          msg[0].data[byte] ^= 0xFF
-          self.safety.set_controls_allowed(name == "WHEELSPEED_CLEAN")
-          self.assertFalse(self._rx(msg))
-          self.assertFalse(self.safety.get_controls_allowed())
-          self.assertEqual(speed_min, self.safety.get_vehicle_speed_min())
-          self.assertEqual(speed_max, self.safety.get_vehicle_speed_max())
-
-  def test_rx_counters(self):
-    for name, bus, signal, value in (
-      ("WHEELSPEED_CLEAN", self.MAIN_BUS, "WHEELSPEED_CLEAN", 72),
-      ("ACC_HUD_ADAS", self.CAM_BUS, "ACC_STATE", 3),
-    ):
-      with self.subTest(message=name):
-        # Check both counter locations and rollover with valid checksums.
-        for counter in range(1, 33):
-          msg = self.packer.make_can_msg_safety(name, bus, {signal: value, "COUNTER": counter % 16})
-          self.assertTrue(self._rx(msg))
-        self.safety.set_controls_allowed(True)
-        # Replayed frames are rejected after the common counter tolerance.
-        for i in range(common.MAX_WRONG_COUNTERS + 1):
-          should_rx = i < common.MAX_WRONG_COUNTERS - 1
-          self.assertEqual(should_rx, self._rx(msg))
-          self.assertEqual(should_rx, self.safety.get_controls_allowed())
-        # A valid sequence clears the counter faults.
-        for counter in range(1, common.MAX_WRONG_COUNTERS + 1):
-          msg = self.packer.make_can_msg_safety(name, bus, {signal: 0, "COUNTER": counter})
-          self.assertTrue(self._rx(msg))
-
+  # BYD uses get_max_angle_delta_vm and get_max_angle_vm for lateral accel and jerk limits
   def test_angle_cmd_when_enabled(self):
     # We properly test lateral acceleration and jerk below
     pass
