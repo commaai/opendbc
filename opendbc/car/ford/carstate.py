@@ -38,6 +38,7 @@ class CarState(CarStateBase):
     self.pers_index = 0
     self.acc_gap = 3
     self.acc_set_speed = 0.0
+    self.acc_hold_resume = False
     self.ford_accel = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
@@ -182,7 +183,10 @@ class CarState(CarStateBase):
       self.aeb_off = not self.aeb_driver_on and self.tron_long_frame >= AEB_OFF_READY
       self.tron_long_frame += 1
 
-      # a hold isn't a cruise standstill: openpilot pulls away by moving its lead off, not with a resume press
+      # a hold isn't a cruise standstill: openpilot pulls away by moving its lead off; once the 30 s auto-resume hold
+      # expires (AccStopRes_B_Dsply=1 or AccStopStat_D_Dsply=3), also pulse resume while openpilot asks to move
+      self.acc_hold_resume = ret.cruiseState.standstill and (cp_cam.vl["ACCDATA_3"]["AccStopRes_B_Dsply"] == 1 or
+                                                             cp_cam.vl["ACCDATA_3"]["AccStopStat_D_Dsply"] == 3)
       ret.cruiseState.standstill = False
       # openpilot can't drive the truck with emergency braking on or without a gap setting, so it doesn't engage (nor
       # below the speed a new lead is born at with no lead kept: CarInterface.update)

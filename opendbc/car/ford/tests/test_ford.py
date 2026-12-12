@@ -8,7 +8,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import AEB_OFF_START
 from opendbc.car.ford.interface import CarInterface
-from opendbc.car.ford.lead import LOST_LEAD_ARMING_FRAMES, lead_request
+from opendbc.car.ford.lead import BIRTH_SPEED, LOST_LEAD_ARMING_FRAMES, Lead, LeadBias, follow_accel, following, lead_request
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
@@ -262,3 +262,43 @@ class TestFordTronLong(unittest.TestCase):
     self.assertFalse(CS.carNotReady)
     CS, _ = step(AEB_OFF_START + 10, menu_aeb=1)
     self.assertTrue(CS.carNotReady)
+
+  def test_dob_rebirth_and_hold_resume(self):
+    # LeadBias learns calibration offset, isolates low-speed & park, and unwinds negative bias on release
+    dob = LeadBias()
+    lead = Lead(30.0, -3.0, age=2.0, v_ground=17.0)
+    a_nom = follow_accel(lead.range, -lead.range_rate, following(20.0, 3))
+    for _ in range(round(5.0 / DT_CTRL)):
+      bias = dob.update(lead, a_nom, a_nom + 0.40, 20.0, 30.0, 3, engaged=True)
+    self.assertAlmostEqual(0.40, bias, delta=0.06)
+    stopped = lead_request(-0.4, 0.0, 15.0, Lead(6.0, 0.0, 5.0, 0.0), gap=3, bias=-0.65)
+    assert stopped is not None
+    self.assertEqual(0.0, stopped.v_ground)
+    braking = lead_request(-0.35, 20.0, 20.0, Lead(60.0, 0.0, 5.0, 20.0), gap=3, bias=-0.50)
+    assert braking is not None
+    self.assertLess(braking.range_rate, 0.0)
+
+    # stale disengaged parked lead below LOW_SPEED re-births immediately (0 ms silence)
+    reborn = lead_request(0.0, 5.0, 5.0, Lead(45.0, 0.0, 5.0, 5.0), gap=3, engaged=False)
+    assert reborn is not None
+    self.assertAlmostEqual(BIRTH_SPEED, reborn.v_ground, places=6)
+
+    # >30 s standstill hold expiry (AccStopMde=3, AccStopRes=1) pulses 0x083 resume while asking to pull away
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    CI = CarInterface(CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], True, False, docs=False))
+    assert isinstance(CI.CC, CarController)
+    packer = CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
+    hold_frames = [
+      packer.make_can_msg("EngBrakeData", 0, {"CcStat_D_Actl": 5, "AccStopMde_D_Rq": 3}),
+      packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 0, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3, "AccStopRes_B_Dsply": 1}),
+    ]
+    CI.update([(int(DT_CTRL * 1e9), hold_frames)])
+    CI.CC.lead = Lead(4.0, 0.0, 5.0, 0.0)
+    go_cc = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=0.5)).as_reader()
+    resumes = []
+    for i in range(1, 16):
+      ts = int((i + 1) * DT_CTRL * 1e9)
+      CI.update([(ts, hold_frames)])
+      resumes += [dat for addr, dat, _ in CI.apply(go_cc, ts)[1] if addr == 0x083 and (dat[3] & 0x02)]
+    self.assertTrue(resumes)

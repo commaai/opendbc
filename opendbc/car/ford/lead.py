@@ -1,3 +1,4 @@
+from collections import deque
 from typing import NamedTuple
 
 import numpy as np
@@ -240,9 +241,21 @@ MIN_RANGE_RATE, MAX_RANGE_RATE = -14.5, 5.0  # m/s
 MAX_AZIMUTH = 0.349  # rad, inside the safety mode's +/-0.35 rad clamp
 AZIMUTH_MIN_SPEED = 1.5  # m/s, tracks the camera's 1.0 m/s path-curvature cutoff down through tight low-speed turns
 
-# Lost lead: once armed, cruise's request held above openpilot's for LOST_LEAD_FRAMES cancels cruise, and cruise asking
-# for more than LOST_LEAD_FAST_ACCEL (below LOST_LEAD_COAST_SPEED, LOST_LEAD_LOW_SPEED_ACCEL) while openpilot asks to
-# slow for LOST_LEAD_FAST_FRAMES. A spell back of up to LOST_LEAD_BRIDGE_FRAMES doesn't reset the count
+# Delay-matched disturbance observer (DOB): absorbs cross-vehicle calibration offsets (missing distance margin,
+# low-speed time-gap differences, unavailable GTW) and closed-loop braking lead-decel feedforward by comparing the
+# camera's 0x186 acceleration against the pipeline-delayed nominal following model of the emitted lead
+DOB_DELAY_FRAMES = round(0.35 / DT_CTRL)
+DOB_LAG_TAU = 0.15  # s
+DOB_TAU = 1.5  # s
+DOB_UNWIND_TAU = 0.30  # s, fast unwind of negative braking bias when accelerating again
+DOB_MAX = 0.9  # m/s^2
+DOB_MIN_FORD_ACCEL = -3.3  # m/s^2, freeze near camera brake floor clamp
+DOB_MAX_FORD_ACCEL = 2.2  # m/s^2, freeze near camera upper accel ceiling
+
+# Lost lead: once armed, cruise's request held above openpilot's pipeline-delayed command for LOST_LEAD_FRAMES cancels
+# cruise, and cruise asking for more than LOST_LEAD_FAST_ACCEL (below LOST_LEAD_COAST_SPEED, LOST_LEAD_LOW_SPEED_ACCEL)
+# while openpilot asks to slow for LOST_LEAD_FAST_FRAMES. A spell back of up to LOST_LEAD_BRIDGE_FRAMES doesn't reset
+LOST_LEAD_DELAY_FRAMES = DOB_DELAY_FRAMES
 LOST_LEAD_MARGIN = 0.3  # m/s^2
 LOST_LEAD_FRAMES = round(1.0 / DT_CTRL)
 LOST_LEAD_FAST_ACCEL = 0.5  # m/s^2
@@ -292,6 +305,12 @@ def closing_speed(accel: float, v_ego: float, rng: float, follow: np.ndarray) ->
   return max(min(wanted, v_ego, max(0.0, (rng - STOP_RANGE) / STOP_TIME)), -max(0.0, (FAR_RANGE - rng) / STOP_TIME))
 
 
+def follow_accel(rng: float, closing: float, follow: np.ndarray) -> float:
+  # forward lookup of the following table for a lead at rng closing at closing (inverse of closing_speed)
+  by_closing = interp_rows(rng, FOLLOW_RANGE_BP, follow)
+  return float(np.interp(closing, FOLLOW_CLOSING_BP, by_closing))
+
+
 def following(v_ego: float, gap: int) -> np.ndarray:
   # the following term's table at the truck's speed and gap setting: [range][closing speed]
   return interp_rows(v_ego, FOLLOW_SPEED_BP[gap], FOLLOW_TABLE[gap])
@@ -322,19 +341,26 @@ def birth_range(accel: float, v_ego: float, follow: np.ndarray, gap: int) -> flo
 
 
 def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None, gap: int = 3,
-                 override: bool = False, engaged: bool = True) -> Lead | None:
+                 override: bool = False, engaged: bool = True, bias: float = 0.0) -> Lead | None:
   # the lead this frame at the driver's gap setting (1 to 4), while the gas is pressed with override; None where no lead
   # can be born. Asked for no less than the set-speed term, it is parked: placed for that term plus PARK_MARGIN, coming
-  # no nearer. Disengaged, it is parked as if set at the truck's own speed
+  # no nearer. Disengaged, it is parked as if set at the truck's own speed. bias corrects only the FOLLOW_TABLE lookup
+  # above LOW_SPEED, never the low-speed kinematic mode or the set-speed parking decision
   if not engaged:
     accel, v_cruise = 0.0, v_ego
   set_speed = set_speed_accel(v_ego, v_cruise)
   park = accel >= set_speed
   if park:
     accel = set_speed + PARK_MARGIN
+  follow_cmd = accel - (bias if engaged else 0.0)
   follow = following(v_ego, gap)
-  if last is not None and not engaged and last.range_rate < -PARK_MAX_CLOSING:
-    return None
+  if last is not None and not engaged:
+    if last.range_rate < -PARK_MAX_CLOSING:
+      return None
+    # slowing disengaged below LOW_SPEED behind a stale far parked lead: immediately re-birth closer (0 ms silence)
+    if (DISENGAGED_BIRTH_SPEED <= v_ego < LOW_SPEED and last.age >= BIRTH_HOLD - 1e-9 and
+        last.range_rate <= PARK_HOLD_MAX_OPENING and not lead_holds(last, v_ego, gap)):
+      last = None
   if last is None:
     if v_ego < BIRTH_SPEED:
       # engaged cannot birth with a positive range rate (Ford ACC would accelerate); disengaged (ACC off) can earn the
@@ -346,7 +372,7 @@ def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None,
       rng = max(GAP, gap_range(v_ego, v_ego, gap) - birth_travel)
       return _clip(rng, birth_rr, 0.0, v_ego)
     # a new lead starts at the truck's own speed
-    rng = birth_range(accel, v_ego, follow, gap)
+    rng = birth_range(follow_cmd if v_ego >= LOW_SPEED else accel, v_ego, follow, gap)
     return _clip(rng, 0.0, 0.0, v_ego)
 
   age = last.age + DT_CTRL
@@ -370,7 +396,7 @@ def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None,
     v_ground = min(max(last.v_ground + accel * DT_CTRL, 0.0, v_ego - max(0.0, (rng - STOP_RANGE) / STOP_TIME)), v_ego + ahead)
     target = max(v_ground - v_ego, 0.0) if park else v_ground - v_ego
   else:
-    closing = closing_speed(accel, v_ego, rng, follow)
+    closing = closing_speed(follow_cmd, v_ego, rng, follow)
     target = max(-(min(closing, 0.0) if park else closing), last.v_ground - MAX_LEAD_DECEL * DT_CTRL - v_ego)
   step_down = RANGE_RATE_OPEN_STEP if not engaged else RANGE_RATE_STEP
   range_rate = float(np.clip(target, last.range_rate - step_down, last.range_rate + RANGE_RATE_OPEN_STEP))
@@ -390,6 +416,51 @@ def lead_azimuth(rng: float, v_ego: float, yaw_rate: float, orient: int = -1) ->
   return float(np.clip(-orient * 0.5 * yaw_rate / max(v_ego, AZIMUTH_MIN_SPEED) * rng, -MAX_AZIMUTH, MAX_AZIMUTH))
 
 
+class LeadBias:
+  def __init__(self):
+    self.bias = 0.0
+    self.gap: int | None = None
+    self.history: deque[tuple[float, float, float]] = deque(maxlen=DOB_DELAY_FRAMES + 1)
+    self.ref_filt: float | None = None
+
+  def update(self, lead: Lead | None, accel: float, ford_accel: float, v_ego: float, v_cruise: float,
+             gap: int, engaged: bool, override: bool = False) -> float:
+    if gap != self.gap:
+      self.bias = 0.0
+      self.gap = gap
+      self.history.clear()
+      self.ref_filt = None
+    if not engaged or override or lead is None or v_ego < LOW_SPEED or gap not in FOLLOW_TABLE:
+      self.bias = max(0.0, self.bias)
+      self.history.clear()
+      self.ref_filt = None
+      return self.bias
+
+    if accel > 0.0 and self.bias < 0.0:
+      # braking lead-decel feedforward vanishes on release; unwind negative braking bias quickly
+      self.bias = min(0.0, self.bias * (1.0 - DT_CTRL / DOB_UNWIND_TAU))
+
+    a_follow = follow_accel(lead.range, -lead.range_rate, following(v_ego, gap))
+    a_set = set_speed_accel(v_ego, v_cruise)
+    self.history.append((a_follow, a_set, lead.age))
+    if len(self.history) > DOB_DELAY_FRAMES:
+      a_f, a_s, age = self.history[0]
+      a_nom = min(a_f, a_s)
+      if self.ref_filt is None:
+        self.ref_filt = a_nom
+      else:
+        self.ref_filt += (DT_CTRL / DOB_LAG_TAU) * (a_nom - self.ref_filt)
+      if (age >= BIRTH_HOLD - 1e-9 and a_s >= a_f + 0.1 and ford_accel < a_s - 0.1 and
+          DOB_MIN_FORD_ACCEL < ford_accel < DOB_MAX_FORD_ACCEL):
+        err = ford_accel - self.ref_filt
+        self.bias = float(np.clip(self.bias + (DT_CTRL / DOB_TAU) * (err - self.bias), -DOB_MAX, DOB_MAX))
+      elif (self.bias < 0.0 and age >= BIRTH_HOLD - 1e-9 and accel < a_s and
+            ford_accel > accel + 0.1 and DOB_MIN_FORD_ACCEL < ford_accel < DOB_MAX_FORD_ACCEL):
+        # negative bias pushed follow_cmd into the set-speed ceiling while still under-braking: unwind
+        self.bias = min(0.0, self.bias * (1.0 - DT_CTRL / DOB_UNWIND_TAU))
+    return self.bias
+
+
 class LostLead:
   def __init__(self):
     self.lead_frames = 0
@@ -397,22 +468,29 @@ class LostLead:
     self.below_frames = 0
     self.against_frames = 0
     self.with_frames = 0
+    self.accel_history: deque[float] = deque(maxlen=LOST_LEAD_DELAY_FRAMES + 1)
 
   def update(self, lead_sent: bool, accel: float, ford_accel: float, v_ego: float, v_cruise: float,
              override: bool = False) -> bool:
     # with override (the gas pressed) nothing counts
-    self.lead_frames = self.lead_frames + 1 if lead_sent else 0
+    if not lead_sent:
+      self.lead_frames = 0
+      self.accel_history.clear()
+    else:
+      self.lead_frames += 1
+      self.accel_history.append(accel)
     armed = lead_sent and not override and self.lead_frames >= LOST_LEAD_ARMING_FRAMES
+    accel_delayed = self.accel_history[0] if self.accel_history else accel
 
     ford_min = min(LOST_LEAD_FORD_MIN, set_speed_accel(v_ego, v_cruise) - LOST_LEAD_MARGIN)
     if v_ego < LOW_SPEED:
-      coast = v_ego >= LOST_LEAD_COAST_SPEED and accel < LOST_LEAD_LOW_SPEED_SLOW
+      coast = v_ego >= LOST_LEAD_COAST_SPEED and accel_delayed < LOST_LEAD_LOW_SPEED_SLOW
       ford_min = max(ford_min, LOST_LEAD_LOW_SPEED_COAST if coast else LOST_LEAD_LOW_SPEED_ACCEL)
-    self.above_frames, self.below_frames = self._count(armed and ford_accel > accel + LOST_LEAD_MARGIN and ford_accel > ford_min,
+    self.above_frames, self.below_frames = self._count(armed and ford_accel > accel_delayed + LOST_LEAD_MARGIN and ford_accel > ford_min,
                                                        self.above_frames, self.below_frames)
     # a request above fast_min while openpilot asks to slow
     fast_min = LOST_LEAD_FAST_ACCEL if v_ego >= LOST_LEAD_COAST_SPEED else LOST_LEAD_LOW_SPEED_ACCEL
-    self.against_frames, self.with_frames = self._count(armed and accel < 0.0 and ford_accel > fast_min,
+    self.against_frames, self.with_frames = self._count(armed and accel_delayed < 0.0 and accel < 0.0 and ford_accel > fast_min,
                                                         self.against_frames, self.with_frames)
     return self.above_frames >= LOST_LEAD_FRAMES or self.against_frames >= LOST_LEAD_FAST_FRAMES
 
