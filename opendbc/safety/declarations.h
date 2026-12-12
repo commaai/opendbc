@@ -346,7 +346,16 @@ typedef struct {
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
 
-  bool ford_acc_off_sent;  // TRON: adaptive cruise was switched off to cancel; restore allowed once cruise is off
+  // TRON alpha longitudinal: openpilot's lead request in the radar's raw units, Pre-Collision Assist's state
+  bool ford_lead_valid;
+  uint32_t ford_lead_range;
+  uint32_t ford_lead_range_rate;
+  uint32_t ford_lead_azimuth;
+  uint32_t ford_lead_ts;
+  bool ford_pca_off;
+  uint32_t ford_pca_ts;
+  bool ford_lead_fallback;  // 0x130..0x133 slot taken in this cycle, so next frame up to 0x134 may carry the lead
+  bool ford_acc_off_sent;   // adaptive cruise was switched off to cancel; restore allowed once cruise is off
 } SafetyState;
 
 typedef struct {
@@ -361,6 +370,8 @@ typedef struct {
   GmHardware gm_hw;
   const LongitudinalLimits *gm_long_limits;
   bool gm_pcm_cruise;
+
+  bool ford_tron_longitudinal;
 
   bool honda_alt_brake_msg;
   bool honda_bosch_long;

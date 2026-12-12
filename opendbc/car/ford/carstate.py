@@ -2,6 +2,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.fordcan import CanBus
+from opendbc.car.ford.lead import FOLLOW_TABLE
 from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags
 from opendbc.car.interfaces import CarStateBase
 
@@ -19,9 +20,13 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
+    self.pca_off = False
     self.acc_adaptive = False
     self.iacc_on = False
     self.pers_index = 0
+    self.acc_gap = 3
+    self.acc_set_speed = 0.0
+    self.ford_accel = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -123,6 +128,33 @@ class CarState(CarStateBase):
       self.pers_index = int(cp.vl["Personality_Data_FD1"]["MsgCntrPersIndex_D_Rq"])
       if cp_cam.ts_nanos["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] != 0:
         ret.cruiseState.nonAdaptive = ret.cruiseState.nonAdaptive or not self.acc_adaptive
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      # Pre-Collision Assist off and adaptive cruise on gate the made-up lead
+      self.pca_off = cp_cam.vl["ACCDATA_3"]["FcwMemStat_B_Actl"] == 0
+      # Jerk-limited ACC acceleration request from ACCDATA (0x186, m/s^2):
+      # AccBrkTot_A_Rq is the exact jerk-limited ABS brake request when AccBrkDecel_B_Rq is 1 (echoes a_ego when 0);
+      # min(AccPrpl_A_Pred, AccPrpl_A_Rq) gives the jerk-limited PCM command when propulsion is active (>-4.9) while
+      # stripping F-150's +1.0 m/s^2 brake-exit offset and pre-jerk-limiter spikes.
+      acc_brk_decel = bool(cp_cam.vl["ACCDATA"]["AccBrkDecel_B_Rq"])
+      acc_brk_tot = cp_cam.vl["ACCDATA"]["AccBrkTot_A_Rq"]
+      acc_prpl_pred = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
+      acc_prpl_rq = cp_cam.vl["ACCDATA"]["AccPrpl_A_Rq"]
+      if acc_brk_decel:
+        self.ford_accel = acc_brk_tot
+      elif acc_prpl_rq > -4.9:
+        self.ford_accel = min(acc_prpl_pred, acc_prpl_rq)
+      else:
+        self.ford_accel = min(acc_prpl_pred, acc_brk_tot)
+      # the gap setting picks the lead's tables; the camera's set-speed controller tracks Veh_V_RqCcSet (0x202)
+      # rather than cluster display speed (0x165)
+      self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
+      rq_set_kph = cp.vl["EngVehicleSpThrottle2"]["Veh_V_RqCcSet"]
+      self.acc_set_speed = rq_set_kph * CV.KPH_TO_MS if 0.0 < rq_set_kph < 255.0 else ret.cruiseState.speed
+      # a hold isn't a cruise standstill: openpilot pulls away by moving its lead off, not with a resume press
+      ret.cruiseState.standstill = False
+      # openpilot can't drive the truck with Pre-Collision Assist on or without a gap setting (nor below birth speed
+      # without a kept lead: CarInterface.update)
+      ret.carNotReady = not self.pca_off or self.acc_gap not in FOLLOW_TABLE
 
     ret.buttonEvents = [
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
@@ -133,12 +165,20 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    # the menu requests come once a second and only on some trucks
     pt_msgs = []
     cam_msgs = []
     if CP.flags & FordFlags.TRON:
       pt_msgs.append(("Personality_Data_FD1", float('nan')))
       cam_msgs.append(("IPMA_Data2", float('nan')))
+      if CP.openpilotLongitudinalControl:
+        pt_msgs.append(("EngVehicleSpThrottle2", float('nan')))
+    pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main)
+    if 0x202 in pt_parser.message_states:
+      # TRON 0x202 (EngVehicleSpThrottle2) uses SecOC bytes 8-15 rather than the legacy DBC counter/checksum
+      pt_parser.message_states[0x202].ignore_counter = True
+      pt_parser.message_states[0x202].ignore_checksum = True
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main),
+      Bus.pt: pt_parser,
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, CanBus(CP).camera),
     }

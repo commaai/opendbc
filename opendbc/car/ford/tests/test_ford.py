@@ -5,11 +5,14 @@ import unittest
 from opendbc.can import CANPacker
 from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.common.conversions import Conversions as CV
+from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.interface import CarInterface
+from opendbc.car.ford.lead import LOST_LEAD_ARMING_FRAMES, lead_request
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.car.ford.fingerprints import FW_VERSIONS
+from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.testing import fuzzy_test, parameterized
 
 Ecu = CarParams.Ecu
@@ -175,3 +178,59 @@ class TestFordTronStock(unittest.TestCase):
     self.assertTrue((0x3E0, struct.pack(">HHB", 0x81F, 0, (3 << 5) | 0x08) + b"\x00\x00\x00", 2) in sent_off)
     restores = [m for i in range(3, 43) for m in step(structs.CarControl().as_reader(), i, cruise=3, adaptive=True)[1] if m[0] == 0x3E0]
     self.assertEqual([(0x3E0, struct.pack(">HHB", 0x81F, 2, (3 << 5) | 0x08) + b"\x00\x00\x00", 2)] * 4, restores)
+
+
+class TestFordTronLong(unittest.TestCase):
+  def test_lead_lifecycle_and_safety_tx(self):
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    CP = CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], True, False, docs=False)
+    self.assertTrue(CP.openpilotLongitudinalControl)
+    packer = CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
+    CI = CarInterface(CP)
+    assert isinstance(CI.CC, CarController)
+
+    def step(CC, idx: int, *, speed: float = 20.0, cruise: int = 5, pca_on: bool = False, ford_accel: float = -1.5):
+      frames = [
+        packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": speed * CV.MS_TO_KPH}),
+        packer.make_can_msg("EngBrakeData", 0, {"Veh_V_DsplyCcSet": 25.0 * CV.MS_TO_MPH, "CcStat_D_Actl": cruise}),
+        packer.make_can_msg("Cluster_Info1_FD1", 0, {"AccEnbl_B_RqDrv": 1}),
+        packer.make_can_msg("EngVehicleSpThrottle2", 0, {"Veh_V_RqCcSet": 25.0 * CV.MS_TO_KPH}),
+        packer.make_can_msg("ACCDATA", 2, {"AccPrpl_A_Pred": ford_accel, "AccPrpl_A_Rq": ford_accel}),
+        packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": int(pca_on), "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3}),
+      ]
+      ts = int((idx + 1) * DT_CTRL * 1e9)
+      return CI.update([(ts, frames)]), CI.apply(CC, ts)[1]
+
+    # PCA on blocks engagement; PCA off emits lead requests that pass Ford safety mode
+    CS, _ = step(structs.CarControl().as_reader(), 0, pca_on=True)
+    CS, _ = step(structs.CarControl().as_reader(), 1, pca_on=True)
+    self.assertTrue(CS.carNotReady)
+
+    safety = libsafety_py.libsafety
+    cfg = CP.safetyConfigs[-1]
+    self.assertEqual(0, safety.set_safety_hooks(cfg.safetyModel.raw, cfg.safetyParam))
+    safety.init_tests()
+    safety.set_controls_allowed(True)
+    safety.set_cruise_engaged_prev(True)
+    slow_cc = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=-1.5)).as_reader()
+    lead_msgs = 0
+    for i in range(2, LOST_LEAD_ARMING_FRAMES + 20):
+      CS, sent = step(slow_cc, i)
+      for addr, dat, bus in sent:
+        self.assertTrue(safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus % 4, dat)), hex(addr))
+      lead_msgs += sum(addr == 0x540 for addr, _, _ in sent)
+    self.assertFalse(CS.carNotReady)
+    self.assertGreater(lead_msgs, LOST_LEAD_ARMING_FRAMES)
+
+    # lost-lead detection cancels cruise and raises longitudinalLost
+    for i in range(LOST_LEAD_ARMING_FRAMES + 20, LOST_LEAD_ARMING_FRAMES + 90):
+      CS, sent = step(slow_cc, i, ford_accel=1.0)
+    self.assertTrue(CS.longitudinalLost)
+    self.assertTrue(any(addr == 0x083 for addr, _, _ in sent))
+
+    # pure lead_request invariants: birth below 7.5 m/s blocked when engaged, parked when disengaged
+    self.assertIsNone(lead_request(-1.5, 5.0, 25.0, None, engaged=True))
+    parked = lead_request(0.0, 20.0, 20.0, lead_request(0.0, 20.0, 20.0, None, engaged=False), engaged=False)
+    assert parked is not None
+    self.assertGreaterEqual(parked.range_rate, 0.0)

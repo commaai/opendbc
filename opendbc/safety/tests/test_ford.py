@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 import numpy as np
 import random
+import struct
 import unittest
 
 import opendbc.safety.tests.common as common
+from opendbc.can import CANParser
 from opendbc.car.lateral import MAX_LATERAL_ACCEL, MAX_LATERAL_JERK
 from opendbc.car.ford.values import FordSafetyFlags
 from opendbc.car.structs import CarParams
+from opendbc.safety.tests.libsafety import libsafety_py
 
 MSG_BrakeSysFeatures = 0x415       # RX from ABS, for vehicle speed
 MSG_EngVehicleSpThrottle2 = 0x202  # RX from PCM, for second vehicle speed
@@ -18,7 +21,21 @@ MSG_Lane_Assist_Data1 = 0x3CA      # TX by OP, Lane Keep Assist
 MSG_LateralMotionControl = 0x3D3   # TX by OP, Lateral Control message
 MSG_LateralMotionControl2 = 0x3D6  # TX by OP, alternate Lateral Control message
 MSG_IPMA_Data = 0x3D8              # TX by OP, IPMA and LKAS user interface
-MSG_Personality_Data_FD1 = 0x3E0   # TX by OP, camera menu request (ACC mode 0x81F)
+MSG_Personality_Data_FD1 = 0x3E0   # TX by OP on bus 2, adaptive cruise off to cancel and back on
+MSG_Lead_Request = 0x540           # TX by OP on bus 3, the made-up lead the safety mode adds to the radar's frame
+MSG_MRR_Detection_017 = 0x130      # RX from the front radar, first 64-byte frame answered with the made-up lead
+MSG_MRR_Detection_018 = 0x131      # RX from the front radar, fallback frame 1
+MSG_MRR_Detection_021 = 0x134      # RX from the front radar, last 64-byte fallback frame (0x130..0x134)
+
+# the made-up lead's slot: the last of the six 9-byte detections of 0x130..0x134, signals _06 in FORD_CADS_64
+LEAD_SLOT = 45
+# the lead's bounds in the radar's raw units (FORD_CADS_64 CAN_DET_*): range 2 to 120 m, range rate -14.5 to +5 m/s,
+# azimuth within 0.35 rad of straight ahead
+LEAD_RANGE = (128, 7680)
+LEAD_RANGE_RATE = (7264, 8512)
+LEAD_AZIMUTH = (7282, 9106)
+LEAD_REQUEST_TIMEOUT = 100000  # us
+PCA_TIMEOUT = 250000           # us
 
 
 class Buttons:
@@ -410,6 +427,14 @@ class TestFordSafetyBase(common.CarSafetyTest):
       for bus in (0, 2):
         self.assertEqual(enabled, self._tx(self._acc_button_msg(Buttons.CANCEL, bus)))
 
+  def test_no_reply(self):
+    # the reply is the TRON longitudinal variant's only
+    tron_long = FordSafetyFlags.TRON | FordSafetyFlags.LONG_CONTROL
+    if (self.SAFETY_PARAM & tron_long) == tron_long:
+      raise unittest.SkipTest("the reply's variant")
+    msg = common.make_msg(1, MSG_MRR_Detection_017, dat=bytes(range(64)))
+    self.assertFalse(self.safety.safety_reply_hook(msg, libsafety_py.ffi.new("CANPacket_t *")))
+
 
 class TestFordCANFDStockSafety(TestFordSafetyBase):
   SAFETY_PARAM = FordSafetyFlags.CANFD
@@ -431,7 +456,7 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
   DBC = "ford_lincoln_base_pt_tron_generated"
   SAFETY_PARAM = FordSafetyFlags.CANFD | FordSafetyFlags.TRON
 
-  # ACCDATA_3 and IPMA_Data stay the camera's
+  # ACCDATA_3 and IPMA_Data stay the camera's; Personality_Data_FD1 on bus 2 cancels ACC via camera
   TX_MSGS = [
     [MSG_Steering_Data_FD1, 0], [MSG_Steering_Data_FD1, 2], [MSG_Lane_Assist_Data1, 0], [MSG_LateralMotionControl2, 0],
     [MSG_Personality_Data_FD1, 2],
@@ -440,10 +465,6 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
 
   FWD_BLACKLISTED_ADDRS = {2: [MSG_Lane_Assist_Data1, MSG_LateralMotionControl2]}
 
-  def _acc_mode_msg(self, config: int, op: int = 2, feature: int = 0x81F, pers_index: int = 0, bus: int = 2):
-    values = {"MsgCntrDsplyOp_D_Rq": op, "MsgCntrFeatNoRq": feature, "MsgCntrFeatConfigRq": config, "MsgCntrPersIndex_D_Rq": pers_index}
-    return self.packer.make_can_msg_safety("Personality_Data_FD1", bus, values)
-
   def test_zero_tail(self):
     # bytes 8-15 of the lane messages must be zero
     for msg in (self._lat_ctl_msg(False, 0, 0, 0, 0), self._lkas_command_msg(0)):
@@ -451,44 +472,351 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
       msg[0].data[8] = 1
       self.assertFalse(self._tx(msg))
 
-  def test_acc_mode_cancel_and_restore(self):
-    # off (0x81F=0) allowed only while cruise is engaged; restore (1/2) allowed only after off once cruise is off, until next engage
-    self.assertFalse(self._tx(self._acc_mode_msg(0)))
-    self.assertFalse(self._tx(self._acc_mode_msg(1)))
+  def _lead_request_msg(self, rng: int, range_rate: int, azimuth: int, tail: int = 0):
+    # raw values, as the safety mode compares them
+    return common.make_msg(3, MSG_Lead_Request, dat=struct.pack(">HHHH", rng, range_rate, azimuth, tail))
+
+  def _pca_msg(self, on: bool):
+    return self.packer.make_can_msg_safety("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 1 if on else 0})
+
+  def _radar_msg(self, addr: int, slot_taken: bool = False, bus: int = 1, length: int = 64, seed: int = 0):
+    # six detections of random bytes, then zeros as on the truck
+    dat = bytearray(random.Random(seed).randbytes(54) + bytes(10))
+    dat[LEAD_SLOT] = (dat[LEAD_SLOT] & 0xFE) | int(slot_taken)
+    return common.make_msg(bus, addr, dat=bytes(dat[:length]))
+
+  def _reply(self, msg):
+    reply = libsafety_py.ffi.new("CANPacket_t *")
+    send_reply = self.safety.safety_reply_hook(msg, reply)
+    return send_reply, reply
+
+  def _acc_mode_msg(self, config: int, op: int = 2, feature: int = 0x81F, pers_index: int = 4,
+                    tail: int = 0, bus: int = 2, low_bits: int = 0):
+    byte4 = ((pers_index & 0x7) << 5) | ((op & 0x7) << 2) | (low_bits & 0x3)
+    return common.make_msg(bus, MSG_Personality_Data_FD1, dat=struct.pack(">HHB", feature, config, byte4) + tail.to_bytes(3, "big"))
+
+  def _ticks(self, n: int):
+    for _ in range(n):
+      self.safety.safety_tick()
+
+  def test_no_lead_without_longitudinal(self):
+    if self.SAFETY_PARAM & FordSafetyFlags.LONG_CONTROL:
+      raise unittest.SkipTest("the lead is for openpilot longitudinal")
+    self.safety.set_controls_allowed(True)
+    self._rx(self._pcm_status_msg(True))
+    self._rx(self._pca_msg(False))
+    self.assertFalse(self._tx(self._lead_request_msg(2560, 8128, 8194)))
+    for addr in (MSG_MRR_Detection_017, MSG_MRR_Detection_018):
+      self.assertFalse(self._reply(self._radar_msg(addr))[0])
+
+  def test_acc_mode_cancel(self):
+    # adaptive cruise (0x81F) off is allowed only while cruise is engaged; back on (1 adaptive, 2 intelligent) only
+    # after off was sent and cruise has dropped, until the next engagement
+    self._rx(self._pcm_status_msg(False))
+    for cfg in (0, 1, 2):
+      self.assertFalse(self._tx(self._acc_mode_msg(cfg)))
+
+    # engaged: off allowed for any profile index; on still blocked
     self._rx(self._pcm_status_msg(True))
     self.assertFalse(self._tx(self._acc_mode_msg(1)))
-    self.assertTrue(self._tx(self._acc_mode_msg(0)))
+    self.assertFalse(self._tx(self._acc_mode_msg(2)))
+    for pers_index in range(8):
+      self.assertTrue(self._tx(self._acc_mode_msg(0, pers_index=pers_index)))
     self.assertFalse(self._tx(self._acc_mode_msg(1)))
+    self.assertFalse(self._tx(self._acc_mode_msg(2)))
+
+    # malformed frames rejected while engaged
+    for kwargs in ({"feature": 0x81E}, {"op": 0}, {"op": 1}, {"low_bits": 1}, {"low_bits": 2},
+                   {"tail": 0x010000}, {"tail": 0x000100}, {"tail": 0x000001}, {"bus": 0}, {"bus": 1}):
+      self.assertFalse(self._tx(self._acc_mode_msg(0, **kwargs)), kwargs)
+
+    # disengaged after off was sent: on (1 or 2) allowed, off and malformed payloads rejected
     self._rx(self._pcm_status_msg(False))
     self.assertFalse(self._tx(self._acc_mode_msg(0)))
-    for pers_index in range(8):
-      for cfg in (1, 2):
+    for cfg in (1, 2):
+      for pers_index in range(8):
         self.assertTrue(self._tx(self._acc_mode_msg(cfg, pers_index=pers_index)))
-    for kwargs in ({"config": 3}, {"op": 0}, {"op": 1}, {"op": 3}, {"feature": 0x81E}, {"bus": 0}, {"bus": 1}):
-      with self.subTest(**kwargs):
-        self.assertFalse(self._tx(self._acc_mode_msg(**{"config": 1, **kwargs})))
-    # every non-profile bit outside the command must be zero
-    good_msg = self._acc_mode_msg(1)
-    good = bytes(good_msg[0].data)[:8]
-    for byte in range(8):
-      for bit in range(8):
-        dat = bytearray(good)
-        dat[byte] ^= 1 << bit
-        allowed = (byte == 4 and bit >= 5) or (byte == 3 and bit in (0, 1))
-        if byte == 3 and bit == 0:
-          allowed = False  # 1 ^ 1 = 0 (off) is blocked while cruise is off
-        elif byte == 3 and bit == 1:
-          allowed = False  # 1 ^ 2 = 3 is invalid
-        self.assertEqual(allowed, self._tx(common.make_msg(2, MSG_Personality_Data_FD1, 8, bytes(dat))), f"{byte=} {bit=}")
-    # stale bytes past the 8-byte frame length are ignored
-    stale = self._acc_mode_msg(1)
-    stale[0].data[8] = 1
-    self.assertTrue(self._tx(stale))
-    # re-engaging cruise clears the restore latch
+    for kwargs in ({"config": 3}, {"feature": 0x81E}, {"op": 0}, {"low_bits": 1}, {"tail": 0x000001}):
+      self.assertFalse(self._tx(self._acc_mode_msg(**{"config": 1, **kwargs})), kwargs)
+
+    # next engagement clears the restore permission
     self._rx(self._pcm_status_msg(True))
     self._rx(self._pcm_status_msg(False))
     self.assertFalse(self._tx(self._acc_mode_msg(1)))
     self.assertFalse(self._tx(self._acc_mode_msg(2)))
+
+    # packed through the DBC as the car code does; a stale byte past the 8-byte frame is ignored
+    self._rx(self._pcm_status_msg(True))
+    msg_off = self.packer.make_can_msg_safety("Personality_Data_FD1", 2, {
+      "MsgCntrDsplyOp_D_Rq": 2, "MsgCntrFeatNoRq": 0x81F, "MsgCntrFeatConfigRq": 0, "MsgCntrPersIndex_D_Rq": 4,
+    })
+    msg_off[0].data[8] = 1
+    self.assertTrue(self._tx(msg_off))
+    self._rx(self._pcm_status_msg(False))
+    msg_on = self.packer.make_can_msg_safety("Personality_Data_FD1", 2, {
+      "MsgCntrDsplyOp_D_Rq": 2, "MsgCntrFeatNoRq": 0x81F, "MsgCntrFeatConfigRq": 1, "MsgCntrPersIndex_D_Rq": 4,
+    })
+    msg_on[0].data[8] = 1
+    self.assertTrue(self._tx(msg_on))
+
+class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
+  SAFETY_PARAM = FordSafetyFlags.CANFD | FordSafetyFlags.TRON | FordSafetyFlags.LONG_CONTROL
+
+  # ACCDATA is signed, the camera's is passed through
+  TX_MSGS = TestFordCANFDTronSafety.TX_MSGS + [[MSG_Lead_Request, 3]]
+
+  # a lead 40 m ahead, closing at 1 m/s, 0.02 rad to the side
+  LEAD = (2560, 8128, 8246)
+
+  def _lead_ready(self, lead=LEAD):
+    self.safety.set_controls_allowed(True)
+    self._rx(self._pca_msg(False))
+    self.assertTrue(self._tx(self._lead_request_msg(*lead)))
+
+  def _assert_lead_reply(self, msg, send_reply, reply, lead=LEAD):
+    self.assertTrue(send_reply)
+    self.assertEqual((reply[0].addr, reply[0].bus, reply[0].data_len_code, reply[0].extended, reply[0].fd),
+                     (msg[0].addr, msg[0].bus, msg[0].data_len_code, msg[0].extended, msg[0].fd))
+    received, sent = bytes(msg[0].data), bytes(reply[0].data)
+    # every byte outside the slot is the received one, the slot's unused bits 65-71 too
+    self.assertEqual(received[:LEAD_SLOT], sent[:LEAD_SLOT])
+    self.assertEqual(received[LEAD_SLOT + 9:], sent[LEAD_SLOT + 9:])
+    self.assertEqual(received[LEAD_SLOT + 8] & 0xFE, sent[LEAD_SLOT + 8] & 0xFE)
+    # the unnamed bits 57-64 clear
+    self.assertEqual(0, sent[LEAD_SLOT + 7] & 0xFE)
+    self.assertEqual(0, sent[LEAD_SLOT + 8] & 0x01)
+
+    # the slot as the public radar DBC reads it
+    n = str(17 + (msg[0].addr - MSG_MRR_Detection_017))
+    name = f"MRR_Detection_0{n}"
+    parser = CANParser("FORD_CADS_64", [(name, 20)], 1)
+    parser.update([(0, [(reply[0].addr, sent[:64], 1)])])
+    det = {k.removeprefix("CAN_").removesuffix(f"_{n}_06"): v for k, v in parser.vl[name].items() if k.endswith(f"_{n}_06")}
+    rng, range_rate, azimuth = lead
+    self.assertEqual(det, {
+      "DET_VALID_LEVEL": 1, "DET_AMPLITUDE": 6, "SCAN_INDEX_2LSB": 0, "DET_CONFID_AZIMUTH": 0, "DET_ND_TARGET": 0,
+      "DET_HOST_VEH_CLUTTER": 0, "DET_SUPER_RES_TARGET": 0,
+      "DET_RANGE": rng * 0.015625, "DET_RANGE_RATE": range_rate * 0.015625 - 128,
+      "DET_AZIMUTH": det["DET_AZIMUTH"],
+    })
+    self.assertAlmostEqual(det["DET_AZIMUTH"], azimuth * 0.0003834 - 3.1416, places=6)
+
+  def test_lead_reply(self):
+    self._lead_ready()
+    for seed in range(20):
+      msg = self._radar_msg(MSG_MRR_Detection_017, seed=seed)
+      self._assert_lead_reply(msg, *self._reply(msg))
+
+  def test_lead_overwrites_whole_empty_slot(self):
+    # an empty slot with every other bit set
+    self._lead_ready()
+    msg = self._radar_msg(MSG_MRR_Detection_017)
+    msg[0].data[LEAD_SLOT:LEAD_SLOT + 9] = b"\xfe" + b"\xff" * 8
+    send_reply, reply = self._reply(msg)
+    self._assert_lead_reply(msg, send_reply, reply)
+
+  def test_lead_physical_request(self):
+    # the request at the bounds, packed from physical values as the car code does
+    lead_packer = common.CANPackerSafety("ford_lincoln_base_pt_tron_generated")
+    for rng, range_rate, azimuth in ((2, -14.5, -0.349), (120, 5, 0.349), (40, -1, 0.02)):
+      values = {"Lead_Range": rng, "Lead_RangeRate": range_rate, "Lead_Azimuth": azimuth}
+      msg = lead_packer.make_can_msg_safety("Lead_Request", 3, values)
+      self.assertTrue(self._tx(msg))
+      self.safety.set_controls_allowed(True)
+      self._rx(self._pca_msg(False))
+      self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+  def test_lead_gates(self):
+    gates = {
+      "controls": lambda: self.safety.set_controls_allowed(False),
+      "brake": lambda: self._rx(self._user_brake_msg(True)),
+      "pca on": lambda: self._rx(self._pca_msg(True)),
+      "request out of bounds": lambda: self._tx(self._lead_request_msg(LEAD_RANGE[1] + 1, *self.LEAD[1:])),
+    }
+    for name, close in gates.items():
+      with self.subTest(gate=name):
+        self._reset_safety_hooks()
+        self._lead_ready()
+        self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        close()
+        for addr in (MSG_MRR_Detection_017, MSG_MRR_Detection_018):
+          self.assertFalse(self._reply(self._radar_msg(addr))[0])
+
+    # the lead stays while the gas is pressed
+    self._reset_safety_hooks()
+    self._lead_ready()
+    self.safety.set_gas_pressed_prev(True)
+    self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+    # never a request, or never Pre-Collision Assist's state
+    self._reset_safety_hooks()
+    self.safety.set_controls_allowed(True)
+    self._rx(self._pca_msg(False))
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    self._reset_safety_hooks()
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._lead_request_msg(*self.LEAD)))
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+  def test_lead_freshness(self):
+    t0 = 5000000
+    for timeout, refresh in ((LEAD_REQUEST_TIMEOUT, lambda: self._rx(self._pca_msg(False))),
+                             (PCA_TIMEOUT, lambda: self._tx(self._lead_request_msg(*self.LEAD)))):
+      for age, fresh in ((timeout, True), (timeout + 1, False)):
+        with self.subTest(timeout=timeout, age=age):
+          self._reset_safety_hooks()
+          self.safety.set_timer(t0)
+          self._lead_ready()
+          self.safety.set_timer(t0 + age)
+          refresh()
+          self.assertEqual(fresh, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+          # a stale state is dropped, it is not fresh again when the timer wraps
+          self.safety.set_timer((t0 + 2**32) % 2**32)
+          refresh()
+          self.assertEqual(fresh, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+  def test_lead_bounds(self):
+    for i, (lo, hi) in enumerate((LEAD_RANGE, LEAD_RANGE_RATE, LEAD_AZIMUTH)):
+      for value in (lo - 1, lo, hi, hi + 1, 0, 0x3FFF, 0xFFFF):
+        with self.subTest(signal=i, value=value):
+          self._reset_safety_hooks()
+          lead = list(self.LEAD)
+          lead[i] = value
+          inside = lo <= value <= hi
+          self._lead_ready()
+          # an out-of-bounds request is refused and drops the last one
+          self.assertEqual(inside, self._tx(self._lead_request_msg(*lead)))
+          msg = self._radar_msg(MSG_MRR_Detection_017)
+          send_reply, reply = self._reply(msg)
+          if inside:
+            self._assert_lead_reply(msg, send_reply, reply, lead)
+          else:
+            self.assertFalse(send_reply)
+
+  def test_lead_request_unused_bytes(self):
+    for tail in (1, 0x100, 0x8000):
+      self._reset_safety_hooks()
+      self._lead_ready()
+      self.assertFalse(self._tx(self._lead_request_msg(*self.LEAD, tail=tail)))
+      self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+    # a stale byte past the 8-byte frame is not part of the request
+    self._reset_safety_hooks()
+    self._lead_ready()
+    msg = self._lead_request_msg(*self.LEAD)
+    msg[0].data[8] = 1
+    self.assertTrue(self._tx(msg))
+    self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+  def test_lead_all_edges(self):
+    # all three values at a bound at once
+    self._lead_ready()
+    for lead in ((LEAD_RANGE[0], LEAD_RANGE_RATE[1], LEAD_AZIMUTH[0]), (LEAD_RANGE[1], LEAD_RANGE_RATE[0], LEAD_AZIMUTH[1])):
+      self.assertTrue(self._tx(self._lead_request_msg(*lead)))
+      msg = self._radar_msg(MSG_MRR_Detection_017)
+      self._assert_lead_reply(msg, *self._reply(msg), lead)
+
+  def test_lead_slot_taken(self):
+    # a real detection in the slot is never written
+    self._lead_ready()
+    for addr in range(MSG_MRR_Detection_017, MSG_MRR_Detection_021 + 1):
+      msg = self._radar_msg(addr, slot_taken=True)
+      msg[0].data[LEAD_SLOT] = 0x01
+      self.assertFalse(self._reply(msg)[0])
+
+  def test_lead_fallback(self):
+    self._lead_ready()
+    addrs = tuple(range(MSG_MRR_Detection_017, MSG_MRR_Detection_021 + 1))
+
+    def reply_at(addr, taken=False):
+      return self._reply(self._radar_msg(addr, slot_taken=taken))[0]
+
+    # 0x130's slot is free: 0x130 carries it, never 0x131..0x134 as well
+    self.assertEqual((True, False, False, False, False), tuple(reply_at(a) for a in addrs))
+    # fallback cascades 0x130 -> ... -> first empty frame, never twice in one cycle
+    for empty_idx, empty_addr in enumerate(addrs):
+      results = [reply_at(a, taken=(i < empty_idx)) for i, a in enumerate(addrs)]
+      expected = [i == empty_idx for i in range(len(addrs))]
+      self.assertEqual(expected, results, f"empty_addr={empty_addr:#x}")
+    for a in addrs[:-1]:
+      self.assertFalse(reply_at(a, taken=True))
+    msg = self._radar_msg(MSG_MRR_Detection_021)
+    self._assert_lead_reply(msg, *self._reply(msg))
+    # 0x135 (after 0x134) never carries a fallback reply even when 0x130..0x133 were taken
+    for a in addrs[:-1]:
+      self.assertFalse(reply_at(a, taken=True))
+    self.assertFalse(reply_at(MSG_MRR_Detection_021 + 1))
+    self.assertTrue(reply_at(MSG_MRR_Detection_021))
+    # all 0x130..0x134 taken: none reply, and stray 0x131..0x134 without a fresh 0x130 do not reply
+    self.assertEqual([False] * len(addrs), [reply_at(a, taken=True) for a in addrs])
+    for a in addrs[1:]:
+      self.assertFalse(reply_at(a))
+
+  def test_lead_reply_frames(self):
+    # no reply to any other frame, on any other bus, or at another length
+    self._lead_ready()
+    for addr in [*range(0x120, 0x136), *range(0x1A0, 0x1A6), MSG_ACCDATA_3, MSG_Lead_Request]:
+      for bus in range(4):
+        for length in (8, 16, 48, 64):
+          msg = self._radar_msg(addr, bus=bus, length=length)
+          should_reply = addr == MSG_MRR_Detection_017 and bus == 1 and length == 64
+          self.assertEqual(should_reply, self._reply(msg)[0], f"{addr=:#x} {bus=} {length=}")
+
+  def test_lead_redundancy(self):
+    # a reply goes out only when both copies make the same one
+    for field, bit in (("ford_lead_range", 3), ("controls_allowed", 0), ("ford_lead_fallback", 0)):
+      with self.subTest(field=field):
+        self._reset_safety_hooks()
+        self._lead_ready()
+        state = common.state_buffer("safety_b")
+        byte = libsafety_py.ffi.offsetof("SafetyCopy", "state") + libsafety_py.ffi.offsetof("SafetyState", field) + bit // 8
+        state[byte] = bytes([state[byte][0] ^ (1 << (bit % 8))])
+        addr = MSG_MRR_Detection_018 if field == "ford_lead_fallback" else MSG_MRR_Detection_017
+        self.assertFalse(self._reply(self._radar_msg(addr))[0])
+        self.assertTrue(self.safety.safety_redundancy_fault)
+        self.assertEqual(common.state_buffer("safety_a")[:], common.state_buffer("safety_b")[:])
+        self.safety.safety_redundancy_fault = False
+
+  def test_no_reply_with_relay_malfunction(self):
+    # a relay malfunction stops every send, the reply too: here the first request comes after it
+    self.safety.init_tests()  # past the relay check's start-up wait
+    self.safety.set_controls_allowed(True)
+    self._rx(self._pca_msg(False))
+    self._rx(self._vehicle_moving_msg(0))
+    # the camera's lane message on bus 0, where openpilot sends its own
+    self._rx(common.make_msg(0, MSG_Lane_Assist_Data1, 16))
+    self.assertTrue(self.safety.get_relay_malfunction())
+    self.assertFalse(self._tx(self._lead_request_msg(*self.LEAD)))
+    self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+  def test_lead_bounds_when_used(self):
+    # the bounds hold when the request is used, not only when it is stored: after copy A's request is corrupted and the
+    # copies are made equal again from A, no reply goes out with the value out of bounds
+    for field, bit in (("ford_lead_range", 13), ("ford_lead_range_rate", 12), ("ford_lead_azimuth", 10)):
+      with self.subTest(field=field):
+        self._reset_safety_hooks()
+        self._lead_ready()
+        state = common.state_buffer("safety_a")
+        byte = libsafety_py.ffi.offsetof("SafetyCopy", "state") + libsafety_py.ffi.offsetof("SafetyState", field) + bit // 8
+        state[byte] = bytes([state[byte][0] ^ (1 << (bit % 8))])
+        self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertTrue(self.safety.safety_redundancy_fault)
+        self.safety.safety_redundancy_fault = False
+        self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+  def test_lead_needs_controls(self):
+    # without controls allowed only a lead that isn't closing (parked) is added; with them any lead in bounds
+    self._rx(self._vehicle_moving_msg(0))
+    self._rx(self._pca_msg(False))
+    for range_rate in (LEAD_RANGE_RATE[0], 8191, 8192, 8193, LEAD_RANGE_RATE[1]):
+      with self.subTest(range_rate=range_rate):
+        lead = (self.LEAD[0], range_rate, self.LEAD[2])
+        self.safety.set_controls_allowed(False)
+        self.assertTrue(self._tx(self._lead_request_msg(*lead)))
+        self.assertEqual(range_rate >= 8192, self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.safety.set_controls_allowed(True)
+        msg = self._radar_msg(MSG_MRR_Detection_017)
+        self._assert_lead_reply(msg, *self._reply(msg), lead=lead)
 
 
 class TestFordLongitudinalSafetyBase(TestFordSafetyBase):
