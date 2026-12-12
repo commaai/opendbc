@@ -10,7 +10,7 @@ from opendbc.car.ford.interface import CarInterface
 from opendbc.car.ford.lead import LOST_LEAD_ARMING_FRAMES, lead_request
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
-from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, RADAR_ORIENT, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.car.ford.fingerprints import FW_VERSIONS
 from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.testing import fuzzy_test, parameterized
@@ -234,3 +234,44 @@ class TestFordTronLong(unittest.TestCase):
     parked = lead_request(0.0, 20.0, 20.0, lead_request(0.0, 20.0, 20.0, None, engaged=False), engaged=False)
     assert parked is not None
     self.assertGreaterEqual(parked.range_rate, 0.0)
+
+  def test_platform_radar_orient(self):
+    neg = {CAR.FORD_F_150_MK14, CAR.FORD_F_150_MK14_5, CAR.FORD_F_150_LIGHTNING_MK1,
+           CAR.FORD_BRONCO_SPORT_MK1, CAR.FORD_MUSTANG_MACH_E_MK1, CAR.FORD_RANGER_MK2}
+    pos = {CAR.FORD_MAVERICK_MK1, CAR.FORD_EXPLORER_MK6, CAR.FORD_EXPEDITION_MK4}
+    for car in CAR:
+      expected = -1 if car in neg else (1 if car in pos else 0)
+      self.assertEqual(expected, RADAR_ORIENT[car], car)
+
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    base_cp = CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], True, False, docs=False)
+    packer = CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
+    frames = [
+      packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": 20.0 * CV.MS_TO_KPH}),
+      packer.make_can_msg("Yaw_Data_FD1", 0, {"VehYaw_W_Actl": 0.1}),
+      packer.make_can_msg("EngBrakeData", 0, {"Veh_V_DsplyCcSet": 25.0 * CV.MS_TO_MPH, "CcStat_D_Actl": 5}),
+      packer.make_can_msg("Cluster_Info1_FD1", 0, {"AccEnbl_B_RqDrv": 1}),
+      packer.make_can_msg("EngVehicleSpThrottle2", 0, {"Veh_V_RqCcSet": 25.0 * CV.MS_TO_KPH}),
+      packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 0, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3}),
+    ]
+    slow_cc = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=-1.5)).as_reader()
+
+    raw_az = {}
+    for platform in (CAR.FORD_F_150_MK14_5, CAR.FORD_EXPEDITION_MK4, CAR.FORD_ESCAPE_MK4_5):
+      cp = base_cp.as_reader().as_builder()
+      cp.carFingerprint = platform
+      CI = CarInterface(base_cp.as_reader())
+      CI.CC = CarController(DBC[CAR.FORD_F_150_MK14_5], cp.as_reader())
+      for i in range(3):
+        ts = int((i + 1) * DT_CTRL * 1e9)
+        CI.update([(ts, frames)])
+        sent = CI.apply(slow_cc, ts)[1]
+      lead_dat = next(dat for addr, dat, _ in sent if addr == 0x540)
+      raw_az[platform] = struct.unpack(">H", lead_dat[4:6])[0]
+
+    # orient=-1 (F-150) bends opposite orient=+1 (Expedition) around straight ahead (Escape, orient=0)
+    self.assertGreater(raw_az[CAR.FORD_F_150_MK14_5], raw_az[CAR.FORD_ESCAPE_MK4_5])
+    self.assertLess(raw_az[CAR.FORD_EXPEDITION_MK4], raw_az[CAR.FORD_ESCAPE_MK4_5])
+    self.assertEqual(raw_az[CAR.FORD_F_150_MK14_5] - raw_az[CAR.FORD_ESCAPE_MK4_5],
+                     raw_az[CAR.FORD_ESCAPE_MK4_5] - raw_az[CAR.FORD_EXPEDITION_MK4])

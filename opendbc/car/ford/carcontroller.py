@@ -4,7 +4,7 @@ from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
 from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LostLead, lead_azimuth, lead_holds, lead_request, ramp_set_speed
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
+from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, RADAR_ORIENT
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -63,6 +63,7 @@ class CarController(CarControllerBase):
     self.acc_cancel_frames = 0
     self.acc_restore_frames = 0
     self.acc_stale_frames = 0
+    self.radar_orient = RADAR_ORIENT.get(CP.carFingerprint, 0)
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -229,7 +230,7 @@ class CarController(CarControllerBase):
     self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
     if lead is None:
       return []
-    azimuth = lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate)
+    azimuth = lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient)
     return [fordcan.create_lead_request_msg(self.packer, self.CAN, lead, azimuth)]
 
   def tron_acc_cancel(self, CC, CS):

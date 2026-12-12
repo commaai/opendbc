@@ -97,6 +97,8 @@ class FordPlatformConfig(PlatformConfig[FordCarDocs]):
     Bus.pt: 'ford_lincoln_base_pt',
     Bus.radar: RADAR.DELPHI_MRR,
   })
+  # front radar azimuth mounting sign (-1 F-150/Bronco Sport/Mach-E/Ranger, +1 Maverick/Explorer/Super Duty/Expedition/Mustang, 0 straight ahead)
+  radar_orient: int = 0
 
   def init(self):
     for car_docs in list(self.car_docs):
@@ -132,6 +134,7 @@ class CAR(Platforms):
   FORD_BRONCO_SPORT_MK1 = FordPlatformConfig(
     [FordCarDocs("Ford Bronco Sport 2021-24")],
     CarSpecs(wheelbase=2.67, steerRatio=17.7),
+    radar_orient=-1,
   )
   FORD_ESCAPE_MK4 = FordPlatformConfig(
     [
@@ -154,24 +157,29 @@ class CAR(Platforms):
       FordCarDocs("Lincoln Aviator 2020-24", "Co-Pilot360 Plus", plug_in_hybrid=True),  # Hybrid: Grand Touring only
     ],
     CarSpecs(wheelbase=3.025, steerRatio=16.8),
+    radar_orient=1,
   )
   FORD_EXPEDITION_MK4 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford Expedition 2022-24", "Co-Pilot360 Assist 2.0", hybrid=False)],
     CarSpecs(wheelbase=3.69, steerRatio=17.0),
+    radar_orient=1,
   )
   FORD_F_150_MK14 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford F-150 2021-23", "Co-Pilot360 Assist 2.0", hybrid=True)],
     CarSpecs(wheelbase=3.69, steerRatio=17.0),
+    radar_orient=-1,
   )
   FORD_F_150_MK14_5 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford F-150 2026", "Co-Pilot360 Assist 2.0")],
     FORD_F_150_MK14.specs,
     {Bus.pt: 'ford_lincoln_base_pt_tron_generated'},
     flags=FordFlags.TRON,
+    radar_orient=-1,
   )
   FORD_F_150_LIGHTNING_MK1 = FordF150LightningPlatform(
     [FordCarDocs("Ford F-150 Lightning 2022-23", "Co-Pilot360 Assist 2.0")],
     CarSpecs(wheelbase=3.70, steerRatio=16.9),
+    radar_orient=-1,
   )
   FORD_FOCUS_MK4 = FordPlatformConfig(
     [FordCarDocs("Ford Focus 2018-22", "Adaptive Cruise Control with Lane Centering", footnotes=[Footnote.FOCUS], hybrid=True)],  # mHEV only
@@ -183,14 +191,17 @@ class CAR(Platforms):
       FordCarDocs("Ford Maverick 2023-24", "Co-Pilot360 Assist", hybrid=True),
     ],
     CarSpecs(wheelbase=3.076, steerRatio=17.0),
+    radar_orient=1,
   )
   FORD_MUSTANG_MACH_E_MK1 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford Mustang Mach-E 2021-24", "All", setup_video="https://www.youtube.com/watch?v=AR4_eTF3b_A")],
     CarSpecs(wheelbase=2.984, steerRatio=17.0),  # TODO: check steer ratio
+    radar_orient=-1,
   )
   FORD_RANGER_MK2 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford Ranger 2024", "Adaptive Cruise Control with Lane Centering", setup_video="https://www.youtube.com/watch?v=2oJlXCKYOy0")],
     CarSpecs(wheelbase=3.27, steerRatio=17.0),
+    radar_orient=-1,
   )
 
 
@@ -327,3 +338,4 @@ FW_QUERY_CONFIG = FwQueryConfig(
 )
 
 DBC = CAR.create_dbc_map()
+RADAR_ORIENT: dict[str, int] = {p: p.config.radar_orient for p in CAR if isinstance(p.config, FordPlatformConfig)}
