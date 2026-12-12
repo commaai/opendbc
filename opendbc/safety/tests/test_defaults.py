@@ -242,7 +242,7 @@ class TestSafetyConfigs(unittest.TestCase):
       for param in range(1 << 16):
         libsafety.set_safety_hooks(mode, param)
         hooks, cfg = libsafety.safety_a.setup.current_hooks, libsafety.safety_a.setup.current_safety_config
-        self.assertTrue(cfg.rx_checks_len == 0 or hooks.rx != ffi.NULL)
+        self.assertTrue((cfg.rx_checks_len == 0 and cfg.rx_event_msgs_len == 0) or hooks.rx != ffi.NULL)
         self.assertTrue((cfg.tx_msgs_len == 0 and mode not in always_tx) or hooks.tx != ffi.NULL)
         if cfg.rx_checks in configs:
           continue

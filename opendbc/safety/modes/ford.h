@@ -179,6 +179,17 @@ static void ford_rx_hook(const CANPacket_t *msg) {
     safety.ford_pca_off = !GET_BIT(msg, 13U);
     safety.ford_pca_ts = safety_ts;
   }
+
+  // TRON alpha longitudinal: driver menu writes on bus 0 (0x3E0), whitelisted in that variant only
+  if (msg_matches(msg, FORD_Personality_Data_FD1, FORD_MAIN_BUS)) {
+    const bool op_set = ((msg->data[4] >> 2) & 0x7U) == 2U;
+    const bool feat_aeb = GET_BYTES_BE(msg, 0, 2) == 0x0840U;
+    if (op_set && feat_aeb) {
+      const bool driver_on = GET_BYTES_BE(msg, 2, 2) != 0U;
+      safety.ford_aeb_driver_on = driver_on;
+      safety.ford_aeb_off = !driver_on;
+    }
+  }
 }
 
 // the made-up lead's bounds, checked when the request is stored and again when it is used
@@ -249,7 +260,7 @@ static bool ford_personality_tx(const CANPacket_t *msg) {
   const uint32_t req = GET_BYTES_BE(msg, 0, 4);
   const bool header_ok = ((msg->data[4] & 0x1FU) == 0x08U) && (GET_BYTES_BE(msg, 5, 3) == 0U);
   const bool aeb_off = safety_setup.ford_tron_longitudinal && header_ok && (req == 0x08400000U) &&
-                       (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT);
+                       (safety.safety_mode_cnt >= FORD_AEB_OFF_WAIT) && !safety.ford_aeb_driver_on;
   const bool acc_off = header_ok && (req == 0x081F0000U) && safety.cruise_engaged_prev;
   const bool acc_on = header_ok && ((req == 0x081F0001U) || (req == 0x081F0002U)) &&
                       safety.ford_acc_off_sent && !safety.cruise_engaged_prev;
@@ -469,6 +480,10 @@ static safety_config ford_init(uint16_t param) {
     {.msg = {{FORD_ACCDATA_3, 2, 16, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
+  static const CanMsg FORD_TRON_LONG_RX_EVENT_MSGS[] = {
+    {FORD_Personality_Data_FD1, FORD_MAIN_BUS, 8, .check_relay = false},
+  };
+
   // alpha longitudinal: the lead request goes to the safety mode on bus 3, which the panda never sends;
   // Personality_Data_FD1 on bus 2 cancels adaptive cruise via the camera when 0x083 does not reach PCM
   static const CanMsg FORD_TRON_LONG_TX_MSGS[] = {
@@ -509,6 +524,8 @@ static safety_config ford_init(uint16_t param) {
       ret = BUILD_SAFETY_CFG(ford_tron_rx_checks, FORD_TRON_TX_MSGS);
       if (GET_FLAG(param, FORD_PARAM_LONGITUDINAL)) {
         ret = BUILD_SAFETY_CFG(ford_tron_long_rx_checks, FORD_TRON_LONG_TX_MSGS);
+        ret.rx_event_msgs = FORD_TRON_LONG_RX_EVENT_MSGS;
+        ret.rx_event_msgs_len = SAFETY_ARRAY_LEN(FORD_TRON_LONG_RX_EVENT_MSGS);
         safety_setup.ford_tron_longitudinal = true;
       }
     }

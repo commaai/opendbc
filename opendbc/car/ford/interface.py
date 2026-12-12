@@ -118,7 +118,7 @@ class CarInterface(CarInterfaceBase):
     # TRON alpha longitudinal: openpilot engages once AEB/PCA is off, a valid gap is set, and (below birth speed)
     # a kept lead is within its following gap
     if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
-      aeb_off = not self.CS.aeb_driver_on and self.CC.aeb_off_sent and (self.CS.aeb_off or self.CS.aeb_ipmb_off)
+      aeb_off = self.CC.aeb_off_sent and self.CS.aeb_off
       ret.carNotReady = not (self.CS.pca_off or aeb_off) or self.CS.acc_gap not in FOLLOW_TABLE or \
                         (ret.vEgo < BIRTH_SPEED and not lead_holds(self.CC.lead, ret.vEgo, self.CS.acc_gap))
     return ret

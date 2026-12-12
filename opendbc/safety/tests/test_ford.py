@@ -506,6 +506,7 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
     self.safety.set_controls_allowed(True)
     self._rx(self._pcm_status_msg(True))
     self._rx(self._pca_msg(False))
+    self.assertEqual(0, self.safety.safety_a.setup.current_safety_config.rx_event_msgs_len)
     self.assertFalse(self._tx(self._acc_mode_msg(0, feature=0x840)))
     self.assertFalse(self._tx(self._lead_request_msg(2560, 8128, 8194)))
     for addr in (MSG_MRR_Detection_017, MSG_MRR_Detection_018):
@@ -861,6 +862,46 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     # other gates (controls_allowed on closing lead) stay active
     self.safety.set_controls_allowed(False)
     self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+  def test_aeb_driver_on_rx(self):
+    # driver turning AEB back ON in SYNC (0x3E0 bus 0) clears ford_aeb_off and blocks further 0x840=0 TX
+    self.assertEqual(1, self.safety.safety_a.setup.current_safety_config.rx_event_msgs_len)
+    self._lead_ready()
+    self._rx(self._pca_msg(True))
+    self._ticks(2)
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._acc_mode_msg(0, feature=0x840)))
+    self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+    # wrong op, feature, bus, or length on 0x3E0 RX are ignored
+    for kwargs in ({"op": 0}, {"op": 1}, {"op": 3}, {"op": 6}, {"feature": 0x81F}, {"feature": 0x83F},
+                   {"feature": 0x841}, {"feature": 0x0040}, {"feature": 0x0800}, {"bus": 1}, {"bus": 2}):
+      with self.subTest(**kwargs):
+        self._rx(self._acc_mode_msg(**{"config": 1, "feature": 0x840, "bus": 0, **kwargs}))
+        self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertTrue(self._tx(self._acc_mode_msg(0, feature=0x840)))
+    for bad_len in (7, 12):
+      dat = struct.pack(">HHB", 0x840, 1, (4 << 5) | (2 << 2)) + b"\x00" * (bad_len - 5)
+      self._rx(common.make_msg(0, MSG_Personality_Data_FD1, bad_len, dat))
+      self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+
+    # valid driver AEB ON (low or high config byte, any profile/low bits/tail) clears ford_aeb_off & blocks 0x840=0 TX
+    for cfg in (1, 0x0100):
+      with self.subTest(cfg=cfg):
+        self._rx(self._acc_mode_msg(cfg, feature=0x840, bus=0, pers_index=7, low_bits=3, tail=0x123456))
+        self.assertFalse(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertFalse(self._tx(self._acc_mode_msg(0, feature=0x840)))
+        # ACC cancel/restore (0x81F) on 0x3E0 remains allowed
+        self._rx(self._pcm_status_msg(True))
+        self.assertTrue(self._tx(self._acc_mode_msg(0, feature=0x81F)))
+        self._rx(self._pcm_status_msg(False))
+        self.assertTrue(self._tx(self._acc_mode_msg(1, feature=0x81F)))
+        # driver turning AEB back OFF on bus 0 restores ford_aeb_off and unblocks 0x840=0 TX
+        self._rx(self._acc_mode_msg(0, feature=0x840, bus=0, pers_index=7, low_bits=3))
+        self.safety.set_controls_allowed(True)
+        self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+        self.assertTrue(self._tx(self._acc_mode_msg(0, feature=0x840)))
+
 
 class TestFordLongitudinalSafetyBase(TestFordSafetyBase):
   MAX_ACCEL = 2.0  # accel is used for brakes, but openpilot can set positive values

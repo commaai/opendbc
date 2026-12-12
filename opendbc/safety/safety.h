@@ -186,9 +186,21 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
   return valid;
 }
 
+static bool msg_in_list(const CANPacket_t *msg, const CanMsg msg_list[], int len) {
+  bool whitelisted = false;
+  for (int i = 0; i < len; i++) {
+    if (msg_matches(msg, msg_list[i].addr, msg_list[i].bus, msg_list[i].len)) {
+      whitelisted = true;
+      break;
+    }
+  }
+  return whitelisted;
+}
+
 static bool rx_hook_copy(const CANPacket_t *msg) {
   bool valid = rx_msg_safety_check(msg, &safety_setup.current_safety_config, safety_setup.current_hooks);
-  bool whitelisted = get_addr_check_index(msg, safety_setup.current_safety_config.rx_checks, safety_setup.current_safety_config.rx_checks_len) != -1;
+  bool whitelisted = (get_addr_check_index(msg, safety_setup.current_safety_config.rx_checks, safety_setup.current_safety_config.rx_checks_len) != -1) ||
+                     msg_in_list(msg, safety_setup.current_safety_config.rx_event_msgs, safety_setup.current_safety_config.rx_event_msgs_len);
   if (valid && whitelisted) {
     safety_setup.current_hooks->rx(msg);
   }
@@ -210,19 +222,8 @@ static bool rx_hook_copy(const CANPacket_t *msg) {
   return valid;
 }
 
-static bool tx_msg_safety_check(const CANPacket_t *msg, const CanMsg msg_list[], int len) {
-  bool whitelisted = false;
-  for (int i = 0; i < len; i++) {
-    if (msg_matches(msg, msg_list[i].addr, msg_list[i].bus, msg_list[i].len)) {
-      whitelisted = true;
-      break;
-    }
-  }
-  return whitelisted;
-}
-
 static bool tx_hook_copy(CANPacket_t *msg) {
-  bool whitelisted = tx_msg_safety_check(msg, safety_setup.current_safety_config.tx_msgs, safety_setup.current_safety_config.tx_msgs_len);
+  bool whitelisted = msg_in_list(msg, safety_setup.current_safety_config.tx_msgs, safety_setup.current_safety_config.tx_msgs_len);
   if ((safety_setup.current_safety_mode == SAFETY_ALLOUTPUT) || (safety_setup.current_safety_mode == SAFETY_ELM327)) {
     whitelisted = true;
   }
@@ -394,6 +395,8 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
   safety_setup.current_safety_config.tx_msgs = cfg.tx_msgs;
   safety_setup.current_safety_config.tx_msgs_len = cfg.tx_msgs_len;
   safety_setup.current_safety_config.disable_forwarding = cfg.disable_forwarding;
+  safety_setup.current_safety_config.rx_event_msgs = cfg.rx_event_msgs;
+  safety_setup.current_safety_config.rx_event_msgs_len = cfg.rx_event_msgs_len;
   return set_status;
 }
 

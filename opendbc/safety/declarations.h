@@ -1,6 +1,7 @@
 #ifndef SAFETY_DECLARATIONS_H
 #define SAFETY_DECLARATIONS_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -52,12 +53,14 @@
                            (0 * (int)sizeof(char[(2 * ((int)MAX_RX_CHECKS - ((int)sizeof((rx)) / (int)sizeof((rx)[0])))) + 1])))
 #define BUILD_SAFETY_CFG(rx, tx) ((safety_config){(rx), RX_CHECKS_LEN(rx), \
                                                   (tx), SAFETY_ARRAY_LEN(tx), \
-                                                  false})
+                                                  false, NULL, 0})
 #define SET_RX_CHECKS(rx, config) \
   do { \
     (config).rx_checks = (rx); \
     (config).rx_checks_len = RX_CHECKS_LEN(rx); \
     (config).disable_forwarding = false; \
+    (config).rx_event_msgs = NULL; \
+    (config).rx_event_msgs_len = 0; \
   } while (false);
 
 #define SET_TX_MSGS(tx, config) \
@@ -217,6 +220,8 @@ typedef struct {
   const CanMsg *tx_msgs;
   int tx_msgs_len;
   bool disable_forwarding;
+  const CanMsg *rx_event_msgs;
+  int rx_event_msgs_len;
 } safety_config;
 
 typedef uint32_t (*get_checksum_t)(const CANPacket_t *msg);
@@ -355,6 +360,7 @@ typedef struct {
   bool ford_pca_off;
   uint32_t ford_pca_ts;
   bool ford_aeb_off;        // automatic emergency braking asked off for this ignition
+  bool ford_aeb_driver_on;  // driver switched automatic emergency braking on in SYNC (0x3E0 bus 0)
   bool ford_lead_fallback;  // 0x130..0x133 slot taken in this cycle, so next frame up to 0x134 may carry the lead
   bool ford_acc_off_sent;   // adaptive cruise was switched off to cancel; restore allowed once cruise is off
 } SafetyState;

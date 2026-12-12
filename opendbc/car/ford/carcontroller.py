@@ -4,7 +4,7 @@ from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
 from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LeadBias, LostLead, lead_azimuth, lead_holds, lead_request, ramp_set_speed
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
+from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, RADAR_ORIENT
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -65,6 +65,7 @@ class CarController(CarControllerBase):
     self.acc_cancel_frames = 0
     self.acc_restore_frames = 0
     self.acc_stale_frames = 0
+    self.radar_orient = RADAR_ORIENT.get(CP.carFingerprint, 0)
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -226,7 +227,7 @@ class CarController(CarControllerBase):
     v_cruise = max(v_set, self.v_cruise_ramp)
     bias = self.lead_bias.update(self.lead, CC.actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise,
                                  CS.acc_gap, engaged, not CC.longActive)
-    aeb_off = not CS.aeb_driver_on and self.aeb_off_sent and (CS.aeb_off or CS.aeb_ipmb_off)
+    aeb_off = self.aeb_off_sent and CS.aeb_off
     if (CS.pca_off or aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
       lead = lead_request(CC.actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap,
                           not CC.longActive, engaged, bias)
@@ -240,7 +241,7 @@ class CarController(CarControllerBase):
     self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
     if lead is None:
       return []
-    azimuth = lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate)
+    azimuth = lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient)
     return [fordcan.create_lead_request_msg(self.packer, self.CAN, lead, azimuth)]
 
   def tron_acc_cancel(self, CC, CS):
