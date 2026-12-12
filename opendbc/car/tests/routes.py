@@ -31,7 +31,7 @@ non_tested_cars = [
   VOLKSWAGEN.PORSCHE_MACAN_MK1,
   HONDA.ACURA_TLX_2G,
   HONDA.ACURA_RLX,
-  
+
   # These had their DSUs unplugged, need new routes
   # TOYOTA.LEXUS_ES  # hybrid
   TOYOTA.TOYOTA_COROLLA,
