@@ -243,10 +243,11 @@ class CarController(CarControllerBase):
     if engaged and not self.engaged_last and CS.out.vEgo < LOW_SPEED and not lead_holds(self.lead, CS.out.vEgo, CS.acc_gap):
       self.lead = None
     self.engaged_last = engaged
-    self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, CS.out.vEgo, CS.out.cruiseState.speed, engaged, not CC.longActive)
-    v_cruise = max(CS.out.cruiseState.speed, self.v_cruise_ramp)
+    v_set = CS.acc_set_speed if CS.acc_set_speed > 0.0 else CS.out.cruiseState.speed
+    self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, CS.out.vEgo, v_set, engaged, not CC.longActive)
+    v_cruise = max(v_set, self.v_cruise_ramp)
     if (CS.pca_off or CS.aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
-      lead = lead_request(actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap, CS.stop_lamp,
+      lead = lead_request(actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap, CS.gtw_unavailable,
                           not CC.longActive, engaged)
     self.lead = lead
 

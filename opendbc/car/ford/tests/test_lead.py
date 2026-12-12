@@ -4,10 +4,10 @@ import numpy as np
 
 from opendbc.car import DT_CTRL
 from opendbc.car.ford.lead import (
-  GAP, PARK_MAX_CLOSING, BIRTH_HOLD, BIRTH_SPEED, FAR_RANGE, FOLLOW_CLOSING_BP, FOLLOW_RANGE_BP, FOLLOW_SPEED_BP,
-  FOLLOW_TABLE, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN, PARK_MARGIN, PULL_AWAY_SPEED,
-  RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL, STOP_RANGE, Lead, LostLead, interp_rows, lead_holds, lead_request,
-  ramp_set_speed, set_speed_accel
+  AZIMUTH_MIN_SPEED, GAP, MAX_AZIMUTH, PARK_MAX_CLOSING, BIRTH_HOLD, BIRTH_SPEED, FAR_RANGE, FOLLOW_CLOSING_BP,
+  FOLLOW_RANGE_BP, FOLLOW_SPEED_BP, FOLLOW_TABLE, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN,
+  PARK_MARGIN, PULL_AWAY_SPEED, RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL, STOP_RANGE, Lead, LostLead, interp_rows,
+  lead_azimuth, lead_holds, lead_request, ramp_set_speed, set_speed_accel
 )
 
 
@@ -192,6 +192,21 @@ class TestFordLead(unittest.TestCase):
     v_ramp = ramp_set_speed(v_ramp, 13.0, 8.9, engaged=True)
     nxt = request(-0.49, 13.0, max(8.9, v_ramp), lead, gap=2)
     self.assertLess(nxt.range_rate, 0.0)
+
+  def test_lead_azimuth(self):
+    self.assertAlmostEqual(0.5 * 0.1 / 10.0 * 20.0, lead_azimuth(20.0, 10.0, 0.1, orient=-1), places=6)
+    self.assertAlmostEqual(-0.5 * 0.1 / 10.0 * 20.0, lead_azimuth(20.0, 10.0, 0.1, orient=1), places=6)
+    self.assertEqual(0.0, lead_azimuth(20.0, 10.0, 0.1, orient=0))
+    self.assertAlmostEqual(0.5 * 0.1 / AZIMUTH_MIN_SPEED * 10.0, lead_azimuth(10.0, 1.0, 0.1), places=6)
+    self.assertEqual(MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=-1))
+    self.assertEqual(-MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=1))
+
+  def test_gtw_unavailable(self):
+    for gap in (1, 2, 3, 4):
+      normal = lead_request(-1.0, 20.0, 25.0, None, gap, gtw_unavailable=False)
+      no_gtw = lead_request(-1.0, 20.0, 25.0, None, gap, gtw_unavailable=True)
+      assert normal is not None and no_gtw is not None
+      self.assertGreater(no_gtw.range, normal.range + 0.5)
 
 
 if __name__ == '__main__':

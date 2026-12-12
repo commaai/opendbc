@@ -200,8 +200,9 @@ FOLLOW_ACCEL = {  # m/s^2, by gap setting: [truck speed][closing speed][range]
   ],
 }
 FOLLOW_TABLE = {gap: np.array(table).transpose(0, 2, 1) for gap, table in FOLLOW_ACCEL.items()}  # [truck speed][range][closing speed]
-# With the stop lamps on (StopLamp_B_RqBrk), the following term asks for more at the same lead: its table at each gap
-FOLLOW_ACCEL_LAMP = {  # m/s^2, by gap setting: [truck speed][closing speed][range]
+# When PowertrainData_9 GrossTrainWeight_M_Est is unavailable (>= 25400, raw 254/255, e.g. right after ignition),
+# the camera switches to its fallback distance standoff and asks for more braking at the same lead
+FOLLOW_ACCEL_NO_GTW = {  # m/s^2, by gap setting: [truck speed][closing speed][range]
   1: [
     [[1.20, 1.30, 1.48, 1.57, 1.69, 1.76, 1.76, 1.76, 1.75, 1.75],
      [0.48, 0.67, 0.88, 1.01, 1.23, 1.33, 1.32, 1.30, 1.27, 1.25],
@@ -407,7 +408,7 @@ FOLLOW_ACCEL_LAMP = {  # m/s^2, by gap setting: [truck speed][closing speed][ran
      [-4.98, -5.39, -5.80, -6.15, -6.51, -5.90, -4.17, -2.98, -2.01, -1.47]],
   ],
 }
-FOLLOW_TABLE_LAMP = {gap: np.array(table).transpose(0, 2, 1) for gap, table in FOLLOW_ACCEL_LAMP.items()}
+FOLLOW_TABLE_NO_GTW = {gap: np.array(table).transpose(0, 2, 1) for gap, table in FOLLOW_ACCEL_NO_GTW.items()}
 # the following gap, where a new lead is placed: GAP + T x the lead's speed, T by the truck's speed and gap setting
 GAP = 6.0  # m
 TIME_GAP_BP = [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 45.0, 55.0]  # m/s
@@ -495,10 +496,10 @@ def closing_speed(accel: float, v_ego: float, rng: float, follow: np.ndarray) ->
   return max(min(wanted, v_ego, max(0.0, (rng - STOP_RANGE) / STOP_TIME)), -max(0.0, (FAR_RANGE - rng) / STOP_TIME))
 
 
-def following(v_ego: float, gap: int, stop_lamp: bool) -> np.ndarray:
-  # the following term's table at the truck's speed, the gap setting and the stop lamps' state: [range][closing speed]
-  if stop_lamp:
-    return interp_rows(v_ego, SPEED_BP, FOLLOW_TABLE_LAMP[gap])
+def following(v_ego: float, gap: int, gtw_unavailable: bool) -> np.ndarray:
+  # the following term's table at the truck's speed, the gap setting and gross train weight validity: [range][closing speed]
+  if gtw_unavailable:
+    return interp_rows(v_ego, SPEED_BP, FOLLOW_TABLE_NO_GTW[gap])
   return interp_rows(v_ego, FOLLOW_SPEED_BP[gap], FOLLOW_TABLE[gap])
 
 
@@ -525,8 +526,8 @@ def birth_range(accel: float, v_ego: float, follow: np.ndarray, gap: int) -> flo
 
 
 def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None, gap: int = 3,
-                 stop_lamp: bool = False, override: bool = False, engaged: bool = True) -> Lead | None:
-  # the lead this frame at the driver's gap setting (1 to 4) and the stop lamps' state, while the gas is pressed with
+                 gtw_unavailable: bool = False, override: bool = False, engaged: bool = True) -> Lead | None:
+  # the lead this frame at the driver's gap setting (1 to 4) and gross train weight validity, while the gas is pressed with
   # override; None where no lead can be born. Asked for no less than the set-speed term, it is parked: placed for
   # that term plus PARK_MARGIN, coming no nearer. Disengaged, it is parked as if set at the truck's own speed
   if not engaged:
@@ -535,7 +536,7 @@ def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None,
   park = accel >= set_speed
   if park:
     accel = set_speed + PARK_MARGIN
-  follow = following(v_ego, gap, stop_lamp)
+  follow = following(v_ego, gap, gtw_unavailable)
   if last is None:
     if v_ego < BIRTH_SPEED:
       return None
@@ -579,9 +580,10 @@ def _clip(rng: float, range_rate: float, age: float, v_ego: float) -> Lead:
   return Lead(float(np.clip(rng, MIN_RANGE, MAX_RANGE)), range_rate, age, v_ego + range_rate)
 
 
-def lead_azimuth(rng: float, v_ego: float, yaw_rate: float) -> float:
-  # the lead sits on the truck's own arc, as a car ahead in a bend does
-  return float(np.clip(0.5 * yaw_rate / max(v_ego, AZIMUTH_MIN_SPEED) * rng, -MAX_AZIMUTH, MAX_AZIMUTH))
+def lead_azimuth(rng: float, v_ego: float, yaw_rate: float, orient: int = -1) -> float:
+  # the lead sits on the truck's own arc, as a car ahead in a bend does; orient is the platform's radar mounting sign
+  # (-1 on F-150/Bronco Sport/Mach-E/Ranger, +1 on Maverick/Explorer/Super Duty/Expedition/Mustang, 0 straight ahead)
+  return float(np.clip(-orient * 0.5 * yaw_rate / max(v_ego, AZIMUTH_MIN_SPEED) * rng, -MAX_AZIMUTH, MAX_AZIMUTH))
 
 
 class LostLead:

@@ -64,7 +64,8 @@ class Truck:
     self.adaptive = True
     self.iacc = False
     self.gap = 3
-    self.stop_lamp = False
+    self.gtw_kg = 2100
+    self.rq_set_speed: float | None = None
     self.ford_accel = -5.0
     self.standstill = False
     self.radar_live = False
@@ -83,7 +84,9 @@ class Truck:
       self.pt.make_can_msg('Cluster_Info1_FD1', 0, {'AccEnbl_B_RqDrv': 1}),
       self.pt.make_can_msg('EngVehicleSpThrottle', 0, {'ApedPos_Pc_ActlArb': 20.0 if self.gas else 0.0}),
       self.pt.make_can_msg('DesiredTorqBrk', 0, {'VehStop_D_Stat': 1 if self.standstill else 0}),
-      self.pt.make_can_msg('BrakeSnData_5', 0, {'StopLamp_B_RqBrk': int(self.stop_lamp)}),
+      self.pt.make_can_msg('PowertrainData_9', 0, {'GrossTrainWeight_M_Est': self.gtw_kg}),
+      *([self.pt.make_can_msg('EngVehicleSpThrottle2', 0, {'Veh_V_RqCcSet': self.rq_set_speed * CV.MS_TO_KPH})]
+        if self.rq_set_speed is not None else []),
       *([self.pt.make_can_msg('Personality_Data_FD1', 0, {'MsgCntrDsplyOp_D_Rq': self.menu[0], 'MsgCntrFeatNoRq': self.menu[1],
                                                          'MsgCntrFeatConfigRq': self.menu[2], 'MsgCntrPersIndex_D_Rq': 3})]
         if self.menu else []),
@@ -354,22 +357,45 @@ class TestFordRadarSilence(unittest.TestCase):
     self.assertFalse(truck.CS.longitudinalLost)
     self.assertTrue(all(lead_in(sent) for sent in steps[::5]))
 
-  def test_stop_lamp(self):
-    # with the stop lamps on, the following term asks for more at the same lead, so the lamp tables place the lead
+  def test_gtw_unavailable(self):
+    # with GrossTrainWeight_M_Est unavailable (>= 25400 kg), the camera switches to its fallback standoff table
     for gap in (1, 2, 3, 4):
       births = {}
-      for lamp in (False, True):
+      for unavailable, gtw_kg in ((False, 2100), (True, 25400)):
         truck = Truck(tron_params(True))
-        truck.gap, truck.stop_lamp = gap, lamp
+        truck.gap, truck.gtw_kg = gap, gtw_kg
         sent = truck.run(slow_down(-1.0), 5)
         assert isinstance(truck.CI.CS, CarState)
-        self.assertIs(truck.CI.CS.stop_lamp, lamp)
-        births[lamp] = detection(sent[0])['CAN_DET_RANGE_01_01']
-        expected = lead_request(-1.0, 20.0, truck.set_speed, None, gap, lamp)
+        self.assertIs(truck.CI.CS.gtw_unavailable, unavailable)
+        births[unavailable] = detection(sent[0])['CAN_DET_RANGE_01_01']
+        expected = lead_request(-1.0, 20.0, truck.set_speed, None, gap, unavailable)
         assert expected is not None
-        self.assertAlmostEqual(expected.range, births[lamp], delta=0.05)
-      # the same command needs the lead further off with the lamps on
+        self.assertAlmostEqual(expected.range, births[unavailable], delta=0.05)
+      # the same command needs the lead further off when gross train weight is unavailable
       self.assertGreater(births[True], births[False] + 0.5, (gap, births))
+
+  def test_acc_set_speed_from_0x202(self):
+    # camera ACC set-speed controller follows Veh_V_RqCcSet (0x202), not cluster Veh_V_DsplyCcSet (0x165)
+    truck = Truck(tron_params(True))
+    truck.set_speed = 20.4  # display set speed (0x165)
+    truck.rq_set_speed = 20.0  # actual requested set speed (0x202), ~0.4 m/s below display
+    truck.run(slow_down(0.0), 5)
+    assert isinstance(truck.CI.CS, CarState)
+    self.assertAlmostEqual(truck.CS.cruiseState.speed, 20.4, delta=0.25)
+    self.assertAlmostEqual(truck.CI.CS.acc_set_speed, 20.0, delta=0.1)
+
+    # TRON 0x202 uses SecOC bytes 8-15 rather than legacy DBC counter/checksum: >5 frames with constant
+    # VehVActlEng_No_Cnt=0 and bad VehVActlEng_No_Cs must keep counter_fail=0 and keep updating acc_set_speed
+    pt_parser = truck.CI.can_parsers[Bus.pt]
+    for i in range(10):
+      rq_kph = (18.0 + 0.2 * i) * CV.MS_TO_KPH
+      addr, dat, bus = truck.pt.make_can_msg('EngVehicleSpThrottle2', 0, {'Veh_V_RqCcSet': rq_kph})
+      raw = bytearray(dat)
+      raw[1] ^= 0xFF
+      raw[2] &= 0x87
+      truck.read([CanData(addr, bytes(raw), bus)])
+    self.assertEqual(0, pt_parser.message_states[0x202].counter_fail)
+    self.assertAlmostEqual(truck.CI.CS.acc_set_speed, 19.8, delta=0.15)
 
   def test_pre_collision_assist_on(self):
     # openpilot doesn't engage with Pre-Collision Assist on

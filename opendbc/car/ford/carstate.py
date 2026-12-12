@@ -49,7 +49,8 @@ class CarState(CarStateBase):
     self.acc_adaptive = False
     self.iacc_on = False
     self.acc_gap = 3
-    self.stop_lamp = False
+    self.gtw_unavailable = False
+    self.acc_set_speed = 0.0
     self.ford_accel = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
@@ -166,9 +167,12 @@ class CarState(CarStateBase):
       self.radar_live = self.radar_live_frames > 0
       self.pca_off = cp_cam.vl["ACCDATA_3"]["FcwMemStat_B_Actl"] == 0
       self.ford_accel = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
-      # the gap setting and the stop lamps pick the lead's tables
+      # the gap setting and gross train weight validity pick the lead's tables; the camera's set-speed controller
+      # tracks Veh_V_RqCcSet (0x202) rather than cluster display speed (0x165)
       self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
-      self.stop_lamp = bool(cp.vl["BrakeSnData_5"]["StopLamp_B_RqBrk"])
+      self.gtw_unavailable = cp.vl["PowertrainData_9"]["GrossTrainWeight_M_Est"] >= 25400
+      rq_set_kph = cp.vl["EngVehicleSpThrottle2"]["Veh_V_RqCcSet"]
+      self.acc_set_speed = rq_set_kph * CV.KPH_TO_MS if 0.0 < rq_set_kph < 255.0 else ret.cruiseState.speed
 
       # automatic emergency braking off for this ignition, asked of the camera as the truck's menu asks it, unless the
       # driver switches it on in the menu (0x3E0 from the gateway, on its way to the camera)
@@ -198,16 +202,21 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
-    # the truck's menu requests come once a second, and only on some trucks; the stop lamps' request twice a second
+    # the truck's menu requests come once a second, and only on some trucks; PowertrainData_9 comes at 1 Hz on some platforms
     pt_msgs = []
     cam_msgs = []
     if CP.flags & FordFlags.TRON:
       pt_msgs.append(("Personality_Data_FD1", float('nan')))
       cam_msgs.append(("IPMA_Data2", float('nan')))
       if CP.flags & FordFlags.RADAR_SILENCE:
-        pt_msgs.append(("BrakeSnData_5", float('nan')))
+        pt_msgs += [("PowertrainData_9", float('nan')), ("EngVehicleSpThrottle2", float('nan'))]
+    pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main)
+    if 0x202 in pt_parser.message_states:
+      # TRON 0x202 (EngVehicleSpThrottle2) uses SecOC bytes 8-15 rather than the legacy DBC counter/checksum
+      pt_parser.message_states[0x202].ignore_counter = True
+      pt_parser.message_states[0x202].ignore_checksum = True
     parsers = {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main),
+      Bus.pt: pt_parser,
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, CanBus(CP).camera),
     }
     if CP.flags & FordFlags.RADAR_SILENCE:
