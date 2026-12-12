@@ -329,11 +329,7 @@ class TestHondaNidecPcmHybridSafety(TestHondaNidecPcmAltSafety):
     Covers the Honda Nidec safety mode with alt SCM messages and hybrid brake
   """
 
-  def setUp(self):
-    self.packer = CANPackerSafety("acura_ilx_2016_can_generated")
-    self.safety = libsafety_py.libsafety
-    self.safety.set_safety_hooks(CarParams.SafetyModel.hondaNidec, HondaSafetyFlags.NIDEC_ALT | HondaSafetyFlags.NIDEC_HYBRID)
-    self.safety.init_tests()
+  SAFETY_PARAM = HondaSafetyFlags.NIDEC_ALT | HondaSafetyFlags.NIDEC_HYBRID
 
   def _send_brake_msg(self, brake, aeb_req=0, bus=0):
     values = {"COMPUTER_BRAKE_HYBRID": brake, "AEB_REQ_1": aeb_req}
