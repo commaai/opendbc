@@ -228,12 +228,15 @@ typedef safety_config (*safety_hook_init)(uint16_t param);
 typedef void (*rx_hook)(const CANPacket_t *msg);
 typedef bool (*tx_hook)(const CANPacket_t *msg);  // returns true if the message is allowed
 typedef bool (*fwd_hook)(int bus_num, int addr);      // returns true if the message should be blocked from forwarding
+// data holds msg's data and becomes the reply's; returns true to send the reply at once on msg's bus
+typedef bool (*reply_hook)(const CANPacket_t *msg, uint8_t *data);
 
 typedef struct {
   safety_hook_init init;
   rx_hook rx;
   tx_hook tx;
   fwd_hook fwd;
+  reply_hook reply;
   get_checksum_t get_checksum;
   compute_checksum_t compute_checksum;
   get_counter_t get_counter;
@@ -242,6 +245,7 @@ typedef struct {
 
 bool safety_rx_hook(const CANPacket_t *msg);
 bool safety_tx_hook(CANPacket_t *msg);
+bool safety_reply_hook(const CANPacket_t *msg, CANPacket_t *reply);
 bool get_longitudinal_allowed(void);
 
 // provided by the platform (firmware timer driver, or the test harness)
@@ -341,6 +345,18 @@ typedef struct {
   bool volkswagen_resume_button_prev;
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
+
+  // TRON alpha longitudinal: openpilot's lead request in the radar's raw units, Pre-Collision Assist's state
+  bool ford_lead_valid;
+  uint32_t ford_lead_range;
+  uint32_t ford_lead_range_rate;
+  uint32_t ford_lead_azimuth;
+  uint32_t ford_lead_ts;
+  bool ford_pca_off;
+  uint32_t ford_pca_ts;
+  bool ford_aeb_off;        // automatic emergency braking asked off for this ignition
+  bool ford_lead_fallback;  // 0x130..0x133 slot taken in this cycle, so next frame up to 0x134 may carry the lead
+  bool ford_acc_off_sent;   // adaptive cruise was switched off to cancel; restore allowed once cruise is off
 } SafetyState;
 
 typedef struct {
@@ -355,6 +371,8 @@ typedef struct {
   GmHardware gm_hw;
   const LongitudinalLimits *gm_long_limits;
   bool gm_pcm_cruise;
+
+  bool ford_tron_longitudinal;
 
   bool honda_alt_brake_msg;
   bool honda_bosch_long;
