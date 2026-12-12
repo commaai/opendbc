@@ -36,6 +36,9 @@ BS_:
 BU_: EPS ESP_ECU BCM VCU MPC_CAM ADAS_ECU MCU BSD
 
 
+BO_ 85 VEHICLE_STATE: 8 BCM
+ SG_ POWER_STATE : 32|8@1+ (1,0) [0|255] "" MCU
+
 BO_ 287 STEER_MODULE_2: 5 EPS
  SG_ STEER_ANGLE_2 : 0|16@1- (0.1,0) [-780|780] "deg" MCU,ADAS_ECU
  SG_ DRIVER_EPS_TORQUE : 16|8@1+ (1,0) [0|255] "" MCU,ADAS_ECU
@@ -116,6 +119,13 @@ BO_ 790 LKAS_HUD_ADAS: 8 MPC_CAM
  SG_ COUNTER : 52|4@1+ (1,0) [0|15] "" MCU
  SG_ CHECKSUM : 56|8@1+ (1,0) [0|255] "" MCU
 
+BO_ 803 CHARGE_STATE: 8 VCU
+ SG_ CHARGE_STATE : 0|8@1+ (1,0) [0|7] "" MCU
+ SG_ CHARGE_POWER : 16|13@1+ (0.1,-50) [-50|769.5] "kW" MCU
+ SG_ CHARGE_AC : 29|1@1+ (1,0) [0|1] "" MCU
+ SG_ CHARGE_REMAINING_HOURS : 32|8@1+ (1,0) [0|255] "h" MCU
+ SG_ CHARGE_REMAINING_MINUTES : 40|8@1+ (1,0) [0|255] "min" MCU
+
 BO_ 813 ACC_HUD_ADAS: 8 ADAS_ECU
  SG_ SET_SPEED : 0|8@1+ (0.5,0) [0|127.5] "kph" MCU
  SG_ SET_DISTANCE : 12|3@0+ (1,0) [0|7] "" MCU
@@ -165,12 +175,18 @@ BO_ 944 PCM_BUTTONS: 8 MCU
  SG_ COUNTER : 55|4@0+ (1,0) [0|15] "" MCU
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" MCU
 
+BO_ 985 BATTERY_INFO: 8 VCU
+ SG_ INFO_MUX M : 0|8@1+ (1,0) [0|7] "" MCU
+ SG_ RANGE_REMAINING m4 : 8|12@1+ (1,0) [0|4095] "km" MCU
+ SG_ ODOMETER m5 : 8|16@1+ (0.1,0) [0|6553.5] "km" MCU
+
 BO_ 1048 BSD_RADAR: 8 BSD
  SG_ LEFT_APPROACH : 9|2@0+ (1,0) [0|3] "" MCU,ADAS_ECU
  SG_ RIGHT_APPROACH : 11|2@0+ (1,0) [0|3] "" MCU,ADAS_ECU
  SG_ APPROACH : 17|1@0+ (1,0) [0|1] "" MCU,ADAS_ECU
 
 CM_ BO_ 287 "EPS steering wheel angle + driver torque. Validated: angle range plausible, DRIVER_EPS_TORQUE stays near 0 when hands-off.";
+CM_ BO_ 85 "Vehicle power state. POWER_STATE 0x80 = off, 0x82 = on; verified live, 0x82 throughout a drive and 0x80 while parked and charging. Layout from the OVMS BYD Atto 3 module (vehicle_byd_atto3.cpp, 0x055 d[4]).";
 CM_ BO_ 290 "Per-wheel speed from ESP (FL/FR/BL/BR). Scale 0.069 kph/bit, measured against GPS over a 30.3 km drive (see CM_ BO_ 496). Bytes 6-7 (WHEELSPEED_BR) also carry the counter/checksum on the observed firmware, so prefer WHEELSPEED_CLEAN (0x1F0).";
 CM_ BO_ 307 "Turn signal / stalk info. Validated: LEFT_BLINKER and RIGHT_BLINKER transition 0->1 during lane change events.";
 CM_ BO_ 324 "Speed as shown on the instrument cluster, whole kph. Reads ~6% above true speed (the usual speedometer bias) and is 0 whenever WHEELSPEED_CLEAN is 0. 0x151 carries the same byte at a lower rate. Used for vEgoCluster so the UI matches the dash.";
@@ -180,10 +196,14 @@ CM_ BO_ 508 "Column steering torque from EPS.";
 CM_ BO_ 578 "Drivetrain state: gear, brake pressed, raw throttle.";
 CM_ BO_ 660 "Body/meter cluster: doors + seatbelt.";
 CM_ BO_ 790 "LKAS HUD ADAS message from camera. Blocked by panda on bus 2; panda re-injects.";
+CM_ BO_ 803 "AC/DC charging status. Verified live on a Type 2 AC charge: CHARGE_STATE 3, CHARGE_POWER 4.2 kW, CHARGE_AC 1, 12 h 34 min remaining - which matches 4.2 kW refilling the Atto 3's 60 kWh pack from a low state of charge. CHARGE_POWER/AC/REMAINING are only meaningful while CHARGE_STATE is 3; when it is 0 the bytes hold stale values that decode as 359.4 kW. Layout from the OVMS BYD Atto 3 module.";
 CM_ BO_ 813 "ACC HUD ADAS message (cruise set speed, distance, ACC state).";
 CM_ BO_ 814 "ACC acceleration command from ADAS ECU. Blocked by panda on bus 2 when OP longitudinal active.";
 CM_ BO_ 834 "Gas/brake pedal percentages.";
 CM_ BO_ 944 "Steering-wheel cruise control buttons.";
+CM_ BO_ 985 "Multiplexed battery/trip info, keyed on INFO_MUX. Mux 4 and 5 are decoded; 1, 2, 3, 6 and 7 are not identified. Verified over a 197.4 km drive: ODOMETER went 5808.3 -> 6005.7 km (= 197.4 km) and RANGE_REMAINING fell 339 -> 50 km, then rose again on charge. ODOMETER is only 16 bits at 0.1 km, so it wraps at 6553.5 km. The pack's state of charge is NOT broadcast anywhere on the bus - the car only answers for it over UDS (ReadDataByIdentifier 0x0005 to 0x7E7), so RANGE_REMAINING is the closest broadcast proxy. opendbc's CANParser does not honour DBC multiplexing - it decodes every signal of the message whatever INFO_MUX says - so a consumer has to read INFO_MUX itself and ignore the field that does not belong to the current mux. Layout from the OVMS BYD Atto 3 module.";
+VAL_ 85 POWER_STATE 128 "OFF" 130 "ON";
+VAL_ 803 CHARGE_STATE 0 "NOT_CHARGING" 2 "STARTING" 3 "CHARGING" 7 "SCHEDULED";
 VAL_ 508 TORQUE_TEMP_FAILED 1 "TooLarge" 2 "TooFast" 3 "Both";
 VAL_ 578 GEAR 4 "D" 2 "R" 3 "N" 1 "P";
 VAL_ 790 AUTO_LIGHT 1 "OFF" 2 "ON";
