@@ -373,7 +373,7 @@ class TestToyotaLongitudinal(unittest.TestCase):
       CI.CS.out.gasPressed = gas_pressed
       CI.CS.pcm_acc_status = 8
       CI.CS.pcm_neutral_force = -200.0
-      # During override ACCEL_CMD jumps to 0 while PCM down-slews ACCEL_NET slowly (would snap pcm_addition high if unslewed)
+      # During override ACCEL_CMD jumps to 0 while PCM down-slews ACCEL_NET slowly (would snap pcm_offset high if unslewed)
       CI.CS.pcm_accel_net = 1.5 if k < 10 else max(1.5 - 0.12 * (k - 9), 0.1)
       CI.CS.pcm_acc_braking = False
       CC = CarControl()
@@ -393,7 +393,7 @@ class TestToyotaLongitudinal(unittest.TestCase):
       elif k == 15:
         assert act.accel > 1.0, act.accel
 
-    # Gas override starting from negative pcm_addition (< no-brake floor) must still track readback upward (no deadlock)
+    # Gas override starting from negative pcm_offset (< no-brake floor) must still track readback upward (no deadlock)
     CI2 = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
     t = 0
     for k in range(35):
@@ -414,7 +414,7 @@ class TestToyotaLongitudinal(unittest.TestCase):
       for _ in range(3):
         CI2.apply(CC.as_reader(), t)
         t += 10_000_000
-    # On release, command must not surge from stale negative pcm_addition
+    # On release, command must not surge from stale negative pcm_offset
     CI2.CS.out.gasPressed = False
     CC.longActive = True
     CC.actuators.accel = 0.2

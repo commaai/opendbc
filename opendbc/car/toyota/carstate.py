@@ -65,18 +65,17 @@ class CarState(CarStateBase):
     cp_acc = cp_cam if (self.CP.flags & ToyotaFlags.TSS2) and not (self.CP.flags & ToyotaFlags.RADAR_ACC) else cp
 
     if self.CP.openpilotLongitudinalControl:
-      if self.CP.flags & ToyotaFlags.SECOC.value:
-        self.pcm_accel_net = cp.vl["PCM_CRUISE_3"]["ACCEL_NET"]
-        self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE_3"]["ACC_BRAKING"])
-        self.pcm_cruise_active = bool(cp.vl["PCM_CRUISE_3"]["CRUISE_ACTIVE"])
-      else:
-        self.pcm_accel_net = cp.vl["PCM_CRUISE"]["ACCEL_NET"]
+      is_secoc = bool(self.CP.flags & ToyotaFlags.SECOC.value)
+      pcm_msg = cp.vl["PCM_CRUISE_3" if is_secoc else "PCM_CRUISE"]
+      self.pcm_accel_net = pcm_msg["ACCEL_NET"]
+      self.pcm_acc_braking = bool(pcm_msg["ACC_BRAKING"])
+      self.pcm_cruise_active = bool(pcm_msg["CRUISE_ACTIVE"])
+      if not is_secoc:
         # Non-SecOC, non-Mirai TSS2 hybrids broadcast NEUTRAL_FORCE on 0x2C9 (including non-TNGA hybrids where 0x1D2 is 0)
         if (self.CP.flags & ToyotaFlags.TSS2) and (self.CP.flags & ToyotaFlags.HYBRID.value) and self.CP.carFingerprint != CAR.TOYOTA_MIRAI:
           self.pcm_neutral_force = cp.vl["DRIVE_FORCE_HYBRID"]["NEUTRAL_FORCE"]
         else:
           self.pcm_neutral_force = cp.vl["PCM_CRUISE"]["NEUTRAL_FORCE"]
-        self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE"]["ACC_BRAKING"])
       self.gvc = cp.vl["VSC1S07"]["GVC"]
 
     ret.doorOpen = any([cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FR"],
