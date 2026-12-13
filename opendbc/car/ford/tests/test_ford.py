@@ -7,7 +7,7 @@ from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.interface import CarInterface
-from opendbc.car.ford.lead import AZIMUTH_MIN_SPEED, LOST_LEAD_ARMING_FRAMES, MAX_AZIMUTH, MAX_AZIMUTH_RATE, MIN_RANGE, arc_range, \
+from opendbc.car.ford.lead import ARC_RANGE_RATE, AZIMUTH_MIN_SPEED, LOST_LEAD_ARMING_FRAMES, MAX_AZIMUTH, MAX_AZIMUTH_RATE, MIN_RANGE, arc_range, \
   lead_azimuth, lead_request
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
@@ -283,17 +283,22 @@ class TestFordTronLeadPath(unittest.TestCase):
     # a bend gentle enough leaves the range alone, straight ahead (orient 0) too
     for rng, v_ego, yaw_rate, orient in ((40.0, 20.0, 0.0, -1), (40.0, 20.0, 0.3, -1), (20.0, 10.0, 0.3, 1), (60.0, 10.0, 0.3, 0)):
       self.assertEqual(rng, arc_range(rng, v_ego, yaw_rate, orient))
-    # 3 m/s^2 lateral at 10 m/s: the lead comes in onto the arc, at the edge of the clamp
+    # 3 m/s^2 lateral at 10 m/s: the lead comes in onto the arc, at the edge of the clamp, ARC_RANGE_RATE faster at most
+    on_arc = MAX_AZIMUTH / (0.5 * 0.3 / 10.0)
+    step = ARC_RANGE_RATE * DT_CTRL
     for yaw_rate in (0.3, -0.3):
       for orient in (-1, 1):
-        rng = arc_range(40.0, 10.0, yaw_rate, orient)
-        self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.3 / 10.0), rng)
-        self.assertAlmostEqual(MAX_AZIMUTH, abs(lead_azimuth(rng, 10.0, yaw_rate, orient)))
+        self.assertAlmostEqual(40.0 - step, arc_range(40.0, 10.0, yaw_rate, orient))
+        self.assertAlmostEqual(on_arc, arc_range(on_arc + step / 2, 10.0, yaw_rate, orient))
+        rng = 40.0
+        for _ in range(round(10.0 / DT_CTRL)):
+          rng = arc_range(rng, 10.0, yaw_rate, orient)
+        self.assertAlmostEqual(on_arc, rng)
         self.assertAlmostEqual(-orient * yaw_rate / 0.3 * MAX_AZIMUTH, lead_azimuth(rng, 10.0, yaw_rate, orient))
-    # no nearer than MIN_RANGE, turning hard at walking pace
-    self.assertEqual(MIN_RANGE, arc_range(20.0, 0.5, 0.6, -1))
-    # below AZIMUTH_MIN_SPEED the curvature is taken at that speed, as lead_azimuth takes it
-    self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.1 / AZIMUTH_MIN_SPEED), arc_range(20.0, 0.5, 0.1, -1))
+    # no nearer than MIN_RANGE; below AZIMUTH_MIN_SPEED the curvature is taken at that speed, as lead_azimuth takes it
+    self.assertEqual(MIN_RANGE, arc_range(MIN_RANGE + step / 2, 0.5, 0.6, -1))
+    slow_arc = MAX_AZIMUTH / (0.5 * 0.1 / AZIMUTH_MIN_SPEED)
+    self.assertAlmostEqual(slow_arc, arc_range(slow_arc + step / 2, 0.5, 0.1, -1))
 
   def test_azimuth_rate(self):
     step = MAX_AZIMUTH_RATE * DT_CTRL
@@ -338,7 +343,7 @@ class TestFordTronLeadPath(unittest.TestCase):
     sent_lead = {}
     for yaw_rate in (0.0, 0.4):
       CI, packer = self._tron_long()
-      for i in range(50):
+      for i in range(400):
         frames = [
           packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": 10.0 * CV.MS_TO_KPH}),
           packer.make_can_msg("Yaw_Data_FD1", 0, {"VehYaw_W_Actl": yaw_rate}),
