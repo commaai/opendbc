@@ -8,8 +8,8 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import AEB_OFF_READY, AEB_OFF_START, CarState
 from opendbc.car.ford.interface import CarInterface
-from opendbc.car.ford.lead import AZIMUTH_MIN_SPEED, BIRTH_SPEED, LOST_LEAD_ARMING_FRAMES, MAX_AZIMUTH, MAX_AZIMUTH_RATE, MIN_RANGE, \
-  Lead, LeadBias, arc_range, follow_accel, following, lead_azimuth, lead_request
+from opendbc.car.ford.lead import AZIMUTH_MIN_SPEED, BIRTH_SPEED, DOB_MAX, LOST_LEAD_ARMING_FRAMES, MAX_AZIMUTH, MAX_AZIMUTH_RATE, \
+  MIN_RANGE, Lead, LeadBias, LostLead, arc_range, follow_accel, following, lead_azimuth, lead_request, set_speed_accel
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, RADAR_ORIENT, get_platform_codes, match_fw_to_car_fuzzy
@@ -492,3 +492,31 @@ class TestFordTronLeadPath(unittest.TestCase):
     self.assertAlmostEqual(-5.0, ford_accel(-5.0, -5.0, brk_tot=0.25))
     # braking: the brake request
     self.assertAlmostEqual(-2.0, ford_accel(0.6, -4.985, brk_tot=-2.0, brk_decel=True), places=2)
+
+  def test_hybrid_offset_and_lost_lead(self):
+    # Ford asking a steady offset above the lead it is sent (a hybrid's pre-compensation): the lead placement takes the
+    # DOB's bias, so LostLead on the raw request neither trips on the offset nor loses a dropped lead behind it. Running
+    # LostLead on the request minus the bias would count the offset twice and hide the drop
+    def run(offset, accel=0.0, drop_at=None, surge=0.72, v_ego=20.0, v_cruise=25.0, gap=3):
+      dob, lost_lead = LeadBias(), LostLead()
+      lead, ford_accel, bias = None, 0.0, 0.0
+      for i in range(round(12.0 / DT_CTRL)):
+        bias = dob.update(lead, accel, ford_accel, v_ego, v_cruise, gap, True)
+        lead = lead_request(accel, v_ego, v_cruise, lead, gap, False, True, bias)
+        assert lead is not None
+        if drop_at is not None and i * DT_CTRL >= drop_at:
+          ford_accel = surge  # the lead dropped: cruise resumes toward its set speed (+0.72 m/s^2 on the dense highway)
+        else:
+          ford_accel = min(follow_accel(lead.range, -lead.range_rate, following(v_ego, gap)), set_speed_accel(v_ego, v_cruise)) + offset
+        if lost_lead.update(True, accel, ford_accel, v_ego, v_cruise):
+          return i * DT_CTRL, bias
+      return None, bias
+
+    for offset in (0.0, 0.3, 0.64, DOB_MAX):
+      with self.subTest(offset=offset):
+        fired, bias = run(offset)
+        self.assertIsNone(fired)
+        self.assertAlmostEqual(offset, bias, delta=0.01)
+        # a drop at 8 s is caught within a second, within half of one while openpilot asks to slow
+        self.assertAlmostEqual(9.0, run(offset, drop_at=8.0)[0], delta=0.02)
+        self.assertAlmostEqual(8.5, run(offset, accel=-0.5, drop_at=8.0)[0], delta=0.02)
