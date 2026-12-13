@@ -333,7 +333,7 @@ class TestFordRadarSilence(unittest.TestCase):
       truck = Truck(tron_params(True))
       truck.speed = 8.0
       yaw = CanData(*truck.pt.make_can_msg('Yaw_Data_FD1', 0, {'VehYaw_W_Actl': yaw_rate}))
-      for _ in range(50):
+      for _ in range(400):
         sent = truck.step(slow_down(), truck.car_frames() + truck.camera_pair() + [yaw])
       det = detection(sent)
       sent_lead[yaw_rate] = (det['CAN_DET_RANGE_01_01'], det['CAN_DET_AZIMUTH_01_01'], truck.CS.yawRate, truck.CS.vEgo)

@@ -4,7 +4,7 @@ import numpy as np
 
 from opendbc.car import DT_CTRL
 from opendbc.car.ford.lead import (
-  AZIMUTH_MIN_SPEED, BIRTH_HOLD, BIRTH_SPEED, DISENGAGED_BIRTH_SPEED, DOB_MAX, FAR_RANGE, FOLLOW_CLOSING_BP,
+  ARC_RANGE_RATE, AZIMUTH_MIN_SPEED, BIRTH_HOLD, BIRTH_SPEED, DISENGAGED_BIRTH_SPEED, DOB_MAX, FAR_RANGE, FOLLOW_CLOSING_BP,
   FOLLOW_RANGE_BP, FOLLOW_SPEED_BP, FOLLOW_TABLE, GAP, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_DELAY_FRAMES,
   LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN, MAX_AZIMUTH, MAX_AZIMUTH_RATE, MIN_RANGE, PARK_HOLD_MARGIN, PARK_HOLD_MAX_OPENING,
   PARK_MAX_CLOSING, PARK_MARGIN, PULL_AWAY_SPEED, RANGE_RATE_OPEN_STEP, RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL,
@@ -230,7 +230,7 @@ class TestFordLead(unittest.TestCase):
     self.assertAlmostEqual(-0.5 * 0.1 / 10.0 * 20.0, lead_azimuth(20.0, 10.0, 0.1, orient=1), places=6)
     self.assertEqual(0.0, lead_azimuth(20.0, 10.0, 0.1, orient=0))
     # speed floor and safety azimuth clip
-    self.assertAlmostEqual(0.5 * 0.1 / AZIMUTH_MIN_SPEED * 10.0, lead_azimuth(10.0, 1.0, 0.1), places=6)
+    self.assertAlmostEqual(0.5 * 0.1 / AZIMUTH_MIN_SPEED * 9.0, lead_azimuth(9.0, 1.0, 0.1), places=6)
     self.assertEqual(MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=-1))
     self.assertEqual(-MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=1))
 
@@ -238,15 +238,22 @@ class TestFordLead(unittest.TestCase):
     # a bend gentle enough leaves the range alone, straight ahead (orient 0) too
     for rng, v_ego, yaw_rate, orient in ((40.0, 20.0, 0.0, -1), (40.0, 20.0, 0.3, -1), (20.0, 10.0, 0.3, 1), (60.0, 10.0, 0.3, 0)):
       self.assertEqual(rng, arc_range(rng, v_ego, yaw_rate, orient))
-    # 3 m/s^2 lateral at 10 m/s: the lead comes in onto the arc, at the edge of the clamp
+    # 3 m/s^2 lateral at 10 m/s: the lead comes in onto the arc, at the edge of the clamp, ARC_RANGE_RATE faster at most
+    on_arc = MAX_AZIMUTH / (0.5 * 0.3 / 10.0)
+    step = ARC_RANGE_RATE * DT_CTRL
     for yaw_rate in (0.3, -0.3):
       for orient in (-1, 1):
-        rng = arc_range(40.0, 10.0, yaw_rate, orient)
-        self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.3 / 10.0), rng)
+        self.assertAlmostEqual(40.0 - step, arc_range(40.0, 10.0, yaw_rate, orient))
+        self.assertAlmostEqual(on_arc, arc_range(on_arc + step / 2, 10.0, yaw_rate, orient))
+        rng = 40.0
+        for _ in range(round(10.0 / DT_CTRL)):
+          rng = arc_range(rng, 10.0, yaw_rate, orient)
+        self.assertAlmostEqual(on_arc, rng)
         self.assertAlmostEqual(-orient * yaw_rate / 0.3 * MAX_AZIMUTH, lead_azimuth(rng, 10.0, yaw_rate, orient))
     # no nearer than MIN_RANGE; below AZIMUTH_MIN_SPEED the curvature is taken at that speed, as lead_azimuth takes it
-    self.assertEqual(MIN_RANGE, arc_range(20.0, 0.5, 0.6, -1))
-    self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.1 / AZIMUTH_MIN_SPEED), arc_range(20.0, 0.5, 0.1, -1))
+    self.assertEqual(MIN_RANGE, arc_range(MIN_RANGE + step / 2, 0.5, 0.6, -1))
+    slow_arc = MAX_AZIMUTH / (0.5 * 0.1 / AZIMUTH_MIN_SPEED)
+    self.assertAlmostEqual(slow_arc, arc_range(slow_arc + step / 2, 0.5, 0.1, -1))
 
   def test_azimuth_rate(self):
     step = MAX_AZIMUTH_RATE * DT_CTRL
