@@ -1,10 +1,9 @@
-import re
 from dataclasses import dataclass, field
 
 from opendbc.car import Bus, CanBusBase, CarSpecs, DbcDict, PlatformConfig, Platforms
 from opendbc.car.structs import CarParams
 from opendbc.car.docs_definitions import CarHarness, CarDocs, CarParts
-from opendbc.car.fw_query_definitions import FwQueryConfig, LiveFwVersions, OfflineFwVersions, Request, StdQueries
+from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
 
 Ecu = CarParams.Ecu
 
@@ -91,28 +90,6 @@ class CAR(Platforms):
 # camera: 01 01 06 00 06 20 00 03 20 00 00 01 00 26
 FW_VERSION_REGEX = br"\x01\x01[\x00-\xff]{10}\x00[\x00-\xff]"
 
-EPS_ADDR = (0x18da30f1, None)
-ABS_ADDR = (0x18da28f1, None)
-CAMERA_ADDR = (0x18da31f1, None)
-
-
-def match_fw_to_car_fuzzy(live_fw_versions: LiveFwVersions, vin: str, offline_fw_versions: OfflineFwVersions) -> set[str]:
-  """Allows an unseen ABS version, as long as the EPS and camera versions are known and the ABS response is well-formed.
-
-  EPS and camera versions must always be known: EPS is the ECU we command, and the camera tells vans with ADAS
-  from vans without it. ABS is likely shared with vans that lack ADAS, so it never stands in for either.
-  """
-  live_abs = live_fw_versions.get(ABS_ADDR, set())
-  if any(re.fullmatch(FW_VERSION_REGEX, v) is None for v in live_abs):
-    return set()
-
-  candidates = set()
-  for candidate, fws in offline_fw_versions.items():
-    known = {(addr, sub_addr): set(versions) for (_, addr, sub_addr), versions in fws.items()}
-    if all(live_fw_versions.get(addr, set()) & known.get(addr, set()) for addr in (EPS_ADDR, CAMERA_ADDR)):
-      candidates.add(candidate)
-  return candidates
-
 
 FW_QUERY_CONFIG = FwQueryConfig(
   fw_version_regex=FW_VERSION_REGEX,
@@ -124,17 +101,15 @@ FW_QUERY_CONFIG = FwQueryConfig(
       bus=0,
     ),
   ],
-  # ABS was added after EPS; older logs and occasional missed responses should still match exactly.
-  # The camera stays essential, so a van without the ADAS camera doesn't fingerprint.
-  non_essential_ecus={Ecu.abs: [CAR.RAM_PROMASTER]},
-  # These rank this brand ahead of Honda, so it's queried first. With the OBD lead connected, Honda's bus 1
-  # query reaches the EPS through the gateway, and the EPS then ignores later queries.
+  # Fingerprint on EPS, the ECU we command, and the camera, which tells vans with ADAS from vans without it.
+  # The extra ECUs rank this brand ahead of Honda, so it's queried first. With the OBD lead connected, Honda's
+  # bus 1 query reaches the EPS through the gateway, and the EPS then ignores later queries.
   extra_ecus=[
+    (Ecu.abs, 0x18da28f1, None),
     (Ecu.srs, 0x18dac0f1, None),
     (Ecu.combinationMeter, 0x18da60f1, None),
     (Ecu.engine, 0x18da10f1, None),
   ],
-  match_fw_to_car_fuzzy=match_fw_to_car_fuzzy,
 )
 
 
