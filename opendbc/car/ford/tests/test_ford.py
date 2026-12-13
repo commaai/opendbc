@@ -7,7 +7,8 @@ from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.interface import CarInterface
-from opendbc.car.ford.lead import LOST_LEAD_ARMING_FRAMES, lead_request
+from opendbc.car.ford.lead import AZIMUTH_MIN_SPEED, LOST_LEAD_ARMING_FRAMES, MAX_AZIMUTH, MAX_AZIMUTH_RATE, MIN_RANGE, arc_range, \
+  lead_azimuth, lead_request
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, RADAR_ORIENT, get_platform_codes, match_fw_to_car_fuzzy
@@ -275,3 +276,108 @@ class TestFordTronLong(unittest.TestCase):
     self.assertLess(raw_az[CAR.FORD_EXPEDITION_MK4], raw_az[CAR.FORD_ESCAPE_MK4_5])
     self.assertEqual(raw_az[CAR.FORD_F_150_MK14_5] - raw_az[CAR.FORD_ESCAPE_MK4_5],
                      raw_az[CAR.FORD_ESCAPE_MK4_5] - raw_az[CAR.FORD_EXPEDITION_MK4])
+
+
+class TestFordTronLeadPath(unittest.TestCase):
+  def test_arc_range(self):
+    # a bend gentle enough leaves the range alone, straight ahead (orient 0) too
+    for rng, v_ego, yaw_rate, orient in ((40.0, 20.0, 0.0, -1), (40.0, 20.0, 0.3, -1), (20.0, 10.0, 0.3, 1), (60.0, 10.0, 0.3, 0)):
+      self.assertEqual(rng, arc_range(rng, v_ego, yaw_rate, orient))
+    # 3 m/s^2 lateral at 10 m/s: the lead comes in onto the arc, at the edge of the clamp
+    for yaw_rate in (0.3, -0.3):
+      for orient in (-1, 1):
+        rng = arc_range(40.0, 10.0, yaw_rate, orient)
+        self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.3 / 10.0), rng)
+        self.assertAlmostEqual(MAX_AZIMUTH, abs(lead_azimuth(rng, 10.0, yaw_rate, orient)))
+        self.assertAlmostEqual(-orient * yaw_rate / 0.3 * MAX_AZIMUTH, lead_azimuth(rng, 10.0, yaw_rate, orient))
+    # no nearer than MIN_RANGE, turning hard at walking pace
+    self.assertEqual(MIN_RANGE, arc_range(20.0, 0.5, 0.6, -1))
+    # below AZIMUTH_MIN_SPEED the curvature is taken at that speed, as lead_azimuth takes it
+    self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.1 / AZIMUTH_MIN_SPEED), arc_range(20.0, 0.5, 0.1, -1))
+
+  def test_azimuth_rate(self):
+    step = MAX_AZIMUTH_RATE * DT_CTRL
+    # with no azimuth before (a new lead), as asked
+    self.assertAlmostEqual(0.15, lead_azimuth(40.0, 20.0, 0.15, -1))
+    # within a step of the last, as asked; else a step toward it
+    self.assertAlmostEqual(0.15, lead_azimuth(40.0, 20.0, 0.15, -1, 0.15 - step / 2))
+    self.assertAlmostEqual(0.15, lead_azimuth(40.0, 20.0, 0.15, -1, 0.15 + step / 2))
+    self.assertAlmostEqual(0.0 + step, lead_azimuth(40.0, 20.0, 0.15, -1, 0.0))
+    self.assertAlmostEqual(0.0 - step, lead_azimuth(40.0, 20.0, -0.15, -1, 0.0))
+    self.assertAlmostEqual(MAX_AZIMUTH, lead_azimuth(100.0, 10.0, 0.3, -1, MAX_AZIMUTH))
+
+    # a swerve at 20 m/s (yaw rate +0.15 then -0.15 rad/s, a second each) never moves the lead 41 m out by more than a
+    # step a frame, and it ends where it would without the limit
+    yaw = [0.0] * 50 + [0.15] * 100 + [-0.15] * 100 + [0.0] * 200
+    last = None
+    for y in yaw:
+      az = lead_azimuth(41.0, 20.0, y, -1, last)
+      if last is not None:
+        self.assertLessEqual(abs(az - last), step + 1e-9)
+      last = az
+    self.assertAlmostEqual(0.0, last)
+
+    # a bend of up to 2 m/s^2 lateral built up over 2 s at 10 m/s is followed with no lag
+    last = None
+    for i in range(200):
+      want = lead_azimuth(25.0, 10.0, 0.2 * i / 200, -1)
+      last = lead_azimuth(25.0, 10.0, 0.2 * i / 200, -1, last)
+      self.assertAlmostEqual(want, last)
+
+  def _tron_long(self):
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    CP = CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], True, False, docs=False)
+    return CarInterface(CP), CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
+
+  def test_tight_bend_lead_on_arc(self):
+    # 4 m/s^2 lateral at 10 m/s: the lead sent stays on the arc, inside the clamp, and nearer than straight ahead
+    CI, packer = self._tron_long()
+    cc = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=0.0)).as_reader()
+    sent_lead = {}
+    for yaw_rate in (0.0, 0.4):
+      CI, packer = self._tron_long()
+      for i in range(50):
+        frames = [
+          packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": 10.0 * CV.MS_TO_KPH}),
+          packer.make_can_msg("Yaw_Data_FD1", 0, {"VehYaw_W_Actl": yaw_rate}),
+          packer.make_can_msg("EngBrakeData", 0, {"Veh_V_DsplyCcSet": 25.0 * CV.MS_TO_MPH, "CcStat_D_Actl": 5}),
+          packer.make_can_msg("Cluster_Info1_FD1", 0, {"AccEnbl_B_RqDrv": 1}),
+          packer.make_can_msg("EngVehicleSpThrottle2", 0, {"Veh_V_RqCcSet": 25.0 * CV.MS_TO_KPH}),
+          packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 0, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3}),
+        ]
+        ts = int((i + 1) * DT_CTRL * 1e9)
+        CS = CI.update([(ts, frames)])
+        sent = CI.apply(cc, ts)[1]
+      rng, _, az = struct.unpack(">HHH", next(dat for addr, dat, _ in sent if addr == 0x540)[:6])
+      sent_lead[yaw_rate] = (rng * 0.015625, az * 0.0003834 - 3.1416, CS.yawRate, CS.vEgo)
+    straight, bend = sent_lead[0.0], sent_lead[0.4]
+    self.assertLess(bend[0], straight[0])
+    self.assertLessEqual(abs(bend[1]), MAX_AZIMUTH + 0.0004)
+    # on the arc: half the curvature times the range is the azimuth
+    self.assertAlmostEqual(abs(0.5 * bend[2] / bend[3] * bend[0]), abs(bend[1]), delta=0.002)
+
+  def test_ford_accel(self):
+    CI, packer = self._tron_long()
+
+    def ford_accel(pred: float, rq: float, brk_tot: float = 0.25, brk_decel: bool = False):
+      frames = [packer.make_can_msg("ACCDATA", 2, {"AccPrpl_A_Pred": pred, "AccPrpl_A_Rq": rq, "AccBrkTot_A_Rq": brk_tot,
+                                                   "AccBrkDecel_B_Rq": int(brk_decel)}),
+                packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 0, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3})]
+      ford_accel.ts += int(DT_CTRL * 1e9)
+      CI.update([(ford_accel.ts, frames)])
+      return CI.CS.ford_accel
+    ford_accel.ts = 0
+    ford_accel(0.0, 0.0)  # the first update isn't read
+
+    # F-150: Pred equals Rq, and the lower of the two is taken when they differ
+    self.assertAlmostEqual(0.6, ford_accel(0.6, 0.6))
+    self.assertAlmostEqual(0.4, ford_accel(0.6, 0.4))
+    self.assertAlmostEqual(-0.8, ford_accel(-0.8, 0.3))
+    # Maverick: Rq held at its inactive value while Pred is live; Pred, not the echo of aEgo
+    for pred in (0.6, -0.5, -4.89):
+      self.assertAlmostEqual(pred, ford_accel(pred, -4.985, brk_tot=0.25), places=2)
+    # both inactive: the lower of Pred and the brake request, as before
+    self.assertAlmostEqual(-5.0, ford_accel(-5.0, -5.0, brk_tot=0.25))
+    # braking: the brake request
+    self.assertAlmostEqual(-2.0, ford_accel(0.6, -4.985, brk_tot=-2.0, brk_decel=True), places=2)
