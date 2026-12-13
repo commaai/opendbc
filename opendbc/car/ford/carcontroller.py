@@ -4,7 +4,8 @@ from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, make_tester_present_msg, structs, uds
 from opendbc.car.can_definitions import CanData
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LeadBias, LostLead, lead_azimuth, lead_holds, lead_request, ramp_set_speed
+from opendbc.car.ford.lead import FOLLOW_TABLE, LOW_SPEED, LeadBias, LostLead, arc_range, lead_azimuth, lead_holds, lead_request, \
+  ramp_set_speed
 from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, RADAR_ORIENT, TRON_RADAR_ADDR, TRON_RADAR_DBC
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
@@ -65,6 +66,7 @@ class CarController(CarControllerBase):
     self.clock_index_last = None
     self.lead = None
     self.lead_bias = LeadBias()
+    self.lead_azimuth: float | None = None
     self.lost_lead = LostLead()
     self.lost_lead_cancel = False
     self.aeb_off_sent = False
@@ -233,6 +235,7 @@ class CarController(CarControllerBase):
     if CS.radar_live:
       self.lead = None
       self.lead_bias = LeadBias()
+      self.lead_azimuth = None
       self.v_cruise_ramp = None
       step = self.frame % CarControllerParams.RADAR_SILENCE_STEP
       if CS.out.standstill and not CS.out.cruiseState.enabled and step in (0, 10):
@@ -258,7 +261,12 @@ class CarController(CarControllerBase):
     if (CS.pca_off or aeb_off) and CS.acc_adaptive and CS.acc_gap in FOLLOW_TABLE and not self.lost_lead_cancel:
       lead = lead_request(actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap,
                           not CC.longActive, engaged, bias)
+    if lead is not None:
+      lead = lead._replace(range=arc_range(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient))
     self.lead = lead
+    # every frame, so its rate limit runs at the frame rate; sent once a radar cycle
+    self.lead_azimuth = None if lead is None else lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient,
+                                                               self.lead_azimuth)
 
     # cancel cruise on a lost lead or no lead (emergency braking switched on, no gap setting, too slow for a new
     # one), until it is off: openpilot disengages
@@ -271,7 +279,7 @@ class CarController(CarControllerBase):
     clock_index = CS.radar_clock.get('Clock_Index')
     if CS.radar_pair_seen and clock_index != self.clock_index_last:
       self.clock_index_last = clock_index
-      azimuth = 0.0 if lead is None else lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient)
+      azimuth = 0.0 if self.lead_azimuth is None else self.lead_azimuth
       can_sends.extend(fordcan.create_radar_msgs(self.radar_packer, self.CAN, self.radar_cycle, CS.radar_clock, CS.radar_motion,
                                                  CS.radar_host_motion, lead, azimuth))
       self.radar_cycle += 1

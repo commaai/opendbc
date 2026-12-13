@@ -6,9 +6,9 @@ from opendbc.car import DT_CTRL
 from opendbc.car.ford.lead import (
   AZIMUTH_MIN_SPEED, BIRTH_HOLD, BIRTH_SPEED, DISENGAGED_BIRTH_SPEED, DOB_MAX, FAR_RANGE, FOLLOW_CLOSING_BP,
   FOLLOW_RANGE_BP, FOLLOW_SPEED_BP, FOLLOW_TABLE, GAP, LOST_LEAD_ARMING_FRAMES, LOST_LEAD_DELAY_FRAMES,
-  LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN, MAX_AZIMUTH, PARK_HOLD_MARGIN, PARK_HOLD_MAX_OPENING,
+  LOST_LEAD_FAST_FRAMES, LOST_LEAD_MARGIN, MAX_AZIMUTH, MAX_AZIMUTH_RATE, MIN_RANGE, PARK_HOLD_MARGIN, PARK_HOLD_MAX_OPENING,
   PARK_MAX_CLOSING, PARK_MARGIN, PULL_AWAY_SPEED, RANGE_RATE_OPEN_STEP, RANGE_RATE_STEP, SET_SPEED_RAMP_DECEL,
-  STOP_RANGE, Lead, LeadBias, LostLead, follow_accel, following, interp_rows, lead_azimuth, lead_holds,
+  STOP_RANGE, Lead, LeadBias, LostLead, arc_range, follow_accel, following, interp_rows, lead_azimuth, lead_holds,
   lead_request, ramp_set_speed, set_speed_accel
 )
 
@@ -233,6 +233,74 @@ class TestFordLead(unittest.TestCase):
     self.assertAlmostEqual(0.5 * 0.1 / AZIMUTH_MIN_SPEED * 10.0, lead_azimuth(10.0, 1.0, 0.1), places=6)
     self.assertEqual(MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=-1))
     self.assertEqual(-MAX_AZIMUTH, lead_azimuth(40.0, 8.0, 0.5, orient=1))
+
+  def test_arc_range(self):
+    # a bend gentle enough leaves the range alone, straight ahead (orient 0) too
+    for rng, v_ego, yaw_rate, orient in ((40.0, 20.0, 0.0, -1), (40.0, 20.0, 0.3, -1), (20.0, 10.0, 0.3, 1), (60.0, 10.0, 0.3, 0)):
+      self.assertEqual(rng, arc_range(rng, v_ego, yaw_rate, orient))
+    # 3 m/s^2 lateral at 10 m/s: the lead comes in onto the arc, at the edge of the clamp
+    for yaw_rate in (0.3, -0.3):
+      for orient in (-1, 1):
+        rng = arc_range(40.0, 10.0, yaw_rate, orient)
+        self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.3 / 10.0), rng)
+        self.assertAlmostEqual(-orient * yaw_rate / 0.3 * MAX_AZIMUTH, lead_azimuth(rng, 10.0, yaw_rate, orient))
+    # no nearer than MIN_RANGE; below AZIMUTH_MIN_SPEED the curvature is taken at that speed, as lead_azimuth takes it
+    self.assertEqual(MIN_RANGE, arc_range(20.0, 0.5, 0.6, -1))
+    self.assertAlmostEqual(MAX_AZIMUTH / (0.5 * 0.1 / AZIMUTH_MIN_SPEED), arc_range(20.0, 0.5, 0.1, -1))
+
+  def test_azimuth_rate(self):
+    step = MAX_AZIMUTH_RATE * DT_CTRL
+    # with no azimuth before (a new lead), as asked; within a step of the last, as asked; else a step toward it
+    self.assertAlmostEqual(0.15, lead_azimuth(40.0, 20.0, 0.15, -1))
+    self.assertAlmostEqual(0.15, lead_azimuth(40.0, 20.0, 0.15, -1, 0.15 - step / 2))
+    self.assertAlmostEqual(0.15, lead_azimuth(40.0, 20.0, 0.15, -1, 0.15 + step / 2))
+    self.assertAlmostEqual(step, lead_azimuth(40.0, 20.0, 0.15, -1, 0.0))
+    self.assertAlmostEqual(-step, lead_azimuth(40.0, 20.0, -0.15, -1, 0.0))
+    self.assertAlmostEqual(MAX_AZIMUTH, lead_azimuth(100.0, 10.0, 0.3, -1, MAX_AZIMUTH))
+
+    # a swerve at 20 m/s (yaw rate +0.15 then -0.15 rad/s, a second each) never moves the lead 41 m out by more than a
+    # step a frame, and it ends where it would without the limit
+    last = None
+    for y in [0.0] * 50 + [0.15] * 100 + [-0.15] * 100 + [0.0] * 200:
+      az = lead_azimuth(41.0, 20.0, y, -1, last)
+      if last is not None:
+        self.assertLessEqual(abs(az - last), step + 1e-9)
+      last = az
+    self.assertAlmostEqual(0.0, last)
+
+    # a bend of up to 2 m/s^2 lateral built up over 2 s at 10 m/s is followed with no lag
+    last = None
+    for i in range(200):
+      last = lead_azimuth(25.0, 10.0, 0.2 * i / 200, -1, last)
+      self.assertAlmostEqual(lead_azimuth(25.0, 10.0, 0.2 * i / 200, -1), last)
+
+  def test_hybrid_offset_and_lost_lead(self):
+    # Ford asking a steady offset above the lead it is sent (a hybrid's pre-compensation): the lead placement takes the
+    # DOB's bias, so LostLead on the raw request neither trips on the offset nor loses a dropped lead behind it. Running
+    # LostLead on the request minus the bias would count the offset twice and hide the drop
+    def run(offset, accel=0.0, drop_at=None, surge=0.72, v_ego=20.0, v_cruise=25.0, gap=3):
+      dob, lost_lead = LeadBias(), LostLead()
+      lead, ford_accel, bias = None, 0.0, 0.0
+      for i in range(round(12.0 / DT_CTRL)):
+        bias = dob.update(lead, accel, ford_accel, v_ego, v_cruise, gap, True)
+        lead = lead_request(accel, v_ego, v_cruise, lead, gap, False, True, bias)
+        assert lead is not None
+        if drop_at is not None and i * DT_CTRL >= drop_at:
+          ford_accel = surge  # the lead dropped: cruise resumes toward its set speed (+0.72 m/s^2 on the dense highway)
+        else:
+          ford_accel = min(follow_accel(lead.range, -lead.range_rate, following(v_ego, gap)), set_speed_accel(v_ego, v_cruise)) + offset
+        if lost_lead.update(True, accel, ford_accel, v_ego, v_cruise):
+          return i * DT_CTRL, bias
+      return None, bias
+
+    for offset in (0.0, 0.3, 0.64, DOB_MAX):
+      with self.subTest(offset=offset):
+        fired, bias = run(offset)
+        self.assertIsNone(fired)
+        self.assertAlmostEqual(offset, bias, delta=0.01)
+        # a drop at 8 s is caught within a second, within half of one while openpilot asks to slow
+        self.assertAlmostEqual(9.0, run(offset, drop_at=8.0)[0], delta=0.02)
+        self.assertAlmostEqual(8.5, run(offset, accel=-0.5, drop_at=8.0)[0], delta=0.02)
 
   def test_stale_parked_lead_rebirth(self):
     # slowing disengaged below LOW_SPEED behind a far settled parked lead immediately re-births closer (0 ms silence)

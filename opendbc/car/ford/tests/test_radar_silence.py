@@ -326,6 +326,41 @@ class TestFordRadarSilence(unittest.TestCase):
         raw = int.from_bytes(next(msg.dat for msg in sent if msg.address == 0x120)[5:7], 'big') >> 2
         self.assertTrue(7673 <= raw <= 8715, raw)
 
+  def test_tight_bend_lead_on_arc(self):
+    # 4 m/s^2 lateral at 8 m/s: the lead sent stays on the arc, inside the clamp, and nearer than straight ahead
+    sent_lead = {}
+    for yaw_rate in (0.0, 0.5):
+      truck = Truck(tron_params(True))
+      truck.speed = 8.0
+      yaw = CanData(*truck.pt.make_can_msg('Yaw_Data_FD1', 0, {'VehYaw_W_Actl': yaw_rate}))
+      for _ in range(50):
+        sent = truck.step(slow_down(), truck.car_frames() + truck.camera_pair() + [yaw])
+      det = detection(sent)
+      sent_lead[yaw_rate] = (det['CAN_DET_RANGE_01_01'], det['CAN_DET_AZIMUTH_01_01'], truck.CS.yawRate, truck.CS.vEgo)
+    straight, bend = sent_lead[0.0], sent_lead[0.5]
+    self.assertLess(bend[0], straight[0])
+    self.assertLessEqual(abs(bend[1]), MAX_AZIMUTH + 0.0004)
+    self.assertAlmostEqual(0.5 * bend[2] / bend[3] * bend[0], bend[1], delta=0.002)
+
+  def test_ford_accel(self):
+    truck = Truck(tron_params(True))
+
+    def ford_accel(pred, rq, brk_tot=0.25, brk_decel=False):
+      accdata = CanData(*truck.pt.make_can_msg('ACCDATA', 2, {'AccPrpl_A_Pred': pred, 'AccPrpl_A_Rq': rq, 'AccBrkTot_A_Rq': brk_tot,
+                                                              'AccBrkDecel_B_Rq': int(brk_decel)}))
+      truck.read([f for f in truck.car_frames() if f.address != 0x186] + [accdata])
+      return truck.CI.CS.ford_accel
+
+    # F-150: Pred equals Rq, and the lower of the two is taken when they differ
+    self.assertAlmostEqual(0.6, ford_accel(0.6, 0.6))
+    self.assertAlmostEqual(0.4, ford_accel(0.6, 0.4))
+    # Maverick: Rq held at its inactive value while Pred is live; Pred, not the echo of aEgo
+    for pred in (0.6, -0.5, -4.89):
+      self.assertAlmostEqual(pred, ford_accel(pred, -4.985), places=2)
+    # both inactive: the lower of Pred and the brake request, as before; braking: the brake request
+    self.assertAlmostEqual(-5.0, ford_accel(-5.0, -5.0))
+    self.assertAlmostEqual(-2.0, ford_accel(0.6, -4.985, brk_tot=-2.0, brk_decel=True), places=2)
+
   def test_platform_radar_orient(self):
     neg = {CAR.FORD_F_150_MK14, CAR.FORD_F_150_MK14_5, CAR.FORD_F_150_LIGHTNING_MK1,
            CAR.FORD_BRONCO_SPORT_MK1, CAR.FORD_MUSTANG_MACH_E_MK1, CAR.FORD_RANGER_MK2}
