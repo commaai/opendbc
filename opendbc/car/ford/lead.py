@@ -237,10 +237,12 @@ STOP_TIME = 1.0  # s
 # the Ford safety mode's bounds
 MIN_RANGE, MAX_RANGE = 2.0, 120.0  # m
 MIN_RANGE_RATE, MAX_RANGE_RATE = -14.5, 5.0  # m/s
-MAX_AZIMUTH = 0.349  # rad, inside the safety mode's +/-0.35 rad clamp
+MAX_AZIMUTH = 0.32  # rad, short of the safety mode's +/-0.35 rad clamp, where the camera drops the lead
 AZIMUTH_MIN_SPEED = 1.5  # m/s, tracks the camera's 1.0 m/s path-curvature cutoff down through tight low-speed turns
 # the lead's azimuth moves at most this fast, so a sudden swing of the yaw rate (a swerve) doesn't jump it sideways
 MAX_AZIMUTH_RATE = 0.25  # rad/s
+# in a tight bend the lead comes in onto the arc at most this much faster than its range rate, so it doesn't jump
+ARC_RANGE_RATE = 4.0  # m/s
 
 # Lost lead: once armed, cruise's request held above openpilot's for LOST_LEAD_FRAMES cancels cruise, and cruise asking
 # for more than LOST_LEAD_FAST_ACCEL (below LOST_LEAD_COAST_SPEED, LOST_LEAD_LOW_SPEED_ACCEL) while openpilot asks to
@@ -388,11 +390,11 @@ def _clip(rng: float, range_rate: float, age: float, v_ego: float) -> Lead:
 
 def arc_range(rng: float, v_ego: float, yaw_rate: float, orient: int = -1) -> float:
   # the farthest range up to rng at which the lead on the truck's own arc stays within MAX_AZIMUTH (no nearer than
-  # MIN_RANGE): in a tight bend the lead comes nearer rather than leaving the arc
+  # MIN_RANGE): in a tight bend the lead comes nearer rather than leaving the arc, ARC_RANGE_RATE faster at most
   half_curvature = 0.5 * abs(orient * yaw_rate) / max(v_ego, AZIMUTH_MIN_SPEED)
   if half_curvature * rng <= MAX_AZIMUTH:
     return rng
-  return max(MAX_AZIMUTH / half_curvature, MIN_RANGE)
+  return max(MAX_AZIMUTH / half_curvature, rng - ARC_RANGE_RATE * DT_CTRL, MIN_RANGE)
 
 
 def lead_azimuth(rng: float, v_ego: float, yaw_rate: float, orient: int = -1, last: float | None = None) -> float:
