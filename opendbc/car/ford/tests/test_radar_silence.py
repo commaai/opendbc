@@ -349,6 +349,7 @@ class TestFordRadarSilence(unittest.TestCase):
       accdata = CanData(*truck.pt.make_can_msg('ACCDATA', 2, {'AccPrpl_A_Pred': pred, 'AccPrpl_A_Rq': rq, 'AccBrkTot_A_Rq': brk_tot,
                                                               'AccBrkDecel_B_Rq': int(brk_decel)}))
       truck.read([f for f in truck.car_frames() if f.address != 0x186] + [accdata])
+      assert isinstance(truck.CI.CS, CarState)
       return truck.CI.CS.ford_accel
 
     # F-150: Pred equals Rq, and the lower of the two is taken when they differ

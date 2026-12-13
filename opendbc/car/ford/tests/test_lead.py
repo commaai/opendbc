@@ -266,6 +266,7 @@ class TestFordLead(unittest.TestCase):
       if last is not None:
         self.assertLessEqual(abs(az - last), step + 1e-9)
       last = az
+    assert last is not None
     self.assertAlmostEqual(0.0, last)
 
     # a bend of up to 2 m/s^2 lateral built up over 2 s at 10 m/s is followed with no lag
