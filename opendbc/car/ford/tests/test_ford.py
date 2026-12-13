@@ -315,6 +315,7 @@ class TestFordTronLeadPath(unittest.TestCase):
       if last is not None:
         self.assertLessEqual(abs(az - last), step + 1e-9)
       last = az
+    assert last is not None
     self.assertAlmostEqual(0.0, last)
 
     # a bend of up to 2 m/s^2 lateral built up over 2 s at 10 m/s is followed with no lag
@@ -359,15 +360,15 @@ class TestFordTronLeadPath(unittest.TestCase):
 
   def test_ford_accel(self):
     CI, packer = self._tron_long()
+    frame = [0]
 
     def ford_accel(pred: float, rq: float, brk_tot: float = 0.25, brk_decel: bool = False):
       frames = [packer.make_can_msg("ACCDATA", 2, {"AccPrpl_A_Pred": pred, "AccPrpl_A_Rq": rq, "AccBrkTot_A_Rq": brk_tot,
                                                    "AccBrkDecel_B_Rq": int(brk_decel)}),
                 packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": 0, "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3})]
-      ford_accel.ts += int(DT_CTRL * 1e9)
-      CI.update([(ford_accel.ts, frames)])
+      frame[0] += 1
+      CI.update([(int(frame[0] * DT_CTRL * 1e9), frames)])
       return CI.CS.ford_accel
-    ford_accel.ts = 0
     ford_accel(0.0, 0.0)  # the first update isn't read
 
     # F-150: Pred equals Rq, and the lower of the two is taken when they differ

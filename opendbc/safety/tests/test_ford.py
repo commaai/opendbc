@@ -739,9 +739,9 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     msg = self._full_radar_msg(MSG_MRR_Detection_021, [self.LEAD[0]] * 6)
     self.assertFalse(self._reply(msg)[0])
 
-  def _starve(self, upto=MSG_MRR_Detection_021):
-    # a cycle with the last slot of 0x130 up to (not including) upto full
-    for addr in range(MSG_MRR_Detection_017, upto):
+  def _starve(self, stop=MSG_MRR_Detection_021):
+    # a cycle with the last slot of 0x130 up to (not including) stop full
+    for addr in range(MSG_MRR_Detection_017, stop):
       self.assertFalse(self._reply(self._radar_msg(addr, slot_taken=True))[0])
 
   def test_lead_replaces_farthest_beyond(self):
