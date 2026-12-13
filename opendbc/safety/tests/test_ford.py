@@ -485,6 +485,17 @@ class TestFordCANFDTronSafety(TestFordCANFDStockSafety):
     dat[LEAD_SLOT] = (dat[LEAD_SLOT] & 0xFE) | int(slot_taken)
     return common.make_msg(bus, addr, dat=bytes(dat[:length]))
 
+  def _full_radar_msg(self, addr: int, ranges, seed: int = 0):
+    # six detections of random bytes with the given raw ranges (None: an empty slot), the rest valid
+    msg = self._radar_msg(addr, seed=seed)
+    for k, rng in enumerate(ranges):
+      o = 9 * k
+      msg[0].data[o] = (msg[0].data[o] & 0xFE) | int(rng is not None)
+      if rng is not None:
+        msg[0].data[o + 3] = (rng >> 6) & 0xFF
+        msg[0].data[o + 4] = ((rng << 2) & 0xFC) | (msg[0].data[o + 4] & 0x03)
+    return msg
+
   def _reply(self, msg):
     reply = libsafety_py.ffi.new("CANPacket_t *")
     send_reply = self.safety.safety_reply_hook(msg, reply)
@@ -576,25 +587,27 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
     self._rx(self._pca_msg(False))
     self.assertTrue(self._tx(self._lead_request_msg(*lead)))
 
-  def _assert_lead_reply(self, msg, send_reply, reply, lead=LEAD):
+  def _assert_lead_reply(self, msg, send_reply, reply, lead=LEAD, slot=5):
     self.assertTrue(send_reply)
     self.assertEqual((reply[0].addr, reply[0].bus, reply[0].data_len_code, reply[0].extended, reply[0].fd),
                      (msg[0].addr, msg[0].bus, msg[0].data_len_code, msg[0].extended, msg[0].fd))
     received, sent = bytes(msg[0].data), bytes(reply[0].data)
+    start = 9 * slot
     # every byte outside the slot is the received one, the slot's unused bits 65-71 too
-    self.assertEqual(received[:LEAD_SLOT], sent[:LEAD_SLOT])
-    self.assertEqual(received[LEAD_SLOT + 9:], sent[LEAD_SLOT + 9:])
-    self.assertEqual(received[LEAD_SLOT + 8] & 0xFE, sent[LEAD_SLOT + 8] & 0xFE)
+    self.assertEqual(received[:start], sent[:start])
+    self.assertEqual(received[start + 9:], sent[start + 9:])
+    self.assertEqual(received[start + 8] & 0xFE, sent[start + 8] & 0xFE)
     # the unnamed bits 57-64 clear
-    self.assertEqual(0, sent[LEAD_SLOT + 7] & 0xFE)
-    self.assertEqual(0, sent[LEAD_SLOT + 8] & 0x01)
+    self.assertEqual(0, sent[start + 7] & 0xFE)
+    self.assertEqual(0, sent[start + 8] & 0x01)
 
     # the slot as the public radar DBC reads it
     n = str(17 + (msg[0].addr - MSG_MRR_Detection_017))
     name = f"MRR_Detection_0{n}"
     parser = CANParser("FORD_CADS_64", [(name, 20)], 1)
     parser.update([(0, [(reply[0].addr, sent[:64], 1)])])
-    det = {k.removeprefix("CAN_").removesuffix(f"_{n}_06"): v for k, v in parser.vl[name].items() if k.endswith(f"_{n}_06")}
+    det = {k.removeprefix("CAN_").removesuffix(f"_{n}_0{slot + 1}"): v for k, v in parser.vl[name].items()
+           if k.endswith(f"_{n}_0{slot + 1}")}
     rng, range_rate, azimuth = lead
     self.assertEqual(det, {
       "DET_VALID_LEVEL": 1, "DET_AMPLITUDE": 6, "SCAN_INDEX_2LSB": 0, "DET_CONFID_AZIMUTH": 0, "DET_ND_TARGET": 0,
@@ -720,12 +733,124 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
       self._assert_lead_reply(msg, *self._reply(msg), lead)
 
   def test_lead_slot_taken(self):
-    # a real detection in the slot is never written
+    # a real detection in the slot is never written, in 0x134 only when nearer than the lead
     self._lead_ready()
-    for addr in range(MSG_MRR_Detection_017, MSG_MRR_Detection_021 + 1):
+    for addr in range(MSG_MRR_Detection_017, MSG_MRR_Detection_021):
       msg = self._radar_msg(addr, slot_taken=True)
       msg[0].data[LEAD_SLOT] = 0x01
       self.assertFalse(self._reply(msg)[0])
+    msg = self._full_radar_msg(MSG_MRR_Detection_021, [self.LEAD[0]] * 6)
+    self.assertFalse(self._reply(msg)[0])
+
+  def _starve(self, upto=MSG_MRR_Detection_021):
+    # a cycle with the last slot of 0x130 up to (not including) upto full
+    for addr in range(MSG_MRR_Detection_017, upto):
+      self.assertFalse(self._reply(self._radar_msg(addr, slot_taken=True))[0])
+
+  def test_lead_replaces_farthest_beyond(self):
+    # all five last slots full: in 0x134 the lead replaces the real detection farthest beyond it
+    rng = self.LEAD[0]
+    for ranges, slot in (([rng + 1, rng, rng - 1, 0, 1, rng], 0),
+                         ([rng, rng + 2, rng + 3, rng + 1, 0x3FFF, rng + 2], 4),
+                         ([0, 0, 0, 0, 0, rng + 1], 5),
+                         ([0x3FFF, 0x3FFF, rng, rng, rng, rng], 0),
+                         ([rng] * 5 + [0x3FFF], 5)):
+      for seed in range(4):
+        with self.subTest(ranges=ranges, seed=seed):
+          self._reset_safety_hooks()
+          self._lead_ready()
+          self._starve()
+          msg = self._full_radar_msg(MSG_MRR_Detection_021, ranges, seed=seed)
+          self._assert_lead_reply(msg, *self._reply(msg), slot=slot)
+
+  def test_lead_never_replaces_nearer(self):
+    # a real detection as near as the lead or nearer is never replaced, whatever its other bits
+    rng = self.LEAD[0]
+    for ranges in ([rng] * 6, [rng - 1] * 6, [0, 1, 2, rng - 64, rng - 1, rng], [rng >> 1] * 6):
+      for seed in range(8):
+        with self.subTest(ranges=ranges, seed=seed):
+          self._reset_safety_hooks()
+          self._lead_ready()
+          self._starve()
+          self.assertFalse(self._reply(self._full_radar_msg(MSG_MRR_Detection_021, ranges, seed=seed))[0])
+
+    # the lead's own range moves the line: the same detection is replaced once the lead is nearer
+    for lead_range, replaced in ((rng - 1, True), (rng, False), (rng + 1, False)):
+      with self.subTest(lead_range=lead_range):
+        self._reset_safety_hooks()
+        self._lead_ready((lead_range, *self.LEAD[1:]))
+        self._starve()
+        msg = self._full_radar_msg(MSG_MRR_Detection_021, [0, 0, rng, 0, 0, 0])
+        send_reply, reply = self._reply(msg)
+        if replaced:
+          self._assert_lead_reply(msg, send_reply, reply, (lead_range, *self.LEAD[1:]), slot=2)
+        else:
+          self.assertFalse(send_reply)
+
+  def test_lead_empty_slot_first(self):
+    # an empty slot in 0x134 takes the lead before any real detection is replaced, the first one when several
+    rng = self.LEAD[0]
+    for ranges, slot in (([0x3FFF, None, 0x3FFF, 0x3FFF, 0x3FFF, 0x3FFF], 1),
+                         ([None, 0, 0, None, 0, 0x3FFF], 0),
+                         ([0, 0, 0, 0, None, rng + 1], 4)):
+      with self.subTest(ranges=ranges):
+        self._reset_safety_hooks()
+        self._lead_ready()
+        self._starve()
+        # an empty slot's range bytes don't matter
+        msg = self._full_radar_msg(MSG_MRR_Detection_021, ranges)
+        msg[0].data[9 * slot + 3] = 0
+        msg[0].data[9 * slot + 4] = 0
+        self._assert_lead_reply(msg, *self._reply(msg), slot=slot)
+
+  def test_lead_replaces_only_in_last_frame(self):
+    # 0x130..0x133 never lose a real detection, even one far beyond the lead: a later frame may have room
+    for addr in range(MSG_MRR_Detection_017, MSG_MRR_Detection_021):
+      with self.subTest(addr=addr):
+        self._reset_safety_hooks()
+        self._lead_ready()
+        self._starve(addr)
+        self.assertFalse(self._reply(self._full_radar_msg(addr, [0x3FFF] * 6))[0])
+    # nor 0x134 when the lead already went out in the cycle, or without a fresh 0x130
+    self._reset_safety_hooks()
+    self._lead_ready()
+    self.assertTrue(self._reply(self._radar_msg(MSG_MRR_Detection_017))[0])
+    self.assertFalse(self._reply(self._full_radar_msg(MSG_MRR_Detection_021, [0x3FFF] * 6))[0])
+    self._reset_safety_hooks()
+    self._lead_ready()
+    self.assertFalse(self._reply(self._full_radar_msg(MSG_MRR_Detection_021, [0x3FFF] * 6))[0])
+    # nor with the lead's other gates closed
+    self._reset_safety_hooks()
+    self._lead_ready()
+    self._starve()
+    self._rx(self._pca_msg(True))
+    self.assertFalse(self._reply(self._full_radar_msg(MSG_MRR_Detection_021, [0x3FFF] * 6))[0])
+
+  def test_lead_range_field(self):
+    # only the 14 range bits are compared: the azimuth confidence bits below them and every other byte don't count
+    rng = self.LEAD[0]
+    for conf in range(4):
+      for other in (0x00, 0xFF):
+        with self.subTest(conf=conf, other=other):
+          self._reset_safety_hooks()
+          self._lead_ready()
+          self._starve()
+          msg = self._full_radar_msg(MSG_MRR_Detection_021, [rng] * 6)
+          for k in range(6):
+            o = 9 * k
+            msg[0].data[o + 4] = (msg[0].data[o + 4] & 0xFC) | conf
+            for b in (1, 2, 5, 6, 7, 8):
+              msg[0].data[o + b] = other
+            msg[0].data[o] = 0x01 | (other & 0xFE)
+          self.assertFalse(self._reply(msg)[0])
+    # one range bit beyond the lead, in the low byte, the high byte or the top bit
+    for ranges, slot in (([rng] * 5 + [rng + 1], 5), ([rng + 64] + [rng] * 5, 0), ([rng] * 2 + [rng | 0x2000] + [rng] * 3, 2)):
+      with self.subTest(ranges=ranges):
+        self._reset_safety_hooks()
+        self._lead_ready()
+        self._starve()
+        msg = self._full_radar_msg(MSG_MRR_Detection_021, ranges)
+        self._assert_lead_reply(msg, *self._reply(msg), slot=slot)
 
   def test_lead_fallback(self):
     self._lead_ready()
@@ -750,8 +875,10 @@ class TestFordCANFDTronLongitudinalSafety(TestFordCANFDTronSafety):
       self.assertFalse(reply_at(a, taken=True))
     self.assertFalse(reply_at(MSG_MRR_Detection_021 + 1))
     self.assertTrue(reply_at(MSG_MRR_Detection_021))
-    # all 0x130..0x134 taken: none reply, and stray 0x131..0x134 without a fresh 0x130 do not reply
-    self.assertEqual([False] * len(addrs), [reply_at(a, taken=True) for a in addrs])
+    # all 0x130..0x134 taken by detections no farther than the lead: none reply, and stray 0x131..0x134 without a
+    # fresh 0x130 do not reply
+    self.assertEqual([False] * (len(addrs) - 1), [reply_at(a, taken=True) for a in addrs[:-1]])
+    self.assertFalse(self._reply(self._full_radar_msg(MSG_MRR_Detection_021, [self.LEAD[0]] * 6))[0])
     for a in addrs[1:]:
       self.assertFalse(reply_at(a))
 

@@ -27,11 +27,16 @@
 #define FORD_RADAR_BUS 1U
 #define FORD_CAM_BUS 2U
 
-// TRON alpha longitudinal: the made-up lead goes in the last of the six 9-byte detections of 0x130..0x134.
+// TRON alpha longitudinal: the made-up lead goes in the last of the six 9-byte detections of 0x130..0x134 (when all
+// five are full, in place of the real detection in 0x134 farthest beyond it).
 // A detection's bytes: 0 valid (bit 0) and amplitude + 64 (bits 1-7); 1-2 range rate << 2 and two flags;
 // 3-4 range << 2 and the azimuth confidence; 5-6 azimuth << 2, CAN_DET_HOST_VEH_CLUTTER and CAN_DET_ND_TARGET;
 // 7 super resolution and unnamed bits; 8 an unnamed flag (bit 0) and unused bits
 #define FORD_LEAD_SLOT 45U
+#define FORD_DETECTIONS 6U
+#define FORD_DET_SIZE 9U
+#define FORD_NO_SLOT 64U
+#define FORD_EMPTY_SLOT_RANK 0x4000U  // above any 14-bit range
 // the lead's bounds in the radar's raw units: range 2 to 120 m (0.015625 m), range rate -14.5 to +5 m/s
 // (0.015625 m/s, offset -128), azimuth within 0.35 rad of straight ahead (0.0003834 rad, offset -3.1416)
 #define FORD_LEAD_MIN_RANGE 128
@@ -205,7 +210,34 @@ static void ford_put_be16(uint8_t *data, uint32_t start, uint32_t value) {
   data[start + 1U] = (uint8_t)(value & 0xFFU);
 }
 
-// TRON alpha longitudinal: the radar's frame with the made-up lead in an empty slot, which the panda sends right after it
+// the byte the made-up lead starts at in the radar's frame, FORD_NO_SLOT for none: the last slot when it is empty. In
+// 0x134, the cycle's last chance, otherwise an empty slot or else the real detection farthest beyond the lead, so no real
+// detection as near as the lead or nearer is ever replaced. Only called after in_radar_range verifies 64 bytes
+static uint32_t ford_lead_slot(const CANPacket_t *msg) {
+  uint32_t slot = FORD_NO_SLOT;
+  if ((msg->data[FORD_LEAD_SLOT] & 0x1U) == 0U) {
+    slot = FORD_LEAD_SLOT;
+  } else if (msg->addr == FORD_MRR_Detection_021) {
+    uint32_t farthest = safety.ford_lead_range;
+    for (uint32_t k = 0U; k < FORD_DETECTIONS; k++) {
+      const uint32_t i = k * FORD_DET_SIZE;
+      // Signals: CAN_DET_VALID_LEVEL and CAN_DET_RANGE of the slot
+      uint32_t rank = ((uint32_t)msg->data[i + 3U] << 6) | ((uint32_t)msg->data[i + 4U] >> 2);
+      if ((msg->data[i] & 0x1U) == 0U) {
+        rank = FORD_EMPTY_SLOT_RANK;
+      }
+      if (rank > farthest) {
+        farthest = rank;
+        slot = i;
+      }
+    }
+  } else {
+    // slot 6 full before the cycle's last frame: the next frame may have room
+  }
+  return slot;
+}
+
+// TRON alpha longitudinal: the radar's frame with the made-up lead in it, which the panda sends right after it
 static bool ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
   const uint32_t FORD_LEAD_REQUEST_TIMEOUT = 100000U;  // us
   const uint32_t FORD_PCA_TIMEOUT = 250000U;           // us, 0x18A comes about every 43 ms with gaps of up to 0.2 s
@@ -217,11 +249,13 @@ static bool ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
     safety.ford_pca_off = false;
   }
 
-  // the lead goes in the first frame of 0x130..0x134 whose last slot is empty, at most once per cycle
+  // the lead goes in the first frame of 0x130..0x134 whose last slot is empty (or, failing that, in 0x134 as
+  // ford_lead_slot allows), at most once per cycle
   const bool in_radar_range = (msg->bus == FORD_RADAR_BUS) && (GET_LEN(msg) == 64U) &&
                               (msg->addr >= FORD_MRR_Detection_017) && (msg->addr <= FORD_MRR_Detection_021);
   // Signal: CAN_DET_VALID_LEVEL of the slot (only read after in_radar_range verifies 64 bytes)
   const bool slot_empty = in_radar_range && ((msg->data[FORD_LEAD_SLOT] & 0x1U) == 0U);
+  const uint32_t slot = in_radar_range ? ford_lead_slot(msg) : FORD_NO_SLOT;
   const bool frame_017 = in_radar_range && (msg->addr == FORD_MRR_Detection_017);
   const bool radar_frame = frame_017 || (in_radar_range && safety.ford_lead_fallback);
   if (frame_017) {
@@ -238,16 +272,16 @@ static bool ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
   // radar keeps seeing the car ahead: the pedal overrides cruise
   const bool parked = safety.ford_lead_range_rate >= FORD_LEAD_STILL_RANGE_RATE;
   const bool lead_allowed = (safety.controls_allowed || parked) && safety_setup.ford_tron_longitudinal &&
-                            (safety.ford_pca_off || safety.ford_aeb_off) && safety.ford_lead_valid && slot_empty &&
+                            (safety.ford_pca_off || safety.ford_aeb_off) && safety.ford_lead_valid && (slot != FORD_NO_SLOT) &&
                             ford_lead_in_bounds(safety.ford_lead_range, safety.ford_lead_range_rate, safety.ford_lead_azimuth);
   if (radar_frame && lead_allowed) {
     send_reply = true;
-    data[FORD_LEAD_SLOT] = (uint8_t)((FORD_LEAD_AMPLITUDE << 1) | 1U);           // valid
-    ford_put_be16(data, FORD_LEAD_SLOT + 1U, safety.ford_lead_range_rate << 2);  // the two flags clear
-    ford_put_be16(data, FORD_LEAD_SLOT + 3U, safety.ford_lead_range << 2);       // azimuth confidence 0, the best
-    ford_put_be16(data, FORD_LEAD_SLOT + 5U, safety.ford_lead_azimuth << 2);     // CAN_DET_HOST_VEH_CLUTTER and CAN_DET_ND_TARGET clear
-    data[FORD_LEAD_SLOT + 7U] = 0U;
-    data[FORD_LEAD_SLOT + 8U] &= 0xFEU;
+    data[slot] = (uint8_t)((FORD_LEAD_AMPLITUDE << 1) | 1U);           // valid
+    ford_put_be16(data, slot + 1U, safety.ford_lead_range_rate << 2);  // the two flags clear
+    ford_put_be16(data, slot + 3U, safety.ford_lead_range << 2);       // azimuth confidence 0, the best
+    ford_put_be16(data, slot + 5U, safety.ford_lead_azimuth << 2);     // CAN_DET_HOST_VEH_CLUTTER and CAN_DET_ND_TARGET clear
+    data[slot + 7U] = 0U;
+    data[slot + 8U] &= 0xFEU;
   }
   return send_reply;
 }

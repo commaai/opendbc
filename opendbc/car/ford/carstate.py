@@ -156,6 +156,9 @@ class CarState(CarStateBase):
         self.ford_accel = acc_brk_tot
       elif acc_prpl_rq > -4.9:
         self.ford_accel = min(acc_prpl_pred, acc_prpl_rq)
+      elif acc_prpl_pred > -4.9:
+        # AccPrpl_A_Rq held at its inactive value while AccPrpl_A_Pred is live, as on the Maverick
+        self.ford_accel = acc_prpl_pred
       else:
         self.ford_accel = min(acc_prpl_pred, acc_brk_tot)
       # the gap setting picks the lead's tables; the camera's set-speed controller tracks Veh_V_RqCcSet (0x202)
