@@ -234,7 +234,7 @@
 |Lexus|ES Hybrid 2019-25|All|[Upstream](#upstream)|
 |Lexus|GS F 2016|All|[Upstream](#upstream)|
 |Lexus|IS 2017-19|All|[Upstream](#upstream)|
-|Lexus|IS 2022-24|All|[Upstream](#upstream)|
+|Lexus|IS 2022-25|All|[Upstream](#upstream)|
 |Lexus|LC 2024-25|All|[Upstream](#upstream)|
 |Lexus|LS 2018|All except Lexus Safety System+ A|[Upstream](#upstream)|
 |Lexus|NS 2022-25|All|[Not compatible](#can-bus-security)|
@@ -334,6 +334,7 @@
 |Toyota|Corolla Cross 2022-25|All|[Not compatible](#can-bus-security)|
 |Toyota|Corolla Cross (Non-US only) 2020-23|All|[Upstream](#upstream)|
 |Toyota|Corolla Cross Hybrid (Non-US only) 2020-22|All|[Upstream](#upstream)|
+|Toyota|Corolla Cross Hybrid (Taiwan only) 2026|All|[Upstream](#upstream)|
 |Toyota|Corolla Hatchback 2019-22|All|[Upstream](#upstream)|
 |Toyota|Corolla Hybrid 2020-22|All|[Upstream](#upstream)|
 |Toyota|Corolla Hybrid (South America only) 2020-23|All|[Upstream](#upstream)|
