@@ -1,10 +1,12 @@
 import numpy as np
 from opendbc.car import Bus, get_safety_config, structs
+from opendbc.car.can_definitions import CanData
 from opendbc.car.carlog import carlog
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.carcontroller import CarController
 from opendbc.car.ford.carstate import CarState
 from opendbc.car.ford.fordcan import CanBus
+from opendbc.car.ford.lead import BIRTH_SPEED, lead_holds
 from opendbc.car.ford.radar_interface import RadarInterface
 from opendbc.car.ford.values import CarControllerParams, DBC, Ecu, FordFlags, RADAR, FordSafetyFlags
 from opendbc.car.interfaces import CarInterfaceBase
@@ -51,8 +53,8 @@ class CarInterface(CarInterfaceBase):
       cfgs.insert(0, get_safety_config(structs.CarParams.SafetyModel.noOutput))
     ret.safetyConfigs = cfgs
 
-    # ACC stays stock on TRON platforms
-    ret.alphaLongitudinalAvailable = ret.radarUnavailable and not ret.flags & FordFlags.TRON
+    # TRON platforms: openpilot drives the truck via a synthetic radar lead while Pre-Collision Assist is off
+    ret.alphaLongitudinalAvailable = ret.radarUnavailable
     if (alpha_long and ret.alphaLongitudinalAvailable) or not ret.radarUnavailable:
       ret.safetyConfigs[-1].safetyParam |= FordSafetyFlags.LONG_CONTROL.value
       ret.openpilotLongitudinalControl = True
@@ -106,4 +108,13 @@ class CarInterface(CarInterfaceBase):
 
     ret.autoResumeSng = ret.minEnableSpeed == -1.
     ret.centerToFront = ret.wheelbase * 0.44
+    return ret
+
+  def update(self, can_packets: list[tuple[int, list[CanData]]]) -> structs.CarState:
+    assert isinstance(self.CC, CarController) and isinstance(self.CS, CarState)
+    ret = super().update(can_packets)
+    ret.longitudinalLost = self.CC.lost_lead_cancel
+    if (self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON and not self.CC.engaged_last and
+        ret.vEgo < BIRTH_SPEED and not lead_holds(self.CC.lead, ret.vEgo, self.CS.acc_gap)):
+      ret.carNotReady = True
     return ret

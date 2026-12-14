@@ -204,6 +204,7 @@ struct CarState {
   lowSpeedAlert @56 :Bool;  # lost steering control due to a dynamic min steering speed
   blockPcmEnable @60 :Bool;  # whether to allow PCM to enable this frame
   carNotReady @61 :Bool;  # car is transiently refusing engagement, used to prevent a fault if engaged
+  longitudinalLost @62 :Bool;  # openpilot can no longer control the car's speed and cruise is canceled: take control
 
   # cruise state
   cruiseState @10 :CruiseState;

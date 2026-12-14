@@ -1,10 +1,17 @@
 import random
 import unittest
 
+from opendbc.can import CANPacker
+from opendbc.car import Bus, DT_CTRL, gen_empty_fingerprint, structs
+from opendbc.car.common.conversions import Conversions as CV
+from opendbc.car.ford.carcontroller import CarController
+from opendbc.car.ford.interface import CarInterface
+from opendbc.car.ford.lead import LOST_LEAD_ARMING_FRAMES
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
-from opendbc.car.ford.values import CAR, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.car.ford.fingerprints import FW_VERSIONS
+from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.testing import fuzzy_test, parameterized
 
 Ecu = CarParams.Ecu
@@ -135,3 +142,68 @@ class TestFordFW(unittest.TestCase):
     live_fw[(0x760, None)] = {b"M1MC-2D053-XX\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}
     candidates = match_fw_to_car_fuzzy(live_fw, '', {expected_fingerprint: offline_fw})
     assert len(candidates) == 0, "Should not match new model year hint"
+
+
+class TestFordTronLong(unittest.TestCase):
+  def test_lead_lifecycle_and_safety_tx(self):
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    CP = CarInterface.get_params(CAR.FORD_F_150_MK14_5, fp, [], True, False, docs=False)
+    self.assertTrue(CP.openpilotLongitudinalControl)
+    packer = CANPacker(DBC[CAR.FORD_F_150_MK14_5][Bus.pt])
+    CI = CarInterface(CP)
+    assert isinstance(CI.CC, CarController)
+
+    def step(CC, idx: int, *, speed: float = 20.0, cruise: int = 5, pca_on: bool = False, ford_accel: float = -1.5, brake: bool = False):
+      frames = [
+        packer.make_can_msg("BrakeSysFeatures", 0, {"Veh_V_ActlBrk": speed * CV.MS_TO_KPH}),
+        packer.make_can_msg("EngBrakeData", 0, {"Veh_V_DsplyCcSet": 25.0 * CV.MS_TO_MPH, "CcStat_D_Actl": cruise,
+                                                "BpedDrvAppl_D_Actl": 2 if brake else 1}),
+        packer.make_can_msg("Cluster_Info1_FD1", 0, {"AccEnbl_B_RqDrv": 1}),
+        packer.make_can_msg("EngVehicleSpThrottle2", 0, {"Veh_V_RqCcSet": 25.0 * CV.MS_TO_KPH}),
+        packer.make_can_msg("ACCDATA", 2, {"AccPrpl_A_Pred": ford_accel, "AccPrpl_A_Rq": ford_accel}),
+        packer.make_can_msg("ACCDATA_3", 2, {"FcwMemStat_B_Actl": int(pca_on), "AccMemEnbl_B_RqDrv": 1, "AccTGap_D_Dsply": 3}),
+      ]
+      ts = int((idx + 1) * DT_CTRL * 1e9)
+      return CI.update([(ts, frames)]), CI.apply(CC, ts)[1]
+
+    # PCA on or low speed without a held lead blocks engagement (including on the cruise rising edge)
+    CS, _ = step(structs.CarControl().as_reader(), 0, cruise=3, pca_on=True)
+    self.assertTrue(CS.carNotReady)
+    CS, sent = step(structs.CarControl().as_reader(), 1, speed=5.0, cruise=5)
+    self.assertTrue(CS.carNotReady)
+    self.assertEqual([], [m for m in sent if m[0] == 0x540])
+    # Held parked lead survives 1-frame CC.enabled lag on low-speed cruise rising edge, then engages cleanly
+    for idx in range(2, 202):
+      step(structs.CarControl().as_reader(), idx, speed=5.0, cruise=3)
+    self.assertIsNotNone(CI.CC.lead)
+    CS, sent = step(structs.CarControl().as_reader(), 202, speed=5.0, cruise=5)
+    self.assertFalse(CS.carNotReady)
+    self.assertEqual([], [m for m in sent if m[0] == 0x540])
+    self.assertIsNotNone(CI.CC.lead)
+    slow_cc = structs.CarControl(enabled=True, longActive=True, actuators=structs.CarControl.Actuators(accel=-1.5)).as_reader()
+    _, sent = step(slow_cc, 203, speed=5.0, cruise=5)
+    self.assertEqual(1, len([m for m in sent if m[0] == 0x540]))
+    self.assertFalse(CI.CC.lost_lead_cancel)
+
+    safety = libsafety_py.libsafety
+    safety.set_safety_hooks(CP.safetyConfigs[-1].safetyModel.raw, CP.safetyConfigs[-1].safetyParam)
+    safety.set_controls_allowed(True)
+    # Brake press during active control suppresses 0x540 without latching longitudinalLost
+    step(slow_cc, 204, ford_accel=-1.5)
+    _, sent = step(slow_cc, 205, brake=True)
+    self.assertFalse(CI.CC.lost_lead_cancel)
+    self.assertEqual([], [m for m in sent if m[0] == 0x540])
+    for i in range(206, 206 + LOST_LEAD_ARMING_FRAMES + 4):
+      CS, sent = step(slow_cc, i, ford_accel=-1.5)
+      lead_msgs = [m for m in sent if m[0] == 0x540]
+      self.assertEqual(1, len(lead_msgs))
+      pkt = libsafety_py.make_CANPacket(lead_msgs[0][0], lead_msgs[0][2], lead_msgs[0][1])
+      self.assertTrue(safety.safety_tx_hook(pkt))
+    self.assertFalse(CS.longitudinalLost)
+
+    # Ford accelerating while openpilot asks to slow triggers longitudinalLost and cancels cruise
+    for i in range(206 + LOST_LEAD_ARMING_FRAMES + 4, 206 + LOST_LEAD_ARMING_FRAMES + 64):
+      CS, sent = step(slow_cc, i, ford_accel=1.0)
+    self.assertTrue(CS.longitudinalLost)
+    self.assertTrue(any(m[0] == 0x083 for m in sent))

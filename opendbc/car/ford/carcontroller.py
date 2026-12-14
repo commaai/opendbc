@@ -3,7 +3,8 @@ import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
+from opendbc.car.ford.lead import STOP_FLARE_SPEED, TIME_GAP, LostLead, arc_range, lead_azimuth, lead_holds, lead_request, ramp_set_speed
+from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, RADAR_ORIENT
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -48,6 +49,14 @@ class CarController(CarControllerBase):
     self.steer_alert_last = False
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
+    self.lead = None
+    self.lead_azimuth: float | None = None
+    self.lost_lead = LostLead()
+    self.lost_lead_cancel = False
+    self.engaged_last = False
+    self.stock_acc_frames = 0
+    self.v_cruise_ramp: float | None = None
+    self.radar_orient = RADAR_ORIENT.get(CP.carFingerprint, 0)
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -59,8 +68,12 @@ class CarController(CarControllerBase):
     steer_alert = hud_control.visualAlert in (VisualAlert.steerRequired, VisualAlert.ldw)
     fcw_alert = hud_control.visualAlert == VisualAlert.fcw
 
+    # TRON alpha longitudinal: synthetic radar lead while the camera signs ACCDATA
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      can_sends.extend(self.tron_lead(CC, CS))
+
     ### acc buttons ###
-    if CC.cruiseControl.cancel:
+    if CC.cruiseControl.cancel or self.lost_lead_cancel:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, cancel=True))
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.main, CS.buttons_stock_values, cancel=True))
     elif CC.cruiseControl.resume and (self.frame % CarControllerParams.BUTTONS_STEP) == 0:
@@ -110,8 +123,8 @@ class CarController(CarControllerBase):
       can_sends.append(fordcan.create_lka_msg(self.packer, self.CAN))
 
     ### longitudinal control ###
-    # send acc msg at 50Hz
-    if self.CP.openpilotLongitudinalControl and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
+    # send acc msg at 50Hz (non-TRON only; TRON ACCDATA is signed)
+    if self.CP.openpilotLongitudinalControl and not self.CP.flags & FordFlags.TRON and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
       accel = actuators.accel
       gas = accel
 
@@ -181,3 +194,34 @@ class CarController(CarControllerBase):
 
     self.frame += 1
     return new_actuators, can_sends
+
+  def tron_lead(self, CC, CS):
+    lead = None
+    engaged = CC.enabled and CS.out.cruiseState.enabled and not CS.out.brakePressed
+    if engaged and not self.engaged_last and CS.out.vEgo < STOP_FLARE_SPEED and not lead_holds(self.lead, CS.out.vEgo, CS.acc_gap):
+      self.lead = None
+    self.engaged_last = engaged
+    v_set = CS.acc_set_speed if CS.acc_set_speed > 0.0 else CS.out.cruiseState.speed
+    self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, CS.out.vEgo, v_set, engaged, not CC.longActive)
+    v_cruise = max(v_set, self.v_cruise_ramp)
+    if CS.out.cruiseState.enabled and not engaged:
+      self.stock_acc_frames += 1
+      if CS.out.brakePressed or CC.cruiseControl.cancel or self.stock_acc_frames > 5:
+        self.lead = None
+    else:
+      self.stock_acc_frames = 0
+      if CS.pca_off and CS.acc_adaptive and CS.acc_gap in TIME_GAP and not self.lost_lead_cancel:
+        lead = lead_request(CC.actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap, not CC.longActive, engaged, CS.ford_accel)
+      if lead is not None:
+        lead = lead._replace(range=arc_range(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient))
+      self.lead = lead
+
+    lost = self.lost_lead.update(lead is not None, CC.actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise, not CC.longActive)
+    lost = lost or (CC.longActive and engaged and lead is None)
+    self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
+    if lead is None:
+      if self.lead is None:
+        self.lead_azimuth = None
+      return []
+    self.lead_azimuth = lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient, self.lead_azimuth)
+    return [fordcan.create_lead_request_msg(self.packer, self.CAN, lead, self.lead_azimuth)]

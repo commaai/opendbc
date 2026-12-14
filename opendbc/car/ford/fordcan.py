@@ -17,6 +17,11 @@ class CanBus(CanBusBase):
   def camera(self) -> int:
     return self.offset + 2
 
+  @property
+  def lead_request(self) -> int:
+    # TRON alpha longitudinal: read by the safety mode, never transmitted on CAN
+    return self.offset + 3
+
 
 def create_lka_msg(packer, CAN: CanBus):
   """
@@ -343,3 +348,16 @@ def ford_checksum(address: int, sig, d: bytearray) -> int:
     value = field.get_raw_value(d)
     checksum += value + (value >> 8)
   return ~checksum & 0xFF
+
+
+def create_lead_request_msg(packer, CAN: CanBus, lead, azimuth: float = 0.0):
+  """
+  Creates openpilot's request for the synthetic lead (100 Hz, bus 3, never sent on CAN).
+  The Ford safety mode injects it into the next front radar detection frame.
+  """
+  values = {
+    "Lead_Range": lead.range,
+    "Lead_RangeRate": lead.range_rate,
+    "Lead_Azimuth": azimuth,
+  }
+  return packer.make_can_msg("Lead_Request", CAN.lead_request, values)

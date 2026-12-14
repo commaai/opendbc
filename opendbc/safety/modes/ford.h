@@ -17,9 +17,25 @@
 #define FORD_LateralMotionControl  0x3D3U   // TX by OP, Lateral Control message
 #define FORD_LateralMotionControl2 0x3D6U   // TX by OP, alternate Lateral Control message
 #define FORD_IPMA_Data             0x3D8U   // TX by OP, IPMA and LKAS user interface
+#define FORD_Lead_Request          0x540U   // TX by OP on bus 3 (never sent on CAN): synthetic lead (TRON alpha long)
+#define FORD_MRR_Detection_017     0x130U   // RX from front radar, first 64-byte frame answered with synthetic lead
+#define FORD_MRR_Detection_021     0x134U   // RX from front radar, last 64-byte fallback frame (0x130..0x134)
 
 // CAN bus numbers.
 #define FORD_MAIN_BUS 0U
+#define FORD_RADAR_BUS 1U
+#define FORD_CAM_BUS 2U
+
+// TRON alpha longitudinal: 6th (last) 9-byte slot in 0x130..0x134; raw radar units (0.015625 m, 0.015625 m/s, 0.0003834 rad)
+#define FORD_LEAD_SLOT 45U
+#define FORD_LEAD_MIN_RANGE 128
+#define FORD_LEAD_MAX_RANGE 7680
+#define FORD_LEAD_MIN_RANGE_RATE 7264
+#define FORD_LEAD_MAX_RANGE_RATE 8512
+#define FORD_LEAD_STILL_RANGE_RATE 8192U
+#define FORD_LEAD_MIN_AZIMUTH 7282
+#define FORD_LEAD_MAX_AZIMUTH 9106
+#define FORD_LEAD_AMPLITUDE 70U
 
 static uint8_t ford_get_counter(const CANPacket_t *msg) {
   uint8_t cnt = 0;
@@ -145,6 +161,66 @@ static void ford_rx_hook(const CANPacket_t *msg) {
     bool cruise_engaged = (cruise_state == 4U) || (cruise_state == 5U);
     pcm_cruise_check(cruise_engaged);
   }
+
+  // TRON alpha longitudinal: Pre-Collision Assist state gates the synthetic lead
+  if (msg_matches(msg, FORD_ACCDATA_3, FORD_CAM_BUS, 16U)) {
+    // Signal: FcwMemStat_B_Actl (0 is off)
+    safety.ford_pca_off = !GET_BIT(msg, 13U);
+    safety.ford_pca_ts = safety_ts;
+  }
+}
+
+static bool ford_lead_in_bounds(uint32_t range, uint32_t range_rate, uint32_t azimuth) {
+  const bool range_violation = safety_max_limit_check((int)range, FORD_LEAD_MAX_RANGE, FORD_LEAD_MIN_RANGE);
+  const bool range_rate_violation = safety_max_limit_check((int)range_rate, FORD_LEAD_MAX_RANGE_RATE, FORD_LEAD_MIN_RANGE_RATE);
+  const bool azimuth_violation = safety_max_limit_check((int)azimuth, FORD_LEAD_MAX_AZIMUTH, FORD_LEAD_MIN_AZIMUTH);
+  return !range_violation && !range_rate_violation && !azimuth_violation;
+}
+
+static void ford_put_be16(uint8_t *data, uint32_t start, uint32_t value) {
+  data[start] = (uint8_t)(value >> 8);
+  data[start + 1U] = (uint8_t)(value & 0xFFU);
+}
+
+static bool ford_reply_hook(const CANPacket_t *msg, uint8_t *data) {
+  const uint32_t FORD_LEAD_REQUEST_TIMEOUT = 100000U;  // us
+  const uint32_t FORD_PCA_TIMEOUT = 250000U;           // us
+
+  if (safety_get_ts_elapsed(safety_ts, safety.ford_lead_ts) > FORD_LEAD_REQUEST_TIMEOUT) {
+    safety.ford_lead_valid = false;
+  }
+  if (safety_get_ts_elapsed(safety_ts, safety.ford_pca_ts) > FORD_PCA_TIMEOUT) {
+    safety.ford_pca_off = false;
+  }
+
+  const bool in_radar_range = (msg->bus == FORD_RADAR_BUS) && (GET_LEN(msg) == 64U) &&
+                              (msg->addr >= FORD_MRR_Detection_017) && (msg->addr <= FORD_MRR_Detection_021);
+  const bool slot_empty = in_radar_range && ((msg->data[FORD_LEAD_SLOT] & 0x1U) == 0U);
+  const bool frame_017 = in_radar_range && (msg->addr == FORD_MRR_Detection_017);
+  const bool radar_frame = frame_017 || (in_radar_range && safety.ford_lead_fallback);
+  if (frame_017) {
+    safety.ford_lead_fallback = !slot_empty;
+  } else if (in_radar_range && safety.ford_lead_fallback) {
+    safety.ford_lead_fallback = !slot_empty && (msg->addr < FORD_MRR_Detection_021);
+  } else {
+    // unchanged
+  }
+
+  bool send_reply = false;
+  const bool parked = !safety.cruise_engaged_prev && (safety.ford_lead_range_rate >= FORD_LEAD_STILL_RANGE_RATE);
+  const bool lead_allowed = (safety.controls_allowed || parked) && safety_setup.ford_tron_longitudinal &&
+                            safety.ford_pca_off && safety.ford_lead_valid && slot_empty &&
+                            ford_lead_in_bounds(safety.ford_lead_range, safety.ford_lead_range_rate, safety.ford_lead_azimuth);
+  if (radar_frame && lead_allowed) {
+    send_reply = true;
+    data[FORD_LEAD_SLOT] = (uint8_t)((FORD_LEAD_AMPLITUDE << 1) | 1U);
+    ford_put_be16(data, FORD_LEAD_SLOT + 1U, safety.ford_lead_range_rate << 2);
+    ford_put_be16(data, FORD_LEAD_SLOT + 3U, safety.ford_lead_range << 2);
+    ford_put_be16(data, FORD_LEAD_SLOT + 5U, safety.ford_lead_azimuth << 2);
+    data[FORD_LEAD_SLOT + 7U] = 0U;
+    data[FORD_LEAD_SLOT + 8U] &= 0xFEU;
+  }
+  return send_reply;
 }
 
 static bool ford_tx_hook(const CANPacket_t *msg) {
@@ -192,6 +268,23 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     bool violation = accel_violation || gas_violation || gas_pred_violation || cmbb_deny || brake_violation;
 
     if (violation) {
+      tx = false;
+    }
+  }
+
+  // TRON alpha longitudinal: store synthetic lead request for next radar reply
+  if (msg->addr == FORD_Lead_Request) {
+    const uint32_t range = GET_BYTES_BE(msg, 0, 2);
+    const uint32_t range_rate = GET_BYTES_BE(msg, 2, 2);
+    const uint32_t azimuth = GET_BYTES_BE(msg, 4, 2);
+    const bool unused_violation = GET_BYTES_BE(msg, 6, 2) != 0U;
+
+    safety.ford_lead_valid = ford_lead_in_bounds(range, range_rate, azimuth) && !unused_violation;
+    safety.ford_lead_range = range;
+    safety.ford_lead_range_rate = range_rate;
+    safety.ford_lead_azimuth = azimuth;
+    safety.ford_lead_ts = safety_ts;
+    if (!safety.ford_lead_valid) {
       tx = false;
     }
   }
@@ -317,6 +410,24 @@ static safety_config ford_init(uint16_t param) {
     {FORD_Lane_Assist_Data1, 0, 16, .check_relay = true},
     {FORD_LateralMotionControl2, 0, 16, .check_relay = true},
   };
+
+  static const RxCheck ford_tron_long_rx_checks[] = {
+    {.msg = {{FORD_BrakeSysFeatures, 0, 16, 50U, .max_counter = 15U}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngVehicleSpThrottle2, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_Yaw_Data_FD1, 0, 8, 100U, .max_counter = 255U}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngBrakeData, 0, 16, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_EngVehicleSpThrottle, 0, 16, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_DesiredTorqBrk, 0, 16, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FORD_ACCDATA_3, 2, 16, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+  };
+
+  static const CanMsg FORD_TRON_LONG_TX_MSGS[] = {
+    {FORD_Steering_Data_FD1, 0, 8, .check_relay = false},
+    {FORD_Steering_Data_FD1, 2, 8, .check_relay = false},
+    {FORD_Lane_Assist_Data1, 0, 16, .check_relay = true},
+    {FORD_LateralMotionControl2, 0, 16, .check_relay = true},
+    {FORD_Lead_Request, 3, 8, .check_relay = false},
+  };
 #endif
 
   static const CanMsg FORD_CANFD_STOCK_TX_MSGS[] = {
@@ -333,6 +444,7 @@ static safety_config ford_init(uint16_t param) {
   const uint16_t FORD_PARAM_CANFD = 2;
   const bool ford_canfd = GET_FLAG(param, FORD_PARAM_CANFD);
 
+  safety_setup.ford_tron_longitudinal = false;
   safety_config ret;
   if (ford_canfd) {
     ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_CANFD_STOCK_TX_MSGS);
@@ -344,6 +456,10 @@ static safety_config ford_init(uint16_t param) {
     const uint16_t FORD_PARAM_TRON = 4;
     if (GET_FLAG(param, FORD_PARAM_TRON)) {
       ret = BUILD_SAFETY_CFG(ford_tron_rx_checks, FORD_TRON_TX_MSGS);
+      if (GET_FLAG(param, FORD_PARAM_LONGITUDINAL)) {
+        ret = BUILD_SAFETY_CFG(ford_tron_long_rx_checks, FORD_TRON_LONG_TX_MSGS);
+        safety_setup.ford_tron_longitudinal = true;
+      }
     }
 #endif
   } else {
@@ -356,6 +472,7 @@ static const safety_hooks ford_hooks = {
   .init = ford_init,
   .rx = ford_rx_hook,
   .tx = ford_tx_hook,
+  .reply = ford_reply_hook,
   .get_counter = ford_get_counter,
   .get_checksum = ford_get_checksum,
   .compute_checksum = ford_compute_checksum,

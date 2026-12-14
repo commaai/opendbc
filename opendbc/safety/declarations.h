@@ -345,6 +345,16 @@ typedef struct {
   bool volkswagen_resume_button_prev;
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
+
+  // TRON alpha longitudinal: synthetic lead request in radar wire units and Pre-Collision Assist state
+  bool ford_lead_valid;
+  uint32_t ford_lead_range;
+  uint32_t ford_lead_range_rate;
+  uint32_t ford_lead_azimuth;
+  uint32_t ford_lead_ts;
+  bool ford_pca_off;
+  uint32_t ford_pca_ts;
+  bool ford_lead_fallback;
 } SafetyState;
 
 typedef struct {
@@ -359,6 +369,8 @@ typedef struct {
   GmHardware gm_hw;
   const LongitudinalLimits *gm_long_limits;
   bool gm_pcm_cruise;
+
+  bool ford_tron_longitudinal;
 
   bool honda_alt_brake_msg;
   bool honda_bosch_long;

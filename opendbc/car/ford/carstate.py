@@ -2,6 +2,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.fordcan import CanBus
+from opendbc.car.ford.lead import TIME_GAP
 from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags
 from opendbc.car.interfaces import CarStateBase
 
@@ -19,6 +20,11 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
+    self.pca_off = False
+    self.acc_adaptive = False
+    self.acc_gap = 3
+    self.acc_set_speed = 0.0
+    self.ford_accel = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -108,6 +114,24 @@ class CarState(CarStateBase):
     # Stock values from IPMA so that we can retain some stock functionality
     self.acc_tja_status_stock_values = cp_cam.vl["ACCDATA_3"]
     self.lkas_status_stock_values = cp_cam.vl["IPMA_Data"]
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      self.pca_off = cp_cam.vl["ACCDATA_3"]["FcwMemStat_B_Actl"] == 0
+      self.acc_adaptive = cp_cam.vl["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] == 1
+      acc_brk_decel = bool(cp_cam.vl["ACCDATA"]["AccBrkDecel_B_Rq"])
+      acc_brk_tot = cp_cam.vl["ACCDATA"]["AccBrkTot_A_Rq"]
+      acc_prpl_pred = cp_cam.vl["ACCDATA"]["AccPrpl_A_Pred"]
+      acc_prpl_rq = cp_cam.vl["ACCDATA"]["AccPrpl_A_Rq"]
+      if acc_brk_decel:
+        self.ford_accel = acc_brk_tot
+      elif acc_prpl_rq > -4.9:
+        self.ford_accel = min(acc_prpl_pred, acc_prpl_rq)
+      else:
+        self.ford_accel = min(acc_prpl_pred, acc_brk_tot)
+      self.acc_gap = int(cp_cam.vl["ACCDATA_3"]["AccTGap_D_Dsply"])
+      rq_set_kph = cp.vl["EngVehicleSpThrottle2"]["Veh_V_RqCcSet"]
+      self.acc_set_speed = rq_set_kph * CV.KPH_TO_MS if 0.0 < rq_set_kph < 255.0 else ret.cruiseState.speed
+      ret.cruiseState.standstill = False
+      ret.carNotReady = not self.pca_off or self.acc_gap not in TIME_GAP
 
     ret.buttonEvents = [
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
@@ -118,7 +142,12 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    pt_msgs = [("EngVehicleSpThrottle2", float('nan'))] if CP.flags & FordFlags.TRON and CP.openpilotLongitudinalControl else []
+    pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main)
+    if 0x202 in pt_parser.message_states:
+      pt_parser.message_states[0x202].ignore_counter = True
+      pt_parser.message_states[0x202].ignore_checksum = True
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).main),
+      Bus.pt: pt_parser,
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).camera),
     }
