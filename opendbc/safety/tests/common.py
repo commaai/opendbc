@@ -959,10 +959,10 @@ class CanIgnitionSafetyTest(SafetyTestBase):
   def _off(self) -> int:
     return min(set(self.IGNITION_VALUES) - self.IGNITION_ON_VALUES)
 
-  def _ign_msg(self, value: int, counter: int, bus: int = 0, length_delta: int = 0):
+  def _ign_msg(self, value: int, counter: int, bus: int = 0, dlc_delta: int = 0):
     msg = self._ignition_msg(value, None if self.IGNITION_COUNTER_MOD is None else counter % self.IGNITION_COUNTER_MOD, bus)
-    if length_delta:
-      length = DLC_TO_LEN[msg[0].data_len_code] + length_delta
+    if dlc_delta:
+      length = DLC_TO_LEN[msg[0].data_len_code + dlc_delta]
       msg = libsafety_py.make_CANPacket(msg[0].addr, msg[0].bus, bytes(msg[0].data[0:length]))
     return msg
 
@@ -1037,13 +1037,13 @@ class CanIgnitionSafetyTest(SafetyTestBase):
     # a msg on another bus or with another length is ignored: an off one neither latches off nor advances the
     # previous counter, so a good off msg with the very same counter still follows the last good one
     wrong = [(bus, 0) for bus in range(4) if bus not in self.IGNITION_BUSES] + [(bus, -1) for bus in self.IGNITION_BUSES]
-    for bus, length_delta in wrong:
+    for bus, dlc_delta in wrong:
       good_bus = bus if bus in self.IGNITION_BUSES else self.IGNITION_BUSES[0]
       self.safety.init_tests()
       self._send_first(self._on, 0, good_bus)
       self.assertTrue(self._send(self._on, 1, good_bus))
-      self.assertTrue(self._ignition(self._ign_msg(self._off, 2, bus, length_delta), read=False), (bus, length_delta))
-      self.assertFalse(self._send(self._off, 2, good_bus), (bus, length_delta))
+      self.assertTrue(self._ignition(self._ign_msg(self._off, 2, bus, dlc_delta), read=False), (bus, dlc_delta))
+      self.assertFalse(self._send(self._off, 2, good_bus), (bus, dlc_delta))
 
 
 class SafetyTest(SafetyTestBase):

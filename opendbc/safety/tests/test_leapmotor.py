@@ -453,5 +453,22 @@ class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAc
     self.assertTrue(self._rx(libsafety_py.make_CANPacket(0x142, 2, bytes(dat))))
     self.assertFalse(self._tx(self._accel_msg(-4.0)))
 
+
+class TestLeapmotorIgnition(common.CanIgnitionSafetyTest):
+  DBC = "leapmotor_b10"
+  IGNITION_VALUES = range(4)
+  IGNITION_ON_VALUES = {1}  # READY
+  IGNITION_COUNTER_MOD = 16
+
+  def _ignition_msg(self, value, counter=None, bus=0):
+    return self.packer.make_can_msg_safety("POWERTRAIN_STATE", bus, {"UNKNOWN_36": value, "COUNTER": counter})
+
+  def test_wake_ready_shutdown(self):
+    self.assertFalse(self._send_first(0, 0))
+    self.assertFalse(self._send(2, 1))  # body awake, drive system off
+    self.assertTrue(self._send(1, 2))   # READY
+    self.assertFalse(self._send(2, 3))  # shutdown, still awake
+
+
 if __name__ == "__main__":
   unittest.main()
