@@ -2,7 +2,6 @@ import math
 from collections import deque
 import numpy as np
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, make_tester_present_msg, structs
-from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.lateral import apply_meas_steer_torque_limits, apply_std_steer_angle_limits, common_fault_avoidance
 from opendbc.car.carlog import carlog
 from opendbc.car.secoc import add_mac, build_sync_mac
@@ -16,79 +15,18 @@ LongCtrlState = structs.CarControl.Actuators.LongControlState
 SteerControlType = structs.CarParams.SteerControlType
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
-# Toyota TSS2 longitudinal PCM model (gas, hybrid, Mirai, and SecOC):
-# Every 31.7 ms the PCM converts our ACCEL_CMD into a wheel-force request and reports back ACCEL_NET two 33 Hz cycles later:
-#   force / PCM_MASS = ACCEL_CMD (down-slew limited to PCM_CMD_FALL_RATE) + pcm_offset (integrator, slope, road load, creep)
-#   ACCEL_NET = force / PCM_MASS - brake_rebase, where brake_rebase = (NEUTRAL_FORCE - 100 N) / PCM_MASS latched on brake entry
-# Downstream of the PCM are two actuators sharing one affine law: a + grade + drag = a0 + gain * (force / PCM_MASS - f0)
-# - Drive mode (ACC_BRAKING == 0): (a0, gain, f0) = (0, drive_gain, 0) — engine/CVT (gas) or MG2/eCVT (hybrid).
-# - Brake mode (ACC_BRAKING == 1): (a0, gain, f0) = (brake_entry_accel, 1, brake_rebase) — VSC/ECB friction brakes are armed
-#   only when PERMIT_BRAKING == 1 and ACCEL_NET < 0, adding negative ACCEL_NET to live brake_entry_accel = drive_gain * (NF - 100 N) / M.
-# With PERMIT_BRAKING == 1, a stopped car stays in brake mode until ACCEL_NET >> 0, so launches drop PERMIT_BRAKING. At each stop
-# we briefly pulse RELEASE_STANDSTILL = 0 until CRUISE_STATE enters 7/11 so the PCM reseeds its frozen stop integrator on exit.
-DT_LONG = DT_CTRL * 3  # 33.3 Hz ACC_CONTROL update period
-PCM_STANDSTILL_STATES = (7, 11)  # CRUISE_STATE 11: standstill timer, 7: standstill hold
-MAX_PITCH_COMPENSATION = 1.5  # m/s^2
-STANDSTILL_ACCEL = -2.0  # m/s^2, brake-hold command while stopped once the PCM is out of its own standstill
-
-# PCM internal vehicle mass (kg) used to convert Newton force signals (NEUTRAL_FORCE, -100 N, -50 N, -600 N) to m/s^2.
-# (gas_kg, hybrid_kg), measured from fleet d(ACCEL_NET)/d(NEUTRAL_FORCE).
-PCM_MASS_BY_CAR: dict[CAR, tuple[float, float]] = {
-  CAR.TOYOTA_YARIS: (1195., 1195.),
-  CAR.TOYOTA_COROLLA_TSS2: (1534., 1554.),
-  CAR.TOYOTA_CHR_TSS2: (1582., 1666.),
-  CAR.TOYOTA_PRIUS_TSS2: (1699., 1699.),
-  CAR.TOYOTA_RAV4_TSS2: (1731., 1871.),
-  CAR.TOYOTA_RAV4_TSS2_2022: (1621., 1871.),
-  CAR.TOYOTA_RAV4_TSS2_2023: (1690., 1871.),
-  CAR.TOYOTA_CAMRY_TSS2: (1717., 1784.),
-  CAR.LEXUS_NX_TSS2: (1816., 2000.),
-  CAR.TOYOTA_MIRAI: (1829., 1829.),
-  CAR.TOYOTA_AVALON_TSS2: (1808., 1834.),
-  CAR.LEXUS_ES_TSS2: (1861., 1861.),
-  CAR.LEXUS_RC_TSS2: (1861., 1861.),
-  CAR.LEXUS_IS_TSS2: (1923., 1900.),
-  CAR.TOYOTA_HIGHLANDER_TSS2: (2117., 2222.),
-  CAR.LEXUS_LC_TSS2: (2123., 2123.),
-  CAR.TOYOTA_RAV4_PRIME: (2133., 2133.),
-  CAR.LEXUS_RX_TSS2: (2207., 2295.),
-  CAR.TOYOTA_ALPHARD_TSS2: (2231., 2375.),
-  CAR.TOYOTA_SIENNA_4TH_GEN: (2327., 2327.),
-}
-# SecOC platforms do not broadcast NEUTRAL_FORCE; piecewise-linear lookup from fleet engaged drive force (N) vs speed (m/s)
-SECOC_NEUTRAL_FORCE_BP = [0., 2., 4., 8., 16., 32.]  # m/s
-SECOC_NEUTRAL_FORCE_V: dict[CAR, list[float]] = {
-  CAR.TOYOTA_RAV4_PRIME: [1729., 189., -1005., -1151., -1226., -990.],
-  CAR.TOYOTA_SIENNA_4TH_GEN: [1749., 348., -456., -959., -1186., -1066.],
-  CAR.TOYOTA_YARIS: [889., 31., -715., -1018., -851., -613.],
-}
-# Max downward slew rate the PCM accepts on ACCEL_CMD; commanding faster desyncs cmd_hist from ACCEL_NET
-PCM_CMD_FALL_RATE_BP = [5., 20.]  # m/s
-PCM_CMD_FALL_RATE_V = [5.2, 2.6]  # m/s^3
-PCM_NET_FALL_THRESH = -0.175  # m/s^2 per PCM cycle, detects firmware's -194/1024 (-0.1895) ACCEL_NET output down-slew clamp
-PCM_OFFSET_RATE = 1.5  # m/s^3, max slew rate of PCM internal offset; faster readback jumps come from unmodeled paths
-PCM_OFFSET_LP_TAU = 0.04  # s, drive-mode low-pass on offset error: damps 31.7 ms PCM vs 30 ms TX phase-beat chatter
-PCM_NO_BRAKE_FLOOR = 600.  # N below NEUTRAL_FORCE: lowest force the PCM allows while PERMIT_BRAKING == 0
-# Physical road load (a_drag = DRAG_C2 * v^2, incl. highway rolling resistance) & body pitch squat/dive compensation
-DRAG_C2 = 0.00030  # 1/m
-DRIVE_GAIN_BP = [0.3, 2.5]  # m/s: gas TC/CVT gain drops at walking pace; high-speed 0.93 reflects loaded mass > PCM_MASS
-TAU_DRIVE_BP = [4., 8.]  # m/s: gas ICE/CVT lags more before torque-converter lockup
-IMC_TAU_BRAKE_BP = [4., 12.]  # m/s: gas VSC brakes lag more at low speed (cold precharge slack) than on highway
-IMC_BRAKE_WARM_BP = [0.8, 1.4]  # s in brake mode: once VSC precharge completes, low-speed lag decays to warm hydraulic lag
-BODY_PITCH = 0.005  # rad/(m/s^2), body squat/dive per unit accel; subtracted from pitch to isolate road grade
-# Causal lag-compensation feedforward (active wherever tau > LAG_COMP_TAU_REF; hybrids disable drive lag-comp)
-LAG_COMP_GAIN = 0.85
-LAG_COMP_TAU_REF = 0.10  # s, low-pass reference time constant for causal derivative
-LAG_COMP_JERK_MAX = 2.0  # m/s^3, cap derivative on instant steps without clipping normal road ramps
-LAG_COMP_MAX = 1.0  # m/s^2, clamp on feedforward lag-compensation boost
-# Smith-predictor Internal Model Control (IMC) PI on (expected acceleration - measured acceleration)
-ACCEL_KP = 0.24
-ACCEL_KP_LP_TAU = 0.20  # s, noise-matched low-pass on P-term error to reject >1 Hz aEgo sensor noise
-ACCEL_KI = 1.45  # 1/s (Smith-predictor IMC removes actuator dead-time from the integrator loop)
-ACCEL_KI_LIMIT = 1.0  # m/s^2
-# PERMIT_BRAKING hysteresis on (smooth_cmd_force - neutral_accel), relative to live NEUTRAL_FORCE
-PB_ON = -0.08  # m/s^2, slightly below the PCM's -100 N brake-entry line to avoid spurious arming in coast
-PB_OFF = 0.20  # m/s^2, above neutral force where friction braking permission is withdrawn
+# Toyota TSS2 longitudinal 2-channel Smith-predictor IMC controller.
+# Every 31.7 ms the PCM adds pcm_offset to ACCEL_CMD and reports ACCEL_NET = force/M - brake_rebase 2 cycles later.
+# Downstream of the PCM, drive/coast (drive_accel) and friction-brake (brake_accel) channels evolve in parallel and
+# feed a sensor-delay-matched Smith-IMC PI loop.
+DT_LONG = DT_CTRL * 3  # 33.3 Hz ACC_CONTROL update period (s)
+NOMINAL_PCM_MASS = 1900.0  # kg, universal nominal PCM mass
+ACCEL_KP = 0.25
+ACCEL_KI = 1.50
+PB_ON = -0.09  # m/s^2 below NEUTRAL_FORCE to arm friction braking
+PB_OFF = 0.20  # m/s^2 above NEUTRAL_FORCE to release friction braking
+SECOC_NEUTRAL_ACCEL_BP = (0.0, 2.0, 4.0, 8.0, 16.0, 32.0)  # m/s
+SECOC_NEUTRAL_ACCEL_V = (0.79, 0.11, -0.37, -0.50, -0.55, -0.47)  # m/s^2
 
 # LKA limits
 # EPS faults if you apply torque while the steering rate is above 100 deg/s for too long
@@ -115,42 +53,34 @@ class CarController(CarControllerBase):
     self.steer_rate_counter = 0
     self.distance_button = 0
 
-    # *** longitudinal: platform calibration & powertrain-class tuning ***
+    # *** longitudinal: 2 powertrain classes (Hybrid ECB vs Gas ICE/VSC) & 2-channel Smith-IMC ***
     self.is_hybrid = bool(CP.flags & ToyotaFlags.HYBRID.value)
-    self.pcm_mass = PCM_MASS_BY_CAR[CP.carFingerprint][1 if self.is_hybrid else 0] if CP.openpilotLongitudinalControl else 0.0
-    self.secoc_nf_v = SECOC_NEUTRAL_FORCE_V[CP.carFingerprint] if (CP.openpilotLongitudinalControl and CP.flags & ToyotaFlags.SECOC.value) else None
-    # Gas vs Hybrid/Mirai; hybrids disable drive lag-comp (tau_drive == LAG_COMP_TAU_REF) and use mild brake lag-comp
-    self.tau_drive_v = [0.10, 0.10] if self.is_hybrid else [0.32, 0.18]
-    self.brake_lag_tau = 0.15 if self.is_hybrid else 0.38
-    self.imc_tau_brake_v = [0.12, 0.12] if self.is_hybrid else [0.95, 0.42]
-    self.drive_gain_v = [1.00, 0.93] if self.is_hybrid else [0.85, 0.93]
-    imc_delay = 0.18 if self.is_hybrid else 0.30
+    self.drive_gain = 0.94 if self.is_hybrid else 0.91  # m/s^2 per unit normalized PCM force
+    self.coast_offset = -0.08 if self.is_hybrid else -0.07  # m/s^2, coast offset during braking
+    self.tau_brake = 0.25 if self.is_hybrid else 0.44  # s, friction-brake buildup time constant
+    self.brake_arm_delay = 0.16 if self.is_hybrid else 0.32  # s, low-speed pad precharge delay (<= 4 m/s)
+    self.act_delay = 0.15 if self.is_hybrid else 0.19  # s, actuator transport delay
+    self.lag_comp_tau_ref = 0.16 if self.is_hybrid else 0.078  # s, 2nd-DOF reference low-pass time constant
+    self.brake_lag_tau = (0.24, 0.24) if self.is_hybrid else (0.38, 0.475)  # s, brake-entry lag-comp (gentle, steep)
+    self.brake_release_lag_tau = 0.07 if self.is_hybrid else 0.01  # s, brake-release lag-comp time
+    self.lag_comp_max = 0.22 if self.is_hybrid else 1.00  # m/s^2, symmetric lag-comp feedforward clamp
+    self.brake_ki_under = 0.70 if self.is_hybrid else 1.75  # 1/s, extra Ki when under-braking
+    self.brake_ki_over = 0.00 if self.is_hybrid else 0.30  # 1/s, extra Ki when over-braking
 
-    # *** longitudinal: 100 Hz state (edges between 33 Hz ticks must not be missed) ***
-    self.pitch = FirstOrderFilter(0.0, 0.35, DT_CTRL)
-    self.pcm_acc_braking = False        # previous ACC_BRAKING, for detecting brake-mode entry
-    self.brake_rebase = 0.0             # m/s^2, (NEUTRAL_FORCE - 100 N) / PCM_MASS latched on brake entry, read back disengaged
-    self.pcm_standstill_seen = False    # PCM has reported standstill (7/11) since the car stopped
-
-    # *** longitudinal: 33 Hz controller state ***
-    self.last_accel_cmd = 0.0           # ACCEL_CMD sent last 33 Hz cycle
-    self.cmd_hist = deque([(0.0, True)] * 2, maxlen=2)  # (ACCEL_CMD, PERMIT_BRAKING) sent two and one cycles ago
-    # PCM internal offset observer
-    self.pcm_offset = 0.0               # m/s^2, PCM internal offset added to ACCEL_CMD, estimated from ACCEL_NET readback
-    # 33 Hz cycles remaining before snapping pcm_offset directly to readback instead of slewing at PCM_OFFSET_RATE:
-    # 3 when disengaged (wait 2 cycles for our engaged ACCEL_CMD to round-trip into ACCEL_NET), 1 on PCM standstill (7/11)
-    # so we resync on the first active unclamped cycle after the PCM reseeds its frozen stop integrator, 0 in normal tracking.
-    self.offset_sync_countdown = 0
-    self.prev_pcm_accel_net = 0.0
-    self.prev_accel_net_slewing = False  # previous 33 Hz cycle stepped at firmware's -0.1895 m/s^2 ACCEL_NET down-slew clamp
-    # Smith-predictor IMC feedback
-    self.model_accel = 0.0              # m/s^2, expected gravity-free acceleration from the reference plant model
-    self.imc_i = 0.0                    # m/s^2, IMC integrator
-    self.imc_err_lp = 0.0               # m/s^2, low-passed IMC error for proportional feedback
-    self.brake_time = 0.0               # s, continuous time in brake mode for decaying cold VSC precharge lag
-    self.model_accel_hist: deque[float] = deque(maxlen=max(round(imc_delay / DT_LONG), 1))  # predicted-accel dead-time buffer
-    # Causal lag-compensation feedforward
-    self.ref_accel_lp: float | None = None  # m/s^2, low-passed target accel for lag-comp derivative (None = reseed on next active tick)
+    self.pitch = 0.0
+    self.brake_rebase = 0.0
+    self.pcm_offset = 0.0
+    self.drive_accel = 0.0
+    self.brake_accel = 0.0
+    self.brake_arm_time = 0.0
+    self.imc_i = 0.0
+    self.imc_err_lp = 0.0
+    self.pcm_acc_braking = False
+    self.pcm_standstill_seen = False
+    self.pcm_hist = deque([(0.0, True, 0.0, True)] * 2, maxlen=2)  # (cmd, pb, accel_net, enabled)
+    self.target_accel_hist: deque[float] = deque(maxlen=5)  # 100 Hz 5-frame boxcar (exact 20 Hz planner null)
+    self.ref_accel_lp: float | None = None
+    self.model_accel_hist: deque[float] = deque(maxlen=15)
 
     self.packer = CANPacker(dbc_names[Bus.pt])
 
@@ -251,7 +181,7 @@ class CarController(CarControllerBase):
 
     # *** gas and brake ***
     if self.CP.openpilotLongitudinalControl:
-      self._observe_pcm(CC, CS)
+      neutral_accel = self._observe_pcm(CC, CS)
 
       if self.frame % 3 == 0:
         # Press distance button until we are at the correct bar length. Only change while enabled to avoid skipping startup popup
@@ -262,7 +192,7 @@ class CarController(CarControllerBase):
           else:
             self.distance_button = 0
 
-        pcm_accel_cmd, standstill_req = self._update_longitudinal(CC, CS)
+        pcm_accel_cmd, standstill_req = self._update_longitudinal(CC, CS, neutral_accel)
 
         main_accel_cmd = 0. if self.CP.flags & ToyotaFlags.SECOC.value else pcm_accel_cmd
         can_sends.append(toyotacan.create_accel_command(self.packer, main_accel_cmd, pcm_cancel_cmd, self.permit_braking, standstill_req,
@@ -315,238 +245,171 @@ class CarController(CarControllerBase):
     new_actuators.torque = apply_torque / self.params.STEER_MAX
     new_actuators.torqueOutputCan = apply_torque
     new_actuators.steeringAngleDeg = self.last_angle
-    new_actuators.accel = self.last_accel_cmd
+    new_actuators.accel = self.pcm_hist[-1][0]
 
     self.frame += 1
     return new_actuators, can_sends
 
   # *** longitudinal: 100 Hz ***
 
-  def _neutral_accel(self, CS) -> float:
-    neutral_force = float(np.interp(CS.out.vEgo, SECOC_NEUTRAL_FORCE_BP, self.secoc_nf_v)) if self.secoc_nf_v is not None else CS.pcm_neutral_force
-    return neutral_force / self.pcm_mass
-
-  def _observe_pcm(self, CC, CS) -> None:
-    """100 Hz pitch filter, brake-rebase latch, and PCM standstill latches (edges between 33 Hz ticks must not be missed)."""
+  def _observe_pcm(self, CC, CS) -> float:
+    """100 Hz pitch filter, brake-rebase latch, standstill latches, and 20 Hz boxcar buffer."""
     if len(CC.orientationNED) == 3:
-      self.pitch.update(CC.orientationNED[1] - BODY_PITCH * CS.out.aEgo)
+      self.pitch = _lowpass(self.pitch, CC.orientationNED[1] - 0.005 * CS.out.aEgo, 0.35, DT_CTRL)
+
+    is_secoc = bool(self.CP.flags & ToyotaFlags.SECOC.value)
+    if is_secoc:
+      neutral_accel = float(np.interp(CS.out.vEgo, SECOC_NEUTRAL_ACCEL_BP, SECOC_NEUTRAL_ACCEL_V))
+    else:
+      neutral_accel = CS.pcm_neutral_force / NOMINAL_PCM_MASS
 
     if CS.pcm_acc_braking and not self.pcm_acc_braking:
-      # Firmware latches brake_rebase = (NEUTRAL_FORCE - 100 N) / M on brake-mode entry and keeps it until the next entry
-      self.brake_rebase = self._neutral_accel(CS) - 100. / self.pcm_mass
+      self.brake_rebase = neutral_accel - 100.0 / NOMINAL_PCM_MASS
+      if neutral_accel < 0.0 and CS.out.vEgo < 15.0:
+        self.drive_accel = max(self.drive_accel, self.drive_gain * self.brake_rebase)
     elif not (CS.out.cruiseState.enabled or CS.pcm_cruise_active):
-      # Disengaged, the PCM targets NEUTRAL_FORCE - 50 N, so ACCEL_NET = (NF - 50 N) / M - brake_rebase lets us read it back.
-      # Check pcm_cruise_active from ACCEL_NET's own frame so SecOC 0x177 leading 0x176 by 10-30 ms cannot corrupt brake_rebase.
-      self.brake_rebase = self._neutral_accel(CS) - 50. / self.pcm_mass - CS.pcm_accel_net
+      self.brake_rebase = neutral_accel - 50.0 / NOMINAL_PCM_MASS - CS.pcm_accel_net
     self.pcm_acc_braking = CS.pcm_acc_braking
 
-    if CS.pcm_acc_status in PCM_STANDSTILL_STATES:
-      # PCM entered standstill (7/11): its stop integrator will reseed on exit, so resync pcm_offset on the next active cycle
-      self.offset_sync_countdown = max(self.offset_sync_countdown, 1)
-
-    # if user engages at a stop with foot on brake, PCM starts in a special cruise standstill mode. on resume press,
-    # brakes can take a while to ramp up causing a lurch forward. prevent resume press until planner wants to move.
-    # don't use CC.cruiseControl.resume since it is gated on CS.cruiseState.standstill which goes false for 3s after resume press
-    # whitelist hybrids as they do not have this issue and can stay stopped after resume press
-    if not self.CP.flags & ToyotaFlags.HYBRID.value:
-      self.standstill_req = CC.actuators.accel <= 0 and (self.standstill_req or CS.out.cruiseState.standstill)
-
-    # Track whether the PCM has entered standstill (7/11) during the current stop so reset_offset pulses only once per stop
-    self.pcm_standstill_seen = CS.out.standstill and (self.pcm_standstill_seen or CS.pcm_acc_status in PCM_STANDSTILL_STATES)
+    self.standstill_req = not self.is_hybrid and CC.actuators.accel <= 0.0 and (self.standstill_req or CS.out.cruiseState.standstill)
+    self.pcm_standstill_seen = CS.out.standstill and (self.pcm_standstill_seen or CS.pcm_acc_status in (7, 11))
+    if CC.longActive:
+      hold_zero = CS.out.standstill and (CC.actuators.accel <= 0.0 or CC.actuators.longControlState == LongCtrlState.stopping)
+      self.target_accel_hist.append(0.0 if hold_zero else CC.actuators.accel)
+    else:
+      self.target_accel_hist.clear()
+    return neutral_accel
 
   # *** longitudinal: 33 Hz ***
 
-  def _update_longitudinal(self, CC, CS) -> tuple[float, bool]:
-    """Computes (ACCEL_CMD, standstill_req) and updates PERMIT_BRAKING across three modes: inactive, holding, or driving/launching."""
+  def _update_longitudinal(self, CC, CS, neutral_accel: float) -> tuple[float, bool]:
+    """Computes (ACCEL_CMD, standstill_req), tracks PCM offset, and runs 2-channel Smith-IMC."""
     target_accel = CC.actuators.accel
+    v = CS.out.vEgo
     stopping = CC.actuators.longControlState == LongCtrlState.stopping
     wheels_stopped = CS.out.standstill
-    v = CS.out.vEgo
+    a_min = self.params.ACCEL_MIN
+    a_max = self.params.ACCEL_MAX
 
-    neutral_accel = self._neutral_accel(CS)
-    grade = float(np.clip(math.sin(self.pitch.x) * ACCELERATION_DUE_TO_GRAVITY, -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
-    drag = DRAG_C2 * v * v
-    drive_gain = float(np.interp(v, DRIVE_GAIN_BP, self.drive_gain_v))
-    # Post-drivetrain vehicle accel at the -100 N brake-entry line (ACCEL_NET == 0): continuous across drive/brake entry
-    brake_entry_accel = drive_gain * (neutral_accel - 100. / self.pcm_mass)
-    # At low speed, blend in VSC GVC to avoid wheel-speed breakaway spikes; switch earlier in drive to cut wheel-derived GVC lag
-    a_ego = float(np.interp(v, [1.0, 2.0] if CS.pcm_acc_braking else [0.8, 1.2], [CS.gvc, CS.out.aEgo]))
+    grade = float(np.clip(0.95 * math.sin(self.pitch) * ACCELERATION_DUE_TO_GRAVITY, -1.5, 1.5))
+    drag = 0.00030 * v * v
+    coast_accel = (1.0 if self.is_hybrid else self.drive_gain) * neutral_accel + self.coast_offset
+    gvc_weight = float(np.interp(v, [1.0, 2.0] if CS.pcm_acc_braking else [0.8, 1.2], [1.0, 0.0]))
+    a_ego = gvc_weight * CS.gvc + (1.0 - gvc_weight) * CS.out.aEgo
 
-    at_floor = self._update_pcm_offset(CS, neutral_accel, drag)
+    # Track pcm_offset from 2-cycle ACCEL_NET readback
+    sent_cmd, sent_pb, prev2_net, sent_engaged = self.pcm_hist[0]
+    last_cmd, _, prev1_net, _ = self.pcm_hist[-1]
+    d_accel_net = CS.pcm_accel_net - prev1_net
+    accel_net_slewing = d_accel_net <= -0.175 or (d_accel_net == 0.0 and prev1_net - prev2_net <= -0.175)
 
-    # Wait for PCM to leave standstill (7/11 -> 8) before sending positive accel: exiting with ACCEL_CMD >= 0 triggers
-    # the firmware's slow launch ramp (~1 m/s^3) and desyncs cmd_hist from the ACCEL_NET readback.
-    launch_allowed = not stopping and target_accel > 0.0 and CS.pcm_acc_status not in PCM_STANDSTILL_STATES
-
-    if not CC.longActive:
-      # Disengaged or gas override: clear PB during moving gas override (holding across the 1-tick gasPressed -> longActive lag)
-      if not CS.out.cruiseState.enabled or CS.out.brakePressed or (wheels_stopped and not CS.out.gasPressed):
-        self.permit_braking = True
-      elif CS.out.gasPressed:
-        self.permit_braking = False
-      self._reset_imc(a_ego + grade)
-      self.model_accel_hist.clear()
-      self.ref_accel_lp = None
-      pcm_accel_cmd = float(np.clip(target_accel, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
-
-    elif wheels_stopped and not launch_allowed:
-      # Stopped: hold on friction brakes with IMC at gravity-free rest and lag-comp seeded at 0 for a clean launch kick
-      self.permit_braking = True
-      self._reset_imc(grade)
-      self.ref_accel_lp = 0.0
-      pcm_accel_cmd, _ = self._limit_accel_cmd(min(target_accel, STANDSTILL_ACCEL), v)
-      self.model_accel_hist.append(grade)
-
+    net_force = CS.pcm_accel_net + self.brake_rebase
+    no_brake_floor = neutral_accel - 600.0 / NOMINAL_PCM_MASS
+    at_floor = not sent_pb and sent_cmd + self.pcm_offset < no_brake_floor and net_force <= no_brake_floor + 0.05
+    if not CS.out.cruiseState.enabled or not sent_engaged:
+      self.pcm_offset = drag
+    elif CS.pcm_acc_status in (7, 11):
+      self.pcm_offset = 0.0
     else:
-      # Driving, or launching from standstill once the PCM has exited 7/11
-      launching = wheels_stopped
-      tau_drive = float(np.interp(v, TAU_DRIVE_BP, self.tau_drive_v))
-      fb = self._update_imc(CS, target_accel, a_ego, grade, tau_drive, launching, at_floor)
+      offset_err = (net_force - sent_cmd - self.pcm_offset) * (1.0 if CS.pcm_acc_braking else DT_LONG / (0.05 + DT_LONG))
+      max_step = 0.0 if (at_floor or accel_net_slewing) else 1.5 * DT_LONG
+      self.pcm_offset += float(np.clip(offset_err, -1.5 * DT_LONG, max_step))
 
-      self._update_permit_braking(CS, stopping, launching, at_floor, (target_accel + grade + drag + self.imc_i) / drive_gain, neutral_accel)
+    cmd_fall_limit = last_cmd - float(np.interp(v, [5.0, 20.0], [5.2, 2.6])) * DT_LONG
+    holding = CC.longActive and wheels_stopped and (stopping or target_accel <= 0.0 or CS.pcm_acc_status in (7, 11))
+
+    if not CC.longActive or holding:
+      self.permit_braking = (holding or not CS.out.cruiseState.enabled or CS.out.brakePressed or
+                             ((wheels_stopped or self.permit_braking) and not CS.out.gasPressed))
+      if holding:
+        self.drive_accel = coast_accel
+        self.brake_accel = max(coast_accel - grade, 0.0)
+        self.brake_arm_time = self.brake_arm_delay
+        self.ref_accel_lp = 0.0
+        raw_hold = max(min(target_accel, -2.0), cmd_fall_limit)
+      else:
+        self.drive_accel = a_ego + grade + drag
+        self.brake_accel = 0.0
+        self.brake_arm_time = 0.0
+        self.ref_accel_lp = None
+        raw_hold = target_accel
+      self.model_accel_hist.clear()
+      pcm_accel_cmd = float(np.clip(raw_hold, a_min, a_max))
+    else:
+      # Sensor-delay-matched Smith-predictor IMC PI
+      delay_idx = round((self.act_delay + 0.145 + 0.075 * gvc_weight) / DT_LONG) - 1
+      gas_braking = not self.is_hybrid and CS.pcm_acc_braking and self.brake_accel > 0.25
+      if len(self.model_accel_hist) <= delay_idx or wheels_stopped:
+        self.imc_i = 0.0
+        self.imc_err_lp = 0.0
+        imc_fb = 0.0
+      else:
+        raw_err = target_accel - a_ego
+        model_err = float(np.clip((self.model_accel_hist[-1 - delay_idx] - grade - self.imc_i) - a_ego, -1.0, 1.0))
+        over_braking = min(max(model_err - 0.06, 0.0), -2.5 * raw_err) if (gas_braking and raw_err < 0.0) else 0.0
+        imc_hi = max(abs(raw_err), over_braking) if CS.pcm_acc_braking else max(0.0, raw_err)
+        imc_err = float(np.clip(model_err, min(0.0, raw_err), imc_hi))
+        unwinding = model_err * self.imc_i < 0.0
+        err_i = imc_err + 0.75 * (model_err - imc_err) if unwinding else imc_err
+        if not at_floor:
+          ki = ACCEL_KI
+          if CS.pcm_acc_braking:
+            under_braking = (err_i < 0.0 and (self.is_hybrid or a_ego < 0.0)) or self.imc_i < -0.15
+            ki += self.brake_ki_under if under_braking else self.brake_ki_over
+          elif not self.is_hybrid and v < 3.0 and err_i > 0.0 and a_ego > 0.3 * target_accel > 0.0:
+            ki *= float(np.interp(v, [0.5, 3.0], [0.0, 1.0]))
+          i_hi = max(self.imc_i, 0.0) if last_cmd >= a_max - 0.01 else 1.0
+          i_lo = min(self.imc_i, 0.0) if last_cmd <= a_min + 0.01 else -1.0
+          self.imc_i = float(np.clip(self.imc_i + ki * err_i * DT_LONG, i_lo, i_hi))
+        self.imc_err_lp = _lowpass(self.imc_err_lp, imc_err, 0.25, DT_LONG)
+        imc_fb = ACCEL_KP * self.imc_err_lp + self.imc_i + 2.1 * max(over_braking - 0.05, 0.0)
+
+      # PERMIT_BRAKING hysteresis on smooth feedforward + integral force (excludes noisy P-term and lag-comp)
+      smooth_cmd_force = (target_accel + grade + drag + self.imc_i) / self.drive_gain
+      below_neutral = smooth_cmd_force - neutral_accel
+      pb_hold = self.permit_braking and below_neutral <= (0.0 if CS.pcm_acc_braking else PB_OFF)
+      pb_arm = below_neutral < (PB_OFF if at_floor else PB_ON)
+      pb_drive = (pb_hold or pb_arm) and smooth_cmd_force <= 0.60
+      self.permit_braking = stopping or (smooth_cmd_force <= 0.0 if wheels_stopped else pb_drive)
       in_brake = CS.pcm_acc_braking and self.permit_braking
 
-      # Causal lag-compensation feedforward from the backward-Euler derivative of smooth target acceleration
-      ref_lp = target_accel if self.ref_accel_lp is None else self.ref_accel_lp
-      ref_jerk_raw = (target_accel - ref_lp) / (LAG_COMP_TAU_REF + DT_LONG)
-      ref_jerk = min(ref_jerk_raw, LAG_COMP_JERK_MAX)
-      pos_drive = not self.permit_braking and target_accel > 0.0
-      if pos_drive:
-        # Cap downward jerk symmetrically during positive-accel drive so brief request dips don't chop throttle
-        ref_jerk = max(ref_jerk, -LAG_COMP_JERK_MAX)
-      lag_comp_tau = (self.brake_lag_tau if ref_jerk < 0.0 else 0.0) if in_brake else tau_drive
-      lag_comp_ff = float(np.clip(LAG_COMP_GAIN * max(lag_comp_tau - LAG_COMP_TAU_REF, 0.0) * ref_jerk, -LAG_COMP_MAX, LAG_COMP_MAX))
-
-      # Unified affine actuator inverse & forward model: a + grade + drag = a0 + gain * (force / M - f0)
-      a0, gain, f0 = (brake_entry_accel, 1.0, self.brake_rebase) if in_brake else (0.0, drive_gain, 0.0)
-      cmd_force = f0 + (target_accel + lag_comp_ff + grade + drag + fb - a0) / gain
-      pcm_accel_cmd, hit_fall = self._limit_accel_cmd(cmd_force - self.pcm_offset, v)
-
-      # Hold lag-comp filter while the PCM down-rate limit blocks a coast/braking ramp so pre-charge isn't lost
-      if not (hit_fall and ref_jerk_raw < 0.0 and not pos_drive):
-        self.ref_accel_lp = ref_lp + ref_jerk_raw * DT_LONG
-
-      # Predict gravity-free plant acceleration for the IMC dead-time buffer (friction brakes only decelerate: ACCEL_NET <= 0)
-      delta_force = pcm_accel_cmd + self.pcm_offset - f0
+      # 2nd-DOF lag-compensation feedforward cancelling excess actuator lag
+      smooth_target_accel = sum(self.target_accel_hist) / len(self.target_accel_hist)
+      ref_accel_lp = smooth_target_accel if self.ref_accel_lp is None else self.ref_accel_lp
+      ref_jerk_raw = (smooth_target_accel - ref_accel_lp) / (self.lag_comp_tau_ref + DT_LONG)
+      positive_drive = not self.permit_braking and target_accel > 0.0
+      ref_jerk = float(np.clip(ref_jerk_raw, -2.0 if (positive_drive or self.is_hybrid) else -10.0, 2.0))
+      tau_drive = 0.09 if self.is_hybrid else float(np.interp(v, [4.0, 8.0], [0.36, 0.17]))
+      lag_comp_tau = 0.11 if self.is_hybrid else 0.90 * max(tau_drive - 0.10, 0.07)
       if in_brake:
-        delta_force = min(delta_force, 0.0)
-      self.model_accel_hist.append(a0 + gain * delta_force - drag)
+        lag_comp_tau = float(np.interp(-ref_jerk, [0.5, 1.1], self.brake_lag_tau)) if ref_jerk < 0.0 else self.brake_release_lag_tau
+      lag_comp_ff = float(np.clip(lag_comp_tau * ref_jerk, -self.lag_comp_max, self.lag_comp_max))
 
-    self.cmd_hist.append((pcm_accel_cmd, self.permit_braking))
-    self.last_accel_cmd = pcm_accel_cmd
-    # At each stop, briefly request PCM standstill (RELEASE_STANDSTILL = 0) until CRUISE_STATE enters 7/11, then release
-    # so the PCM reseeds its frozen stop integrator instead of carrying a deep negative offset into launch.
-    reset_offset = CC.longActive and wheels_stopped and not self.pcm_standstill_seen and target_accel <= 0.0
+      # Unified affine actuator inverse: a + grade + drag = a0 + gain * (force / M - f0)
+      desired_accel = target_accel + lag_comp_ff + grade + drag + imc_fb
+      raw_cmd = (self.brake_rebase + desired_accel - self.drive_accel if in_brake else desired_accel / self.drive_gain) - self.pcm_offset
+      pcm_accel_cmd = float(np.clip(max(raw_cmd, cmd_fall_limit), a_min, a_max))
+      precharge_hold = not in_brake or (not self.is_hybrid and not gas_braking)
+      hold_ref_filter = raw_cmd < cmd_fall_limit and ref_jerk_raw < 0.0 and not positive_drive and precharge_hold
+      if not hold_ref_filter:
+        ref_tau = self.lag_comp_tau_ref * 0.60 if (in_brake and ref_jerk_raw < -1.8) else self.lag_comp_tau_ref
+        self.ref_accel_lp = _lowpass(ref_accel_lp, smooth_target_accel, ref_tau, DT_LONG)
+
+      # Advance 2-channel physical actuator model (drive/coast + precharge friction brake with fast release)
+      cmd_force_pred = pcm_accel_cmd + self.pcm_offset
+      if not self.permit_braking:
+        cmd_force_pred = max(cmd_force_pred, no_brake_floor)
+      drive_target = coast_accel if in_brake else self.drive_gain * cmd_force_pred
+      tau_drive_eff = 0.12 if in_brake else tau_drive
+      self.drive_accel = _lowpass(self.drive_accel, drive_target, tau_drive_eff, DT_LONG)
+      self.brake_arm_time = min(self.brake_arm_time + DT_LONG, 1.0) if in_brake else 0.0
+      brake_armed = in_brake and self.brake_arm_time >= float(np.interp(v, [4.0, 15.0], [self.brake_arm_delay, 0.0]))
+      brake_target = max(self.brake_rebase - cmd_force_pred, 0.0) if brake_armed else 0.0
+      tau_brake_eff = self.tau_brake if brake_target > self.brake_accel else 0.04
+      self.brake_accel = _lowpass(self.brake_accel, brake_target, tau_brake_eff, DT_LONG)
+      model_accel = self.drive_accel - self.brake_accel - drag
+      self.model_accel_hist.append(max(model_accel, grade) if (wheels_stopped or v <= 0.05) else model_accel)
+
+    self.pcm_hist.append((pcm_accel_cmd, self.permit_braking, CS.pcm_accel_net, CS.out.cruiseState.enabled))
+    reset_offset = CC.longActive and wheels_stopped and not self.pcm_standstill_seen and (stopping or target_accel <= -0.5)
     return pcm_accel_cmd, self.standstill_req or reset_offset
-
-  def _update_pcm_offset(self, CS, neutral_accel: float, drag: float) -> bool:
-    """Tracks pcm_offset = force / PCM_MASS - ACCEL_CMD from the ACCEL_NET readback.
-    Returns at_floor: True when the PCM is pinned at its no-brake floor so readback reflects the floor, not pcm_offset."""
-    sent_cmd, sent_pb = self.cmd_hist[0]  # ACCEL_NET reflects the command sent two 33 Hz cycles ago
-    net_force = CS.pcm_accel_net + self.brake_rebase
-    measured_offset = net_force - sent_cmd
-    # With PERMIT_BRAKING == 0, the PCM floors its force at NEUTRAL_FORCE - 600 N
-    no_brake_floor = neutral_accel - PCM_NO_BRAKE_FLOOR / self.pcm_mass
-    at_floor = not sent_pb and sent_cmd + self.pcm_offset < no_brake_floor and net_force <= no_brake_floor + 0.05
-
-    # Detect firmware's -194/1024 (-0.1895 m/s^2/cycle) ACCEL_NET output down-slew clamp, bridging one 30 vs 31.7 ms repeat
-    d_accel_net = CS.pcm_accel_net - self.prev_pcm_accel_net
-    accel_net_slew_step = d_accel_net <= PCM_NET_FALL_THRESH
-    accel_net_slewing = accel_net_slew_step or (d_accel_net == 0.0 and self.prev_accel_net_slewing)
-    self.prev_accel_net_slewing, self.prev_pcm_accel_net = accel_net_slew_step, CS.pcm_accel_net
-
-    if not CS.out.cruiseState.enabled:
-      # Disengaged, ACCEL_NET ignores ACCEL_CMD (tracks NEUTRAL_FORCE - 50 N): seed from drag and wait for engaged readback
-      self.pcm_offset = drag
-      self.offset_sync_countdown = 3
-    elif self.offset_sync_countdown > 0:
-      if self.offset_sync_countdown > 1:
-        self.offset_sync_countdown -= 1
-      elif CS.pcm_acc_status not in PCM_STANDSTILL_STATES and not accel_net_slewing:
-        self.pcm_offset = measured_offset
-        self.offset_sync_countdown = 0
-    else:
-      # Slew-limited tracking; while floored or down-slewing, ACCEL_NET is clamped high, so only correct downward
-      offset_err = measured_offset - self.pcm_offset
-      if at_floor or accel_net_slewing:
-        offset_err = min(offset_err, 0.0)
-      if not CS.pcm_acc_braking:
-        # Drive only: brake mode keeps full tracking bandwidth on high-gain VSC plants
-        offset_err *= DT_LONG / (PCM_OFFSET_LP_TAU + DT_LONG)
-      step = PCM_OFFSET_RATE * DT_LONG
-      self.pcm_offset += float(np.clip(offset_err, -step, step))
-    return at_floor
-
-  def _reset_imc(self, model_accel: float) -> None:
-    self.model_accel = model_accel
-    self.imc_i = 0.0
-    self.imc_err_lp = 0.0
-    self.brake_time = 0.0
-
-  def _update_imc(self, CS, target_accel: float, a_ego: float, grade: float, tau_drive: float, launching: bool, at_floor: bool) -> float:
-    """Smith-predictor Internal Model Control (IMC) PI:
-    model_accel tracks delayed gravity-free plant acceleration; subtracting grade outside the delay models gravity acting
-    immediately, and subtracting imc_i removes actuator dead-time from the integrator loop."""
-    if len(self.model_accel_hist) != self.model_accel_hist.maxlen:
-      self._reset_imc(a_ego + grade)
-      return 0.0
-
-    # Track brake-mode dwell with ~0.35 s bleed-off on exit so a single dropped ACC_BRAKING frame does not reset warm precharge
-    self.brake_time = min(self.brake_time + DT_LONG, IMC_BRAKE_WARM_BP[1]) if CS.pcm_acc_braking else max(self.brake_time - 4.0 * DT_LONG, 0.0)
-    delayed_model_accel = self.model_accel_hist[0]
-    if CS.pcm_acc_braking:
-      # Brake release is nearly instantaneous; on apply, decay cold low-speed VSC precharge lag to warm hydraulic lag
-      if delayed_model_accel < self.model_accel:
-        tau_cold = float(np.interp(CS.out.vEgo, IMC_TAU_BRAKE_BP, self.imc_tau_brake_v))
-        tau_m = float(np.interp(self.brake_time, IMC_BRAKE_WARM_BP, [tau_cold, self.imc_tau_brake_v[1]]))
-      else:
-        tau_m = 0.0
-    else:
-      tau_m = tau_drive
-    self.model_accel = _lowpass(self.model_accel, delayed_model_accel, tau_m, DT_LONG)
-
-    if launching:
-      # Breakaway from standstill lags longer than the modeled dead-time: keep model_accel warm but freeze feedback
-      self.imc_i = 0.0
-      self.imc_err_lp = 0.0
-      return 0.0
-
-    raw_err = target_accel - a_ego
-    # Never fight a faster-than-modeled response or exceed the actual target error
-    imc_err = float(np.clip((self.model_accel - grade - self.imc_i) - a_ego, min(0.0, raw_err), max(0.0, raw_err)))
-
-    # Anti-windup: freeze while pinned at the no-brake floor; when saturated, allow unwinding back toward 0 only
-    if not at_floor:
-      ki = ACCEL_KI
-      if (not self.is_hybrid and not CS.pcm_acc_braking and CS.out.vEgo < 2.0 and
-          target_accel > 0.0 and imc_err > 0.0 and self.imc_i >= 0.0 and a_ego > 0.3 * target_accel):
-        # Gas TC/CVT spool-up lags beyond tau_drive below 2 m/s: throttle positive windup while already responding
-        ki *= float(np.interp(CS.out.vEgo, [0.5, 2.0], [0.0, 1.0]))
-      i_hi = max(self.imc_i, 0.0) if self.last_accel_cmd >= self.params.ACCEL_MAX - 0.01 else ACCEL_KI_LIMIT
-      i_lo = min(self.imc_i, 0.0) if self.last_accel_cmd <= self.params.ACCEL_MIN + 0.01 else -ACCEL_KI_LIMIT
-      self.imc_i = float(np.clip(self.imc_i + ki * imc_err * DT_LONG, i_lo, i_hi))
-    self.imc_err_lp = _lowpass(self.imc_err_lp, imc_err, ACCEL_KP_LP_TAU, DT_LONG)
-    return ACCEL_KP * self.imc_err_lp + self.imc_i
-
-  def _update_permit_braking(self, CS, stopping: bool, launching: bool, at_floor: bool,
-                             smooth_cmd_force: float, neutral_accel: float) -> None:
-    """Decides PERMIT_BRAKING from smooth feedforward + integral force (never noisy P-term or lag-comp impulses)."""
-    if stopping:
-      self.permit_braking = True
-    elif launching:
-      # Drop PB when launching forward; keep PB on gentle downhill launches (smooth_cmd_force <= 0) to ease off brakes
-      self.permit_braking = smooth_cmd_force <= 0.0
-    else:
-      below_neutral = smooth_cmd_force - neutral_accel
-      # Arm friction brakes below PB_ON, or when pinned at the no-brake floor below PB_OFF;
-      # while already in brake mode, release as soon as smooth force rises above neutral_accel to avoid deadband stall.
-      if below_neutral < (PB_OFF if at_floor else PB_ON):
-        self.permit_braking = True
-      elif below_neutral > (0.0 if CS.pcm_acc_braking else PB_OFF):
-        self.permit_braking = False
-
-  def _limit_accel_cmd(self, accel_cmd: float, v: float) -> tuple[float, bool]:
-    """Limits ACCEL_CMD to no faster than the PCM lets its command fall, then clips to actuator bounds."""
-    cmd_fall_limit = self.last_accel_cmd - float(np.interp(v, PCM_CMD_FALL_RATE_BP, PCM_CMD_FALL_RATE_V)) * DT_LONG
-    hit_fall = accel_cmd < cmd_fall_limit
-    return float(np.clip(max(accel_cmd, cmd_fall_limit), self.params.ACCEL_MIN, self.params.ACCEL_MAX)), hit_fall
