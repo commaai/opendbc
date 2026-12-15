@@ -21,7 +21,7 @@ VisualAlert = structs.CarControl.HUDControl.VisualAlert
 # feed a sensor-delay-matched Smith-IMC PI loop.
 DT_LONG = DT_CTRL * 3  # 33.3 Hz ACC_CONTROL update period (s)
 NOMINAL_PCM_MASS = 1900.0  # kg, universal nominal PCM mass
-ACCEL_KP = 0.25
+ACCEL_KP = 0.31
 ACCEL_KI = 1.50
 PB_ON = -0.09  # m/s^2 below NEUTRAL_FORCE to arm friction braking
 PB_OFF = 0.20  # m/s^2 above NEUTRAL_FORCE to release friction braking
@@ -56,16 +56,17 @@ class CarController(CarControllerBase):
     # *** longitudinal: 2 powertrain classes (Hybrid ECB vs Gas ICE/VSC) & 2-channel Smith-IMC ***
     self.is_hybrid = bool(CP.flags & ToyotaFlags.HYBRID.value)
     self.drive_gain = 0.94 if self.is_hybrid else 0.91  # m/s^2 per unit normalized PCM force
+    self.brake_gain = 1.00 if self.is_hybrid else 1.02  # m/s^2 per unit normalized brake force
     self.coast_offset = -0.08 if self.is_hybrid else -0.07  # m/s^2, coast offset during braking
-    self.tau_brake = 0.25 if self.is_hybrid else 0.44  # s, friction-brake buildup time constant
+    self.tau_brake = 0.25 if self.is_hybrid else 0.42  # s, friction-brake buildup time constant
     self.brake_arm_delay = 0.16 if self.is_hybrid else 0.32  # s, low-speed pad precharge delay (<= 4 m/s)
     self.act_delay = 0.15 if self.is_hybrid else 0.19  # s, actuator transport delay
     self.lag_comp_tau_ref = 0.16 if self.is_hybrid else 0.078  # s, 2nd-DOF reference low-pass time constant
-    self.brake_lag_tau = (0.24, 0.24) if self.is_hybrid else (0.38, 0.475)  # s, brake-entry lag-comp (gentle, steep)
+    self.brake_lag_tau = (0.24, 0.24) if self.is_hybrid else (0.35, 0.42)  # s, brake-entry lag-comp (gentle, steep)
     self.brake_release_lag_tau = 0.07 if self.is_hybrid else 0.01  # s, brake-release lag-comp time
     self.lag_comp_max = 0.22 if self.is_hybrid else 1.00  # m/s^2, symmetric lag-comp feedforward clamp
-    self.brake_ki_under = 0.70 if self.is_hybrid else 1.75  # 1/s, extra Ki when under-braking
-    self.brake_ki_over = 0.00 if self.is_hybrid else 0.30  # 1/s, extra Ki when over-braking
+    self.brake_ki_under = 0.70 if self.is_hybrid else 2.30  # 1/s, extra Ki when under-braking
+    self.brake_ki_over = 0.00 if self.is_hybrid else 0.45  # 1/s, extra Ki when over-braking
 
     self.pitch = 0.0
     self.brake_rebase = 0.0
@@ -338,7 +339,6 @@ class CarController(CarControllerBase):
     else:
       # Sensor-delay-matched Smith-predictor IMC PI
       delay_idx = round((self.act_delay + 0.145 + 0.075 * gvc_weight) / DT_LONG) - 1
-      gas_braking = not self.is_hybrid and CS.pcm_acc_braking and self.brake_accel > 0.25
       if len(self.model_accel_hist) <= delay_idx or wheels_stopped:
         self.imc_i = 0.0
         self.imc_err_lp = 0.0
@@ -346,23 +346,25 @@ class CarController(CarControllerBase):
       else:
         raw_err = target_accel - a_ego
         model_err = float(np.clip((self.model_accel_hist[-1 - delay_idx] - grade - self.imc_i) - a_ego, -1.0, 1.0))
-        over_braking = min(max(model_err - 0.06, 0.0), -2.5 * raw_err) if (gas_braking and raw_err < 0.0) else 0.0
-        imc_hi = max(abs(raw_err), over_braking) if CS.pcm_acc_braking else max(0.0, raw_err)
+        deep_under = self.imc_i < -0.15
+        imc_hi = abs(raw_err) if (CS.pcm_acc_braking and not deep_under) else max(0.0, raw_err)
         imc_err = float(np.clip(model_err, min(0.0, raw_err), imc_hi))
-        unwinding = model_err * self.imc_i < 0.0
+        unwinding = model_err * self.imc_i < 0.0 and (not deep_under or raw_err > -0.24)
         err_i = imc_err + 0.75 * (model_err - imc_err) if unwinding else imc_err
+        filter_brk = CS.pcm_acc_braking and not self.is_hybrid and gvc_weight == 0.0
+        self.imc_err_lp = _lowpass(self.imc_err_lp, err_i, 0.16 if filter_brk else 0.25, DT_LONG)
+        err_int = self.imc_err_lp if filter_brk else err_i
         if not at_floor:
           ki = ACCEL_KI
           if CS.pcm_acc_braking:
-            under_braking = (err_i < 0.0 and (self.is_hybrid or a_ego < 0.0)) or self.imc_i < -0.15
+            under_braking = (err_int < 0.0 and (self.is_hybrid or a_ego < 0.0)) or deep_under
             ki += self.brake_ki_under if under_braking else self.brake_ki_over
-          elif not self.is_hybrid and v < 3.0 and err_i > 0.0 and a_ego > 0.3 * target_accel > 0.0:
+          elif not self.is_hybrid and v < 3.0 and err_int > 0.0 and a_ego > 0.3 * target_accel > 0.0:
             ki *= float(np.interp(v, [0.5, 3.0], [0.0, 1.0]))
           i_hi = max(self.imc_i, 0.0) if last_cmd >= a_max - 0.01 else 1.0
           i_lo = min(self.imc_i, 0.0) if last_cmd <= a_min + 0.01 else -1.0
-          self.imc_i = float(np.clip(self.imc_i + ki * err_i * DT_LONG, i_lo, i_hi))
-        self.imc_err_lp = _lowpass(self.imc_err_lp, imc_err, 0.25, DT_LONG)
-        imc_fb = ACCEL_KP * self.imc_err_lp + self.imc_i + 2.1 * max(over_braking - 0.05, 0.0)
+          self.imc_i = float(np.clip(self.imc_i + ki * err_int * DT_LONG, i_lo, i_hi))
+        imc_fb = ACCEL_KP * self.imc_err_lp + self.imc_i
 
       # PERMIT_BRAKING hysteresis on smooth feedforward + integral force (excludes noisy P-term and lag-comp)
       smooth_cmd_force = (target_accel + grade + drag + self.imc_i) / self.drive_gain
@@ -387,9 +389,10 @@ class CarController(CarControllerBase):
 
       # Unified affine actuator inverse: a + grade + drag = a0 + gain * (force / M - f0)
       desired_accel = target_accel + lag_comp_ff + grade + drag + imc_fb
-      raw_cmd = (self.brake_rebase + desired_accel - self.drive_accel if in_brake else desired_accel / self.drive_gain) - self.pcm_offset
+      raw_cmd = (self.brake_rebase + (desired_accel - self.drive_accel) / self.brake_gain if in_brake
+                 else desired_accel / self.drive_gain) - self.pcm_offset
       pcm_accel_cmd = float(np.clip(max(raw_cmd, cmd_fall_limit), a_min, a_max))
-      precharge_hold = not in_brake or (not self.is_hybrid and not gas_braking)
+      precharge_hold = not in_brake or (not self.is_hybrid and self.brake_accel <= 0.30)
       hold_ref_filter = raw_cmd < cmd_fall_limit and ref_jerk_raw < 0.0 and not positive_drive and precharge_hold
       if not hold_ref_filter:
         ref_tau = self.lag_comp_tau_ref * 0.60 if (in_brake and ref_jerk_raw < -1.8) else self.lag_comp_tau_ref
@@ -404,7 +407,7 @@ class CarController(CarControllerBase):
       self.drive_accel = _lowpass(self.drive_accel, drive_target, tau_drive_eff, DT_LONG)
       self.brake_arm_time = min(self.brake_arm_time + DT_LONG, 1.0) if in_brake else 0.0
       brake_armed = in_brake and self.brake_arm_time >= float(np.interp(v, [4.0, 15.0], [self.brake_arm_delay, 0.0]))
-      brake_target = max(self.brake_rebase - cmd_force_pred, 0.0) if brake_armed else 0.0
+      brake_target = self.brake_gain * max(self.brake_rebase - cmd_force_pred, 0.0) if brake_armed else 0.0
       tau_brake_eff = self.tau_brake if brake_target > self.brake_accel else 0.04
       self.brake_accel = _lowpass(self.brake_accel, brake_target, tau_brake_eff, DT_LONG)
       model_accel = self.drive_accel - self.brake_accel - drag
