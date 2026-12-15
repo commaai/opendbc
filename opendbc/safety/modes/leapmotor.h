@@ -3,10 +3,6 @@
 #include "opendbc/safety/declarations.h"
 #include "opendbc/safety/modes/volkswagen_common.h"
 
-// Leapmotor B10 (2025, global market). The front camera's ADAS_LKA (0x83) carries the LCC steering angle request;
-// openpilot replaces it through a camera harness. Stock ACC stays in control of longitudinal, unless the longitudinal
-// flag is set: then openpilot may also replace ADAS_LKA.ACC_ACCEL_REQ while stock ACC stays engaged.
-
 #define LEAPMOTOR_ADAS_LKA          0x83U   // TX: steering angle request (stock: front camera)
 #define LEAPMOTOR_VEHICLE_STATE     0xB6U   // RX from VCU: accelerator pedal, brake pressed; TX to the camera: resume tap
 #define LEAPMOTOR_POWERTRAIN_STATE  0xB7U   // RX from VCU: stock ACC engaged; TX to the camera: stalk-up cancel only
@@ -16,34 +12,23 @@
 #define LEAPMOTOR_MAIN_BUS 0U
 #define LEAPMOTOR_CAM_BUS  2U
 
-// Steering angle is 0.02 deg per bit with the center at raw 32490. Raw rises to the right, so the angle is
-// negated to match openpilot's convention (positive = left).
+// Angle is 0.02 deg per bit, with raw values increasing to the right.
 #define LEAPMOTOR_ANGLE_CENTER 32490
 
-// ADAS_LKA.LCC_RAMP (bytes 16-17, little-endian) sets how much effort the EPS may put into following the angle: idle
-// 0x7801, 254 lower per step deeper. Stock LCC goes no deeper than 46 steps (0x4A5D), and neither may openpilot.
-// Must match leapmotorcan.LCC_RAMP_IDLE and LCC_RAMP_STEPS_MAX.
+// Match leapmotorcan.py: idle is 0 steps, deepest stock effort is 46 steps.
 #define LEAPMOTOR_LCC_RAMP_IDLE 0x7801
 #define LEAPMOTOR_LCC_RAMP_DEEPEST 0x4A5D
 
 // ADAS_LKA.ACC_ACCEL_REQ: byte 4, 0.05 m/s^2 per bit, raw 100 = 0 m/s^2. Must match CarControllerParams.
 #define LEAPMOTOR_ACCEL_INACTIVE 100
-// The camera's request at or below this (-2.0 m/s^2) is passed on: openpilot may ask for more braking, not less
-#define LEAPMOTOR_ACCEL_STOCK_BRAKE 60
+#define LEAPMOTOR_ACCEL_STOCK_BRAKE 60  // -2.0 m/s^2
 #define LEAPMOTOR_FLAG_LONGITUDINAL_CONTROL 1U
-// Resume tap: after a stop behind a close lead the camera holds the car until the driver's accelerator, and cancels ACC
-// if the car moves without it. openpilot may show the camera an accelerator press (a copy of VEHICLE_STATE that the VCU
-// never sees) only with longitudinal control and controls allowed, at a standstill (0.5 m/s at most, in vehicle_speed's
-// units), with the brake released and no more pedal than LEAPMOTOR_TAP_MAX_PEDAL. Must match CarControllerParams.
-#define LEAPMOTOR_TAP_MAX_SPEED 500
-#define LEAPMOTOR_TAP_MAX_PEDAL 30U  // raw, 0.4 % per bit
-// The camera keeps the first frame of each VEHICLE_STATE counter and drops the repeat: copies that reached it just after
-// the car's frame of the same counter were all ignored. So the car's own frame is held back from the camera for this
-// long after each copy (openpilot sends one every 10 ms while it taps).
+
+// Resume tap limits must match CarControllerParams.
+#define LEAPMOTOR_TAP_MAX_SPEED 500  // 0.5 m/s
+#define LEAPMOTOR_TAP_MAX_PEDAL 30U  // 12%, at 0.4% per bit
+// The camera only accepts the first VEHICLE_STATE frame with a given counter.
 #define LEAPMOTOR_TAP_FWD_BLOCK_US 30000U
-// openpilot builds its frame from a camera frame that can be older than the latest one the panda has seen: on 6 log
-// segments by 0 (88%), 1 (10%), 2 to 6 frames (0.4%). So the camera's last LEAPMOTOR_CAMERA_ACCEL_HISTORY requests
-// (160 ms at 50 Hz) count.
 
 static void leapmotor_reset_camera_accel(void) {
   for (uint8_t i = 0U; i < LEAPMOTOR_CAMERA_ACCEL_HISTORY; i++) {
@@ -52,24 +37,23 @@ static void leapmotor_reset_camera_accel(void) {
   safety.leapmotor_camera_accel_idx = 0U;
 }
 
-// was this request among the camera's recent ones?
-static bool leapmotor_is_camera_accel(int accel) {
-  bool found = false;
+static bool leapmotor_accel_allowed(int accel) {
+  // openpilot can be a few frames behind panda when copying the camera's request.
+  bool camera_request = false;
+  int camera_max = safety.leapmotor_camera_accel[0];
   for (uint8_t i = 0U; i < LEAPMOTOR_CAMERA_ACCEL_HISTORY; i++) {
-    found = found || (safety.leapmotor_camera_accel[i] == accel);
-  }
-  return found;
-}
-
-// the least braking (highest raw) among the camera's recent requests
-static int leapmotor_camera_accel_max(void) {
-  int max_accel = safety.leapmotor_camera_accel[0];
-  for (uint8_t i = 1U; i < LEAPMOTOR_CAMERA_ACCEL_HISTORY; i++) {
-    if (safety.leapmotor_camera_accel[i] > max_accel) {
-      max_accel = safety.leapmotor_camera_accel[i];
+    int request = safety.leapmotor_camera_accel[i];
+    camera_request = camera_request || (request == accel);
+    if (request > camera_max) {
+      camera_max = request;
     }
   }
-  return max_accel;
+
+  // Panda sees a gas press before openpilot can hand back ACC. Blocking that frame cancels ACC.
+  bool own_request = safety.controls_allowed && !safety_max_limit_check(accel, 140, 30);
+  // Preserve hard braking while every recent camera request is at or below the threshold.
+  bool braking_ok = (camera_max > LEAPMOTOR_ACCEL_STOCK_BRAKE) || (accel <= camera_max);
+  return braking_ok && (camera_request || own_request || (accel == LEAPMOTOR_ACCEL_INACTIVE));
 }
 
 #define LEAPMOTOR_E2E_COUNT 5U
@@ -128,7 +112,7 @@ static void leapmotor_rx_hook(const CANPacket_t *msg) {
     }
   }
 
-  // only rx-checked frames reach this hook, and on the camera bus that is only ADAS_LKA (with the longitudinal flag)
+  // ADAS_LKA is the only camera RX check and only runs with alpha longitudinal.
   if (msg->bus == LEAPMOTOR_CAM_BUS) {
     safety.leapmotor_camera_accel[safety.leapmotor_camera_accel_idx] = msg->data[4];  // ACC_ACCEL_REQ
     safety.leapmotor_camera_accel_idx++;
@@ -161,34 +145,18 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
       tx = false;
     }
 
-    // while openpilot steers, the EPS effort may go no deeper than stock LCC's. Otherwise the field carries the camera's
-    // own value, which is not a ramp depth, and is passed on.
+    // Apply the effort limit to openpilot's ramp only. The camera field can contain other data.
     int lcc_ramp = (int)GET_BYTES_LE(msg, 16, 2);  // LCC_RAMP
     if (steer_req && ((lcc_ramp < LEAPMOTOR_LCC_RAMP_DEEPEST) || (lcc_ramp > LEAPMOTOR_LCC_RAMP_IDLE))) {
       tx = false;
     }
 
-    if (safety_setup.leapmotor_longitudinal) {
-      int accel = msg->data[4];  // ACC_ACCEL_REQ
-      // The camera's own request may always be passed on: that is what the stock ACC sends when openpilot is not in
-      // control. openpilot's own request must be within -3.5..2.0 m/s^2 (raw 30..140) with controls allowed. Not also
-      // with the accelerator released, as longitudinal_accel_checks() wants: the panda sees a press one frame before
-      // openpilot can hand back to the stock ACC, and a blocked ADAS_LKA cancels the stock ACC. The car follows the
-      // pedal over any ACC request anyway, as with the camera's own requests, which it keeps sending for a few frames.
-      bool own_accel_ok = safety.controls_allowed && !safety_max_limit_check(accel, 140, 30);
-      bool inactive = accel == LEAPMOTOR_ACCEL_INACTIVE;
-      if (!leapmotor_is_camera_accel(accel) && !own_accel_ok && !inactive) {
-        tx = false;
-      }
-      // never less braking than the camera asks for while all its recent requests are hard braking
-      int camera_floor = leapmotor_camera_accel_max();
-      if ((camera_floor <= LEAPMOTOR_ACCEL_STOCK_BRAKE) && (accel > camera_floor)) {
-        tx = false;
-      }
+    if (safety_setup.leapmotor_longitudinal && !leapmotor_accel_allowed(msg->data[4])) {
+      tx = false;
     }
   }
 
-  // The resume tap, only as described at LEAPMOTOR_TAP_MAX_SPEED. The real brake and the copy's own bit must both be off.
+  // The resume tap requires both the real brake and the copy's brake bit to be off.
   if (msg->addr == LEAPMOTOR_VEHICLE_STATE) {
     bool stopped = safety.vehicle_speed.max <= LEAPMOTOR_TAP_MAX_SPEED;
     bool pedal_ok = msg->data[11] <= LEAPMOTOR_TAP_MAX_PEDAL;  // ACCEL_PEDAL
@@ -210,7 +178,6 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
   return tx;
 }
 
-// the car's VEHICLE_STATE is held back from the camera while openpilot taps (see LEAPMOTOR_TAP_FWD_BLOCK_US)
 static bool leapmotor_fwd_hook(int bus_num, int addr) {
   bool block = false;
   if ((bus_num == (int)LEAPMOTOR_MAIN_BUS) && (addr == (int)LEAPMOTOR_VEHICLE_STATE) && safety.leapmotor_tap_sent) {
@@ -236,22 +203,13 @@ static safety_config leapmotor_init(uint16_t param) {
     {.msg = {{LEAPMOTOR_EPS_STEERING, LEAPMOTOR_MAIN_BUS, 32, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{LEAPMOTOR_VEHICLE_STATE, LEAPMOTOR_MAIN_BUS, 16, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{LEAPMOTOR_POWERTRAIN_STATE, LEAPMOTOR_MAIN_BUS, 32, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-  };
-
-  // with openpilot longitudinal, the camera's own ADAS_LKA is also checked: its acceleration request is passed on
-  static const RxCheck leapmotor_long_rx_checks[] = {
-    {.msg = {{LEAPMOTOR_WHEEL_SPEEDS, LEAPMOTOR_MAIN_BUS, 32, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-    {.msg = {{LEAPMOTOR_EPS_STEERING, LEAPMOTOR_MAIN_BUS, 32, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-    {.msg = {{LEAPMOTOR_VEHICLE_STATE, LEAPMOTOR_MAIN_BUS, 16, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-    {.msg = {{LEAPMOTOR_POWERTRAIN_STATE, LEAPMOTOR_MAIN_BUS, 32, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    // Keep the alpha longitudinal-only check last.
     {.msg = {{LEAPMOTOR_ADAS_LKA, LEAPMOTOR_CAM_BUS, 32, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
-  safety_config ret;
-  if (safety_setup.leapmotor_longitudinal) {
-    ret = BUILD_SAFETY_CFG(leapmotor_long_rx_checks, LEAPMOTOR_TX_MSGS);
-  } else {
-    ret = BUILD_SAFETY_CFG(leapmotor_rx_checks, LEAPMOTOR_TX_MSGS);
+  safety_config ret = BUILD_SAFETY_CFG(leapmotor_rx_checks, LEAPMOTOR_TX_MSGS);
+  if (!safety_setup.leapmotor_longitudinal) {
+    ret.rx_checks_len--;
   }
   return ret;
 }

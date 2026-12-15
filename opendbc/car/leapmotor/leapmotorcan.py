@@ -1,8 +1,6 @@
 from opendbc.car.crc import CRC8H2F
 
-# AUTOSAR E2E Profile 2 constants, one per counter value, for each message: the same algorithm as
-# opendbc's volkswagen_mqb_meb_checksum. Learned from logs of a 2025 global-market Leapmotor B10 and
-# exact on every frame tested from 3 other routes on 2 other days.
+# AUTOSAR E2E Profile 2 uses one CRC constant per message and counter value.
 LEAPMOTOR_E2E_CONSTANTS: dict[int, list[int]] = {
   0x083: [0xCD, 0x81, 0x0A, 0xC1, 0x99, 0x7F, 0x8D, 0x05, 0x3B, 0xA2, 0x43, 0xD2, 0xB6, 0x72, 0x2A, 0xD9],
   0x084: [0x5A, 0x77, 0x5F, 0xEA, 0x3F, 0xCD, 0xF9, 0x2E, 0x34, 0xF1, 0x2C, 0x81, 0x60, 0x37, 0xC6, 0x5B],
@@ -57,32 +55,26 @@ def leapmotor_checksum(address: int, sig, d: bytearray) -> int:
   return crc ^ 0xFF
 
 
-# LCC_RAMP (bytes 16-17 of ADAS_LKA): 0x7801 when LCC is not steering. While stock LCC steers it moves down a ladder of
-# 254 per step, one step per frame: from idle to about 31 steps when LCC starts, then deeper with more lateral
-# acceleration and speed, and back to idle at once when LCC stops. The step count sets how much torque the EPS may use
-# (about +/-10 early in the ramp, +/-45 at 30-31 steps, +/-70 at 42-46). Stock LCC on 3 routes (142,234 frames):
-# steps = 19.1 + 9.94 * |lateral accel| + 0.112 * speed (km/h), R^2 0.83, always 25-46. With the idle word the EPS only
-# applied torque to the right; with a fixed 30 steps (0x5A3D) it could not hold a curve at 75 km/h (torque flat at 61).
+ACC_STATE_NOT_READY = 1  # includes accelerator override
+ACC_STATE_READY = 2
+ACC_STATE_ENGAGED = 3
+
+# Each step increases EPS authority. Stock LCC settles between 25 and 46 steps.
 LCC_RAMP_IDLE = 0x7801
 LCC_RAMP_STEP = 254
 LCC_RAMP_STEPS_MIN = 25
 LCC_RAMP_STEPS_MAX = 46
-# Ramp-in speed below LCC_RAMP_STEPS_MIN: stock moves one step per frame (0.5 s to 25 steps), and 50-68% of the frames
-# where the wheel fell > 5 deg behind were in that ramp-in. Two steps per frame reaches 25 steps in 0.25 s; deeper than
-# that, one step per frame as stock. Not seen from stock: the EPS's response to skipped ladder steps is untested.
+# Ramp in faster than stock to reduce steering lag immediately after engagement.
 LCC_RAMP_IN_STEPS_PER_FRAME = 2
 
 
 def lcc_ramp_target(lat_accel: float, v_ego_kph: float, extra_steps: int = 0) -> int:
-  """LCC_RAMP word that stock LCC would send for this lateral acceleration (m/s^2) and speed, extra_steps deeper,
-  never beyond the deepest stock value."""
+  """Fit to stock LCC effort, with optional boost within the stock limit."""
   steps = min(max(round(19.1 + 9.94 * abs(lat_accel) + 0.112 * v_ego_kph), LCC_RAMP_STEPS_MIN), LCC_RAMP_STEPS_MAX)
   return LCC_RAMP_IDLE - LCC_RAMP_STEP * min(steps + max(extra_steps, 0), LCC_RAMP_STEPS_MAX)
 
 
 def lcc_ramp_next(word: int, lat_active: bool, target: int) -> int:
-  """Next LCC_RAMP value while steering: toward target, LCC_RAMP_IN_STEPS_PER_FRAME ladder steps per frame while ramping
-  in (shallower than LCC_RAMP_STEPS_MIN), one step per frame otherwise; straight back to idle when not steering."""
   if not lat_active:
     return LCC_RAMP_IDLE
   if word > target:
@@ -95,14 +87,7 @@ def lcc_ramp_next(word: int, lat_active: bool, target: int) -> int:
 
 def create_steering_control(packer, camera_lka: dict, apply_angle: float, lat_active: bool, lcc_ramp: int = LCC_RAMP_IDLE,
                             accel: float | None = None):
-  """Rebuild ADAS_LKA (0x83) from the camera's latest frame, replacing only the steering fields.
-
-  Every other field (ACC state, acceleration request, set speed, constants) is copied unchanged, so the
-  stock ACC keeps working while openpilot steers. The packer recomputes the E2E checksum and runs its own
-  counter, since the EPS only ever sees openpilot's frames once the camera's are blocked.
-  While steering, LCC_RAMP carries lcc_ramp (see lcc_ramp_next); otherwise it is the camera's.
-  With openpilot longitudinal, accel (m/s^2) replaces the camera's ACC_ACCEL_REQ; None keeps the camera's.
-  """
+  # With camera forwarding blocked, the packer manages the counter and checksum.
   values = {k: v for k, v in camera_lka.items() if k not in ("CHECKSUM", "COUNTER")}
   if accel is not None:
     values["ACC_ACCEL_REQ"] = accel
@@ -126,12 +111,7 @@ def decode_adas_lka_idle() -> dict:
 
 
 def create_cancel(packer, powertrain_state: dict):
-  """Copy of the VCU's latest POWERTRAIN_STATE (0xB7) with the right stalk pushed up, sent to the camera (bus 2).
-
-  The camera runs ACC and reads the stalk from this frame; pushing the stalk up cancels ACC and LCC (14 of 14 logged
-  pushes ended assist within 0.25 s). The copy uses the next counter value, so it takes the place of the next real
-  frame. The safety model only allows this frame with the stalk pushed up.
-  """
+  # The camera reads a stalk-up as cancel. Use the counter of the next VCU frame.
   values = {k: v for k, v in powertrain_state.items() if k != "CHECKSUM"}
   values["STALK_PUSH"] = STALK_PUSH_UP_CANCEL
   values["COUNTER"] = (int(powertrain_state["COUNTER"]) + 1) % 16
@@ -139,15 +119,7 @@ def create_cancel(packer, powertrain_state: dict):
 
 
 def create_accel_tap(packer, vehicle_state: dict, pedal: float):
-  """Copy of the VCU's latest VEHICLE_STATE (0xB6) with the accelerator pressed, sent to the camera (bus 2) only.
-
-  After a stop behind a close lead the camera holds the car and lets go only for the driver's accelerator: a go from
-  openpilot alone makes it cancel ACC about 3.2 s after the car moves. A press of 12% made it let go within 0.1 s
-  (logged on a 2025 B10), and it was back to ACC_STATE 3 within 0.25 s of the release. The VCU never sees this copy, so the
-  car does not move from it. The copy uses the next counter value. The camera keeps the first frame of each counter
-  and drops the repeat, so while openpilot taps the panda holds back the car's own frame from the camera (see
-  LEAPMOTOR_TAP_FWD_BLOCK_US). The DBC defines every bit of the frame, so the copy keeps the real values of the others.
-  """
+  # The camera exits its hold on a pedal press. Send the copy to the camera only.
   values = {k: v for k, v in vehicle_state.items() if k != "CHECKSUM"}
   values["ACCEL_PEDAL"] = pedal
   values["COUNTER"] = (int(vehicle_state["COUNTER"]) + 1) % 16
