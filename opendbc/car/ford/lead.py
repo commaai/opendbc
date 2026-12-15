@@ -1,7 +1,7 @@
 from typing import NamedTuple
 import numpy as np
 
-from opendbc.car import DT_CTRL
+from opendbc.car import DT_CTRL, rate_limit
 
 # Set-speed controller approximation and downward ramp when v_ego > v_cruise
 SET_SPEED_KP = 0.6  # (m/s^2) / (m/s)
@@ -16,11 +16,12 @@ FOLLOW_RATE_GAIN = 0.20  # 1/s
 FOLLOW_TTC_GAIN = 4.5  # m/s
 TRIM_KI = 0.7  # 1/s, closed-loop integral trim on (accel - ford_accel)
 TRIM_LIMIT = 2.0  # m/s^2
-TRIM_LEAK = 1.5  # 1/s, leak rate when parked or saturated against stale trim
+TRIM_DECAY = 1.0 - 1.5 * DT_CTRL  # unwind stale trim at 1.5/s
 
 RANGE_RATE_STEP = 0.05  # m/s per frame
 RANGE_RATE_OPEN_STEP = 0.025  # m/s per frame
-BIRTH_HOLD = 0.4  # s, a new lead keeps its birth range rate this long
+BIRTH_HOLD = 0.4  # s, keep the initial range rate
+BIRTH_FRAMES = round(BIRTH_HOLD / DT_CTRL)
 MAX_LEAD_DECEL = 6.0  # m/s^2
 BIRTH_SPEED = 8.0  # m/s, minimum lead ground speed at birth
 DISENGAGED_BIRTH_SPEED = 3.5  # m/s, minimum ego speed for a disengaged opening birth
@@ -52,9 +53,10 @@ LOST_LEAD_ARMING_FRAMES = round(2.5 / DT_CTRL)
 class Lead(NamedTuple):
   range: float
   range_rate: float
-  age: float = BIRTH_HOLD
-  v_ground: float = 0.0
+  age_frames: int
+  v_ground: float
   trim: float = 0.0
+  azimuth: float = 0.0
 
 
 def set_speed_accel(v_ego: float, v_cruise: float) -> float:
@@ -72,110 +74,98 @@ def gap_range(v_lead: float, gap: int) -> float:
 
 
 def lead_holds(lead: Lead | None, v_ego: float, gap: int) -> bool:
-  return (lead is not None and gap in TIME_GAP and lead.age >= BIRTH_HOLD - 1e-9 and
+  return (lead is not None and gap in TIME_GAP and lead.age_frames >= BIRTH_FRAMES and
           lead.range_rate <= PARK_HOLD_MAX_OPENING and
           lead.range <= gap_range(v_ego + lead.range_rate, gap) + PARK_HOLD_MARGIN)
 
 
-def follow_rate(accel: float, v_ego: float, rng: float, gap: int, trim: float = 0.0) -> float:
-  r_gap = gap_range(v_ego, gap)
-  a_gap = FOLLOW_GAP_GAIN * float(np.clip((rng - r_gap) / r_gap, -1.0, 1.0))
-  wanted = (accel + trim - a_gap) / (FOLLOW_RATE_GAIN + FOLLOW_TTC_GAIN / max(rng, 5.0))
-  return float(np.clip(wanted, -min(v_ego, max(0.0, (rng - STOP_RANGE) / STOP_TIME)), max(0.0, (FAR_RANGE - rng) / STOP_TIME)))
-
-
-def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None, gap: int = 3,
-                 override: bool = False, engaged: bool = True, ford_accel: float | None = None) -> Lead | None:
-  if not engaged:
-    accel, v_cruise = 0.0, v_ego
-  set_speed = set_speed_accel(v_ego, v_cruise)
-  park = accel >= set_speed
+def lead_request(accel: float, v_ego: float, v_cruise: float, last: Lead | None, gap: int,
+                 override: bool, engaged: bool, ford_accel: float) -> Lead | None:
+  set_speed = set_speed_accel(v_ego, v_cruise) if engaged else 0.0
+  park = not engaged or accel >= set_speed
   if park:
     accel = set_speed + PARK_MARGIN
+  r_gap = gap_range(v_ego, gap)
   if last is None:
     if v_ego < BIRTH_SPEED:
       if engaged or v_ego < DISENGAGED_BIRTH_SPEED:
         return None
       birth_rr = min(BIRTH_SPEED - v_ego, MAX_RANGE_RATE)
       birth_travel = birth_rr * BIRTH_HOLD + 0.5 * birth_rr * birth_rr / (RANGE_RATE_OPEN_STEP / DT_CTRL)
-      rng = max(GAP, gap_range(v_ego, gap) - birth_travel)
-      return _clip(rng, birth_rr, 0.0, v_ego)
-    r_gap = gap_range(v_ego, gap)
+      rng = max(GAP, r_gap - birth_travel)
+      return _clip(rng, birth_rr, 0, v_ego)
     rng = float(np.clip(r_gap * (1.0 + float(np.clip(accel / FOLLOW_GAP_GAIN, -0.5, 0.5))), GAP, FAR_RANGE))
-    return _clip(rng, 0.0, 0.0, v_ego)
+    return _clip(rng, 0.0, 0, v_ego)
 
   if not engaged and last.range_rate < -PARK_MAX_CLOSING:
     return None
-  age = last.age + DT_CTRL
+  age = last.age_frames + 1
   rng = last.range + last.range_rate * DT_CTRL
   trim = last.trim if engaged else 0.0
-  if age < BIRTH_HOLD - 1e-9:
+  if age < BIRTH_FRAMES:
     return _clip(rng, last.range_rate, age, v_ego, trim)
 
-  ahead = min(PULL_AWAY_SPEED * float(np.clip(accel / PULL_AWAY_ACCEL, 0.0, 1.0)), max(0.0, (FAR_RANGE - rng) / STOP_TIME))
-  if not engaged:
-    if v_ego >= BIRTH_SPEED:
-      target = max(follow_rate(accel, v_ego, rng, gap), 0.0)
-    else:
-      target = max(gap_range(v_ego, gap) - rng, 0.0) / STOP_TIME if v_ego > 0.0 else 0.0
-    target = max(target, last.v_ground - MAX_LEAD_DECEL * DT_CTRL - v_ego)
-  elif override:
-    target = 0.0
-    trim *= 1.0 - TRIM_LEAK * DT_CTRL
-  elif v_ego < LOW_SPEED:
-    v_ground = min(max(last.v_ground + accel * DT_CTRL, 0.0, v_ego - max(0.0, (rng - STOP_RANGE) / STOP_TIME)), v_ego + ahead)
-    target = max(v_ground - v_ego, 0.0) if park else v_ground - v_ego
-    trim *= 1.0 - TRIM_LEAK * DT_CTRL
-  else:
-    raw = follow_rate(accel, v_ego, rng, gap, trim)
-    cap_active = v_ego < PULL_AWAY_CAP_SPEED and accel > 0.0
-    if cap_active:
-      raw = min(raw, ahead)
-    target = max(max(raw, 0.0) if park else raw, last.v_ground - MAX_LEAD_DECEL * DT_CTRL - v_ego)
-    hi_lim = min(MAX_RANGE_RATE, max(0.0, (FAR_RANGE - rng) / STOP_TIME), ahead if cap_active else MAX_RANGE_RATE)
-    lo_lim = max(MIN_RANGE_RATE, -v_ego, -max(0.0, (rng - STOP_RANGE) / STOP_TIME))
-    sat_hi = target > last.range_rate + RANGE_RATE_OPEN_STEP or raw >= hi_lim - 1e-3
-    sat_lo = target < last.range_rate - RANGE_RATE_STEP or raw <= lo_lim + 1e-3 or (not park and target > raw)
-    if park:
-      trim *= 1.0 - TRIM_LEAK * DT_CTRL
-    elif ford_accel is not None:
-      err = accel - ford_accel
-      if sat_hi and err >= 0.0:
-        trim *= 1.0 - TRIM_LEAK * DT_CTRL
-      elif sat_lo and err <= 0.0:
-        if trim < 0.0:
-          trim *= 1.0 - TRIM_LEAK * DT_CTRL
-      else:
-        trim = float(np.clip(trim + TRIM_KI * err * DT_CTRL, -TRIM_LIMIT, TRIM_LIMIT))
-    elif sat_hi or (sat_lo and trim < 0.0):
-      trim *= 1.0 - TRIM_LEAK * DT_CTRL
+  closing = max(0.0, (rng - STOP_RANGE) / STOP_TIME)
+  opening = max(0.0, (FAR_RANGE - rng) / STOP_TIME)
+  if v_ego < LOW_SPEED or (v_ego < PULL_AWAY_CAP_SPEED and accel > 0.0):
+    opening = min(opening, PULL_AWAY_SPEED * float(np.clip(accel / PULL_AWAY_ACCEL, 0.0, 1.0)))
+  min_rate = last.v_ground - MAX_LEAD_DECEL * DT_CTRL - v_ego
 
-  step_down = RANGE_RATE_OPEN_STEP if not engaged else RANGE_RATE_STEP
-  range_rate = float(np.clip(target, last.range_rate - step_down, last.range_rate + RANGE_RATE_OPEN_STEP))
+  if not engaged and v_ego < BIRTH_SPEED:
+    target = max(r_gap - rng, 0.0) / STOP_TIME if v_ego > 0.0 else 0.0
+    target = max(target, min_rate)
+  elif engaged and override:
+    target = 0.0
+    trim *= TRIM_DECAY
+  elif v_ego < LOW_SPEED:
+    v_ground = min(max(last.v_ground + accel * DT_CTRL, 0.0, v_ego - closing), v_ego + opening)
+    target = max(v_ground - v_ego, 0.0) if park else v_ground - v_ego
+    trim *= TRIM_DECAY
+  else:
+    # Invert Ford's gap, range rate and inverse TTC terms, then bound the rate by the available distance.
+    a_gap = FOLLOW_GAP_GAIN * float(np.clip((rng - r_gap) / r_gap, -1.0, 1.0))
+    wanted = (accel + trim - a_gap) / (FOLLOW_RATE_GAIN + FOLLOW_TTC_GAIN / max(rng, 5.0))
+    raw = float(np.clip(wanted, -min(v_ego, closing), opening))
+    target = max(raw, min_rate)
+    if park:
+      target = max(target, 0.0)
+
+    # Integrate only when the correction can move the lead in the requested direction.
+    err = accel - ford_accel
+    sat_hi = target > last.range_rate + RANGE_RATE_OPEN_STEP or raw >= min(MAX_RANGE_RATE, opening) - 1e-3
+    sat_lo = target < last.range_rate - RANGE_RATE_STEP or raw <= max(MIN_RANGE_RATE, -v_ego, -closing) + 1e-3 or target > raw
+    if park or (sat_hi and err >= 0.0):
+      trim *= TRIM_DECAY
+    elif sat_lo and err <= 0.0:
+      if trim < 0.0:
+        trim *= TRIM_DECAY
+    else:
+      trim = float(np.clip(trim + TRIM_KI * err * DT_CTRL, -TRIM_LIMIT, TRIM_LIMIT))
+
+  step_down = RANGE_RATE_STEP if engaged else RANGE_RATE_OPEN_STEP
+  range_rate = rate_limit(target, last.range_rate, -step_down, RANGE_RATE_OPEN_STEP)
   if not engaged:
     range_rate = max(range_rate, 0.0)
   return _clip(rng, range_rate, age, v_ego, trim)
 
 
-def _clip(rng: float, range_rate: float, age: float, v_ego: float, trim: float = 0.0) -> Lead:
+def _clip(rng: float, range_rate: float, age: int, v_ego: float, trim: float = 0.0) -> Lead:
   range_rate = float(np.clip(range_rate, max(MIN_RANGE_RATE, -v_ego), MAX_RANGE_RATE))
   return Lead(float(np.clip(rng, MIN_RANGE, MAX_RANGE)), range_rate, age, v_ego + range_rate, trim)
 
 
-def arc_range(rng: float, v_ego: float, yaw_rate: float, orient: int = -1) -> float:
-  half_curvature = 0.5 * abs(orient * yaw_rate) / max(v_ego, AZIMUTH_MIN_SPEED)
-  if half_curvature * rng <= MAX_AZIMUTH:
-    return rng
-  return max(MAX_AZIMUTH / half_curvature, rng - ARC_RANGE_RATE * DT_CTRL, MIN_RANGE)
+def project_lead(lead: Lead, last: Lead | None, v_ego: float, yaw_rate: float) -> Lead:
+  # The bearing to a point on a circular path is half the change in heading.
+  half_curvature = 0.5 * yaw_rate / max(v_ego, AZIMUTH_MIN_SPEED)
+  rng = lead.range
+  if abs(half_curvature) * rng > MAX_AZIMUTH:
+    rng = max(MAX_AZIMUTH / abs(half_curvature), rng - ARC_RANGE_RATE * DT_CTRL, MIN_RANGE)
 
-
-def lead_azimuth(rng: float, v_ego: float, yaw_rate: float, orient: int = -1, last: float | None = None) -> float:
-  # orient: -1 for F-150 TRON, 0 straight ahead
-  azimuth = float(np.clip(-orient * 0.5 * yaw_rate / max(v_ego, AZIMUTH_MIN_SPEED) * rng, -MAX_AZIMUTH, MAX_AZIMUTH))
+  azimuth = float(np.clip(half_curvature * rng, -MAX_AZIMUTH, MAX_AZIMUTH))
   if last is not None:
     step = MAX_AZIMUTH_RATE * DT_CTRL
-    azimuth = float(np.clip(azimuth, last - step, last + step))
-  return azimuth
+    azimuth = rate_limit(azimuth, last.azimuth, -step, step)
+  return lead._replace(range=rng, azimuth=azimuth)
 
 
 class LostLead:

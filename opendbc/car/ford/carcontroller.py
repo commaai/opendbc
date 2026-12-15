@@ -3,8 +3,8 @@ import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.lead import STOP_FLARE_SPEED, TIME_GAP, LostLead, arc_range, lead_azimuth, lead_holds, lead_request, ramp_set_speed
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, RADAR_ORIENT
+from opendbc.car.ford.lead import STOP_FLARE_SPEED, LostLead, lead_holds, lead_request, project_lead, ramp_set_speed
+from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -50,13 +50,11 @@ class CarController(CarControllerBase):
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
     self.lead = None
-    self.lead_azimuth: float | None = None
     self.lost_lead = LostLead()
     self.lost_lead_cancel = False
     self.engaged_last = False
     self.stock_acc_frames = 0
     self.v_cruise_ramp: float | None = None
-    self.radar_orient = RADAR_ORIENT.get(CP.carFingerprint, 0)
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -196,34 +194,35 @@ class CarController(CarControllerBase):
     return new_actuators, can_sends
 
   def tron_lead(self, CC, CS):
+    v_ego = CS.out.vEgo
+    cruise = CS.out.cruiseState.enabled
+    engaged = CC.enabled and cruise and not CS.out.brakePressed
+    self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, v_ego, CS.acc_set_speed, engaged, not CC.longActive)
+    v_cruise = max(CS.acc_set_speed, self.v_cruise_ramp)
+
     lead = None
-    engaged = CC.enabled and CS.out.cruiseState.enabled and not CS.out.brakePressed
-    if engaged and not self.engaged_last and CS.out.vEgo < STOP_FLARE_SPEED and not lead_holds(self.lead, CS.out.vEgo, CS.acc_gap):
-      self.lead = None
-    self.engaged_last = engaged
-    v_set = CS.acc_set_speed if CS.acc_set_speed > 0.0 else CS.out.cruiseState.speed
-    self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, CS.out.vEgo, v_set, engaged, not CC.longActive)
-    v_cruise = max(v_set, self.v_cruise_ramp)
-    if CS.out.cruiseState.enabled and not engaged:
+    if cruise and not engaged:
+      # Keep the parked lead across the short delay between cruise and openpilot engaging.
       self.stock_acc_frames += 1
       if CS.out.brakePressed or CC.cruiseControl.cancel or self.stock_acc_frames > 5:
         self.lead = None
     else:
       self.stock_acc_frames = 0
-      if CS.pca_off and CS.acc_adaptive and CS.acc_gap in TIME_GAP and not self.lost_lead_cancel:
-        lead = lead_request(CC.actuators.accel, CS.out.vEgo, v_cruise, self.lead, CS.acc_gap, not CC.longActive, engaged, CS.ford_accel)
-      if lead is not None:
-        lead = lead._replace(range=arc_range(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient))
+      if CS.lead_allowed and not self.lost_lead_cancel:
+        last = self.lead
+        if engaged and not self.engaged_last and v_ego < STOP_FLARE_SPEED and not lead_holds(last, v_ego, CS.acc_gap):
+          last = None
+        lead = lead_request(CC.actuators.accel, v_ego, v_cruise, last, CS.acc_gap, not CC.longActive, engaged, CS.ford_accel)
+        if lead is not None:
+          yaw_rate = CS.out.yawRate if self.CP.carFingerprint == CAR.FORD_F_150_MK14_5 else 0.0
+          lead = project_lead(lead, self.lead, v_ego, yaw_rate)
       self.lead = lead
+    self.engaged_last = engaged
 
-    lost = self.lost_lead.update(lead is not None, CC.actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise, not CC.longActive)
+    lost = self.lost_lead.update(lead is not None, CC.actuators.accel, CS.ford_accel, v_ego, v_cruise, not CC.longActive)
     lost = lost or (CC.longActive and engaged and lead is None)
-    self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
+    self.lost_lead_cancel = cruise and (self.lost_lead_cancel or lost)
     if self.lost_lead_cancel:
-      self.lead = lead = None
-    if lead is None:
-      if self.lead is None:
-        self.lead_azimuth = None
+      self.lead = None
       return []
-    self.lead_azimuth = lead_azimuth(lead.range, CS.out.vEgo, CS.out.yawRate, self.radar_orient, self.lead_azimuth)
-    return [fordcan.create_lead_request_msg(self.packer, self.CAN, lead, self.lead_azimuth)]
+    return [fordcan.create_lead_request_msg(self.packer, self.CAN, lead)] if lead is not None else []

@@ -97,7 +97,6 @@ class FordPlatformConfig(PlatformConfig[FordCarDocs]):
     Bus.pt: 'ford_lincoln_base_pt',
     Bus.radar: RADAR.DELPHI_MRR,
   })
-  radar_orient: int = 0  # TRON front radar azimuth mounting sign (-1 F-150, 0 straight ahead)
 
   def init(self):
     for car_docs in list(self.car_docs):
@@ -169,7 +168,6 @@ class CAR(Platforms):
     FORD_F_150_MK14.specs,
     {Bus.pt: 'ford_lincoln_base_pt_tron_generated'},
     flags=FordFlags.TRON,
-    radar_orient=-1,
   )
   FORD_F_150_LIGHTNING_MK1 = FordF150LightningPlatform(
     [FordCarDocs("Ford F-150 Lightning 2022-23", "Co-Pilot360 Assist 2.0")],
@@ -329,4 +327,3 @@ FW_QUERY_CONFIG = FwQueryConfig(
 )
 
 DBC = CAR.create_dbc_map()
-RADAR_ORIENT: dict[str, int] = {p: p.config.radar_orient for p in CAR if isinstance(p.config, FordPlatformConfig)}
