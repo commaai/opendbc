@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import itertools
 import math
 import unittest
 import numpy as np
@@ -362,20 +363,14 @@ class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAc
       self.assertEqual(not hard, self._tx(self._accel_msg(1.0)), camera_accel)
 
   def test_resume_tap(self):
-    # the camera copy of VEHICLE_STATE: only with controls allowed, at a standstill, with the brake released and at most
-    # LEAPMOTOR_TAP_MAX_PEDAL (raw 30, 12%)
-    for allowed in (False, True):
-      for speed in (0., 0.5, 0.6, 5.):
-        for brake in (False, True):
-          for brake_bit in (False, True):
-            for pedal_raw in (0, 13, 30, 31, 254):
-              self.safety.set_controls_allowed(allowed)
-              self._set_speed(speed)
-              self.assertTrue(self._rx(self._user_brake_msg(brake)))
-              self.safety.set_controls_allowed(allowed)
-              expected = allowed and speed <= 0.5 and not brake and not brake_bit and pedal_raw <= 30
-              self.assertEqual(expected, self._tx(self._tap_msg(pedal_raw, brake_bit)),
-                               (allowed, speed, brake, brake_bit, pedal_raw))
+    cases = itertools.product((False, True), (0., 0.5, 0.6, 5.), (False, True), (False, True), (0, 13, 30, 31, 254))
+    for allowed, speed, brake, brake_bit, pedal_raw in cases:
+      self.safety.set_controls_allowed(allowed)
+      self._set_speed(speed)
+      self.assertTrue(self._rx(self._user_brake_msg(brake)))
+      self.safety.set_controls_allowed(allowed)
+      expected = allowed and speed <= 0.5 and not brake and not brake_bit and pedal_raw <= 30
+      self.assertEqual(expected, self._tx(self._tap_msg(pedal_raw, brake_bit)), (allowed, speed, brake, brake_bit, pedal_raw))
 
   def test_resume_tap_speed_boundary(self):
     # 0.500 m/s is a standstill for the tap, 0.501 m/s is not (vehicle_speed in mm/s: 1.80 km/h on every wheel is 500,
