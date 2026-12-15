@@ -19,9 +19,6 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
-    self.acc_adaptive = False
-    self.iacc_on = False
-    self.pers_index = 0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -116,13 +113,8 @@ class CarState(CarStateBase):
     # Stock values from IPMA so that we can retain some stock functionality
     self.acc_tja_status_stock_values = cp_cam.vl["ACCDATA_3"]
     self.lkas_status_stock_values = cp_cam.vl["IPMA_Data"]
-    if self.CP.flags & FordFlags.TRON:
-      # adaptive/IACC state and menu profile index (default 0 until 0x3E0 arrives) drive camera-side ACC cancel
-      self.acc_adaptive = cp_cam.vl["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] == 1
-      self.iacc_on = cp_cam.vl["ACCDATA_3"]["IaccLamp_D_Rq"] == 1
-      self.pers_index = int(cp.vl["Personality_Data_FD1"]["MsgCntrPersIndex_D_Rq"])
-      if cp_cam.ts_nanos["ACCDATA_3"]["AccMemEnbl_B_RqDrv"] != 0:
-        ret.cruiseState.nonAdaptive = ret.cruiseState.nonAdaptive or not self.acc_adaptive
+    if self.CP.flags & FordFlags.TRON and cp_cam.ts_nanos["ACCDATA_3"]["AccMemEnbl_B_RqDrv"]:
+      ret.cruiseState.nonAdaptive |= self.acc_tja_status_stock_values["AccMemEnbl_B_RqDrv"] == 0
 
     ret.buttonEvents = [
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
@@ -133,12 +125,10 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
-    pt_msgs = []
     cam_msgs = []
     if CP.flags & FordFlags.TRON:
-      pt_msgs.append(("Personality_Data_FD1", float('nan')))
       cam_msgs.append(("IPMA_Data2", float('nan')))
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main),
+      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).main),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_msgs, CanBus(CP).camera),
     }
