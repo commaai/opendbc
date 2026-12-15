@@ -67,6 +67,7 @@ PCM_CMD_FALL_RATE_BP = [5., 20.]  # m/s
 PCM_CMD_FALL_RATE_V = [5.2, 2.6]  # m/s^3
 PCM_NET_FALL_THRESH = -0.175  # m/s^2 per PCM cycle, detects firmware's -194/1024 (-0.1895) ACCEL_NET output down-slew clamp
 PCM_OFFSET_RATE = 1.5  # m/s^3, max slew rate of PCM internal offset; faster readback jumps come from unmodeled paths
+PCM_OFFSET_LP_TAU = 0.04  # s, drive-mode low-pass on offset error: damps 31.7 ms PCM vs 30 ms TX phase-beat chatter
 PCM_NO_BRAKE_FLOOR = 600.  # N below NEUTRAL_FORCE: lowest force the PCM allows while PERMIT_BRAKING == 0
 # Physical road load (a_drag = DRAG_C2 * v^2, incl. highway rolling resistance) & body pitch squat/dive compensation
 DRAG_C2 = 0.00030  # 1/m
@@ -115,15 +116,15 @@ class CarController(CarControllerBase):
     self.distance_button = 0
 
     # *** longitudinal: platform calibration & powertrain-class tuning ***
-    is_hybrid = bool(CP.flags & ToyotaFlags.HYBRID.value)
-    self.pcm_mass = PCM_MASS_BY_CAR[CP.carFingerprint][1 if is_hybrid else 0] if CP.openpilotLongitudinalControl else 0.0
+    self.is_hybrid = bool(CP.flags & ToyotaFlags.HYBRID.value)
+    self.pcm_mass = PCM_MASS_BY_CAR[CP.carFingerprint][1 if self.is_hybrid else 0] if CP.openpilotLongitudinalControl else 0.0
     self.secoc_nf_v = SECOC_NEUTRAL_FORCE_V[CP.carFingerprint] if (CP.openpilotLongitudinalControl and CP.flags & ToyotaFlags.SECOC.value) else None
     # Gas vs Hybrid/Mirai; hybrids disable drive lag-comp (tau_drive == LAG_COMP_TAU_REF) and use mild brake lag-comp
-    self.tau_drive_v = [0.10, 0.10] if is_hybrid else [0.32, 0.18]
-    self.brake_lag_tau = 0.15 if is_hybrid else 0.38
-    self.imc_tau_brake_v = [0.12, 0.12] if is_hybrid else [0.95, 0.42]
-    self.drive_gain_v = [1.00, 0.93] if is_hybrid else [0.85, 0.93]
-    imc_delay = 0.18 if is_hybrid else 0.30
+    self.tau_drive_v = [0.10, 0.10] if self.is_hybrid else [0.32, 0.18]
+    self.brake_lag_tau = 0.15 if self.is_hybrid else 0.38
+    self.imc_tau_brake_v = [0.12, 0.12] if self.is_hybrid else [0.95, 0.42]
+    self.drive_gain_v = [1.00, 0.93] if self.is_hybrid else [0.85, 0.93]
+    imc_delay = 0.18 if self.is_hybrid else 0.30
 
     # *** longitudinal: 100 Hz state (edges between 33 Hz ticks must not be missed) ***
     self.pitch = FirstOrderFilter(0.0, 0.35, DT_CTRL)
@@ -368,8 +369,8 @@ class CarController(CarControllerBase):
     drive_gain = float(np.interp(v, DRIVE_GAIN_BP, self.drive_gain_v))
     # Post-drivetrain vehicle accel at the -100 N brake-entry line (ACCEL_NET == 0): continuous across drive/brake entry
     brake_entry_accel = drive_gain * (neutral_accel - 100. / self.pcm_mass)
-    # Below 2 m/s, blend in VSC GVC to avoid wheel-speed quantization spikes at launch
-    a_ego = float(np.interp(v, [1.0, 2.0], [CS.gvc, CS.out.aEgo]))
+    # At low speed, blend in VSC GVC to avoid wheel-speed breakaway spikes; switch earlier in drive to cut wheel-derived GVC lag
+    a_ego = float(np.interp(v, [1.0, 2.0] if CS.pcm_acc_braking else [0.8, 1.2], [CS.gvc, CS.out.aEgo]))
 
     at_floor = self._update_pcm_offset(CS, neutral_accel, drag)
 
@@ -469,6 +470,9 @@ class CarController(CarControllerBase):
       offset_err = measured_offset - self.pcm_offset
       if at_floor or accel_net_slewing:
         offset_err = min(offset_err, 0.0)
+      if not CS.pcm_acc_braking:
+        # Drive only: brake mode keeps full tracking bandwidth on high-gain VSC plants
+        offset_err *= DT_LONG / (PCM_OFFSET_LP_TAU + DT_LONG)
       step = PCM_OFFSET_RATE * DT_LONG
       self.pcm_offset += float(np.clip(offset_err, -step, step))
     return at_floor
@@ -513,9 +517,14 @@ class CarController(CarControllerBase):
 
     # Anti-windup: freeze while pinned at the no-brake floor; when saturated, allow unwinding back toward 0 only
     if not at_floor:
+      ki = ACCEL_KI
+      if (not self.is_hybrid and not CS.pcm_acc_braking and CS.out.vEgo < 2.0 and
+          target_accel > 0.0 and imc_err > 0.0 and self.imc_i >= 0.0 and a_ego > 0.3 * target_accel):
+        # Gas TC/CVT spool-up lags beyond tau_drive below 2 m/s: throttle positive windup while already responding
+        ki *= float(np.interp(CS.out.vEgo, [0.5, 2.0], [0.0, 1.0]))
       i_hi = max(self.imc_i, 0.0) if self.last_accel_cmd >= self.params.ACCEL_MAX - 0.01 else ACCEL_KI_LIMIT
       i_lo = min(self.imc_i, 0.0) if self.last_accel_cmd <= self.params.ACCEL_MIN + 0.01 else -ACCEL_KI_LIMIT
-      self.imc_i = float(np.clip(self.imc_i + ACCEL_KI * imc_err * DT_LONG, i_lo, i_hi))
+      self.imc_i = float(np.clip(self.imc_i + ki * imc_err * DT_LONG, i_lo, i_hi))
     self.imc_err_lp = _lowpass(self.imc_err_lp, imc_err, ACCEL_KP_LP_TAU, DT_LONG)
     return ACCEL_KP * self.imc_err_lp + self.imc_i
 
