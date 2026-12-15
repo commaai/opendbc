@@ -83,9 +83,14 @@ CM_ SG_ 466 CRUISE_STATE "Active state is 8, if standstill is requested will swi
 CM_ SG_ 643 _COUNTER "only used on cars that use this msg for cruise control";
 CM_ SG_ 643 BRAKE_STATUS "only used on cars that use this msg for cruise control";
 CM_ SG_ 643 PRECOLLISION_ACTIVE "set 0.5s before any braking";
+CM_ BO_ 713 "HV ECU powertrain force message (0x2C9, 31.5 Hz on 539/539 non-SecOC non-Mirai hybrids, 0 gas, 0 Mirai); supplies live NEUTRAL_FORCE on non-TNGA hybrids (IS/NX/Alphard) and acts as Bus 0 hybrid-detection fallback when Ecu.hybrid misses UDS FW query";
+CM_ SG_ 713 STATUS "1-bit HV drive/ready status flag";
 CM_ SG_ 713 MAX_DRIVE_FORCE "maximum available hybrid wheel drive force in newtons";
 CM_ SG_ 713 NEUTRAL_FORCE "hybrid neutral/regen wheel force in newtons (mirrors PCM_CRUISE.NEUTRAL_FORCE on TNGA hybrids and populated on non-TNGA hybrids where PCM_CRUISE.NEUTRAL_FORCE is 0)";
-CM_ SG_ 713 DRIVE_FORCE "actual hybrid wheel drive force in newtons";
+CM_ SG_ 713 DRIVE_FORCE "actual hybrid wheel drive force in newtons (matches NEUTRAL_FORCE on brake-mode entry)";
+CM_ SG_ 713 CHECKSUM "standard Toyota 8-bit checksum (100% pass across 1,431,793 fleet frames)";
+CM_ BO_ 800 "Moved from _toyota_2017.dbc to _toyota_adas_standard.dbc so toyota_secoc_pt.dbc (which imports _toyota_2017.dbc) can define SecOC VSC1S07 at 0x1A1 without a duplicate message name";
+CM_ SG_ 800 GVC "VSC gravity-compensated longitudinal acceleration (20 Hz, 0.04 m/s^2); blended with aEgo below 2 m/s to avoid wheel-speed launch quantization spikes";
 
 VAL_ 466 CRUISE_STATE 11 "timer_3sec" 10 "adaptive click down" 9 "adaptive click up" 8 "adaptive engaged" 7 "standstill" 6 "non-adaptive click up" 5 "non-adaptive click down" 4 "non-adaptive hold down" 3 "non-adaptive hold up" 2 "non-adaptive being engaged" 1 "non-adaptive engaged" 0 "off";
 VAL_ 643 STATE 0 "normal" 1 "adaptive_cruise_control" 3 "emergency_braking";

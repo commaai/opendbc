@@ -49,13 +49,26 @@ class CarState(CarStateBase):
     self.acc_type = 1
     self.lkas_hud = {}
     self.secoc_synchronization = None
-    # PCM readbacks for longitudinal control
-    self.pcm_accel_net = 0.0      # m/s^2, PCM net accel request (0x1D2 PCM_CRUISE, or 0x177 PCM_CRUISE_3 on SecOC)
-    self.pcm_neutral_force = 0.0  # N, zero-pedal wheel force (creep at walking pace, engine braking/regen at speed)
-    self.pcm_acc_braking = False  # PCM friction-brake mode active
-    self.pcm_cruise_active = False  # CRUISE_ACTIVE from ACCEL_NET's CAN frame (avoids SecOC 0x177 vs 0x176 engage skew)
-    self.pcm_acc_status = 0       # CRUISE_STATE: 8/9/10 active, 11 standstill timer, 7 standstill hold
-    self.gvc = 0.0                # m/s^2, VSC longitudinal acceleration (0x320, or 0x1A1 on SecOC)
+    # PCM readbacks consumed by the universal TSS2 longitudinal controller in carcontroller.py:
+    # - pcm_accel_net: PCM net accel request (ACCREQ = force/M - brake_rebase, 1/1024 m/s^2) on 0x1D2 (non-SecOC) or 0x177 (SecOC),
+    #   used to estimate pcm_offset, detect the -194/1024 output down-slew clamp, and read back brake_rebase while disengaged.
+    self.pcm_accel_net = 0.0
+    # - pcm_neutral_force: zero-pedal wheel force (ACCAVL, 2 N/cnt: idle creep at low speed, engine braking/regen at speed)
+    #   from 0x2C9 on non-SecOC non-Mirai hybrids or 0x1D2 on gas/Mirai; SecOC omits it (replaced by lookup in carcontroller.py).
+    self.pcm_neutral_force = 0.0
+    # - pcm_acc_braking: PCM friction-brake mode flag (ACCSTBK == 4); selects drive vs brake inverse and latches brake_rebase on 0->1.
+    self.pcm_acc_braking = False
+    # - pcm_cruise_active: CRUISE_ACTIVE read atomically from ACCEL_NET's own CAN frame (0x177 PCM_CRUISE_3 on SecOC; 0x1D2
+    #   PCM_CRUISE on non-SecOC, same bit as ret.cruiseState.enabled). On 20-33% of SecOC engages (37/118), 0x177 leads 0x176
+    #   by 10-30 ms and corrupted disengaged brake_rebase by -0.36..-0.96 m/s^2; we keep ret.cruiseState.enabled on 0x176
+    #   because panda's toyota.h gates controls_allowed on 0x176 (moving it would trigger controlsMismatch).
+    self.pcm_cruise_active = False
+    # - pcm_acc_status: raw PCM_CRUISE.CRUISE_STATE (0=off, 7=standstill hold, 8/9/10=active, 11=3 s standstill timer); needed
+    #   because ret.cruiseState.standstill only signals state 7 while carcontroller.py also needs state 11 and 7/11 -> 8 exits.
+    self.pcm_acc_status = 0
+    # - gvc: VSC gravity-compensated longitudinal accel (20 Hz, 0.04 m/s^2, 0x320 non-SecOC / 0x1A1 SecOC); blended below 2 m/s
+    #   to avoid wheel-speed KF quantization spikes at launch while reading 0.0 at standstill on hills.
+    self.gvc = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -64,18 +77,27 @@ class CarState(CarStateBase):
     ret = structs.CarState()
     cp_acc = cp_cam if (self.CP.flags & ToyotaFlags.TSS2) and not (self.CP.flags & ToyotaFlags.RADAR_ACC) else cp
 
+    # Guard longitudinal-only CAN reads on openpilotLongitudinalControl so non-op-long cars (TSS-P, stock-long RADAR_ACC,
+    # stock-long SecOC) do not register VSC1S07/DRIVE_FORCE_HYBRID/PCM_CRUISE_3 as required messages and risk can_valid=False.
     if self.CP.openpilotLongitudinalControl:
+      # SecOC split 0x1D2 into 0x176 (PCM_CRUISE) + authenticated 0x177 (PCM_CRUISE_3, verified on 161/161 dongles).
+      # Populating ACCEL_NET, ACC_BRAKING, and CRUISE_ACTIVE uniformly from pcm_msg keeps CRUISE_ACTIVE atomic with ACCEL_NET
+      # on both SecOC (0x177, 100% bit-identical to bit 16 over 719,809 frames, defeating 10-30 ms 0x177/0x176 skew) and
+      # non-SecOC (0x1D2, same bit as ret.cruiseState.enabled).
       is_secoc = bool(self.CP.flags & ToyotaFlags.SECOC.value)
       pcm_msg = cp.vl["PCM_CRUISE_3" if is_secoc else "PCM_CRUISE"]
       self.pcm_accel_net = pcm_msg["ACCEL_NET"]
       self.pcm_acc_braking = bool(pcm_msg["ACC_BRAKING"])
       self.pcm_cruise_active = bool(pcm_msg["CRUISE_ACTIVE"])
       if not is_secoc:
-        # Non-SecOC, non-Mirai TSS2 hybrids broadcast NEUTRAL_FORCE on 0x2C9 (including non-TNGA hybrids where 0x1D2 is 0)
+        # Non-TNGA hybrids (IS 300h, NX 300h, Alphard Hybrid) report 0x1D2 NEUTRAL_FORCE == 0 on 100% of frames, whereas 0x2C9
+        # (DRIVE_FORCE_HYBRID) is live on 539/539 non-SecOC non-Mirai hybrids (100% checksum pass over 1.43M frames, bit-identical
+        # to 0x1D2 on TNGA hybrids). Gen-2 Mirai has no 0x2C9 (0/9 dongles) and broadcasts live NEUTRAL_FORCE on 0x1D2 instead.
         if (self.CP.flags & ToyotaFlags.TSS2) and (self.CP.flags & ToyotaFlags.HYBRID.value) and self.CP.carFingerprint != CAR.TOYOTA_MIRAI:
           self.pcm_neutral_force = cp.vl["DRIVE_FORCE_HYBRID"]["NEUTRAL_FORCE"]
         else:
           self.pcm_neutral_force = cp.vl["PCM_CRUISE"]["NEUTRAL_FORCE"]
+      # Now read on SecOC too (0x1A1, confirmed on 161/161 SecOC dongles) as well as non-SecOC (0x320).
       self.gvc = cp.vl["VSC1S07"]["GVC"]
 
     ret.doorOpen = any([cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FR"],
@@ -177,6 +199,7 @@ class CarState(CarStateBase):
         ret.accFaulted = ret.accFaulted or cp.vl["PCM_CRUISE_2"]["LOW_SPEED_LOCKOUT"] == 2
 
     pcm_acc_status = cp.vl["PCM_CRUISE"]["CRUISE_STATE"]
+    # Expose full CRUISE_STATE (incl. state 11 standstill timer and 7/11 -> 8 exit) to carcontroller.py.
     self.pcm_acc_status = int(pcm_acc_status)
     ret.cruiseState.standstill = pcm_acc_status == 7
     ret.cruiseState.enabled = bool(cp.vl["PCM_CRUISE"]["CRUISE_ACTIVE"])

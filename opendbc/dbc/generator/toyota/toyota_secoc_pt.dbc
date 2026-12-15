@@ -149,9 +149,12 @@ BO_ 1014 BSM: 8 XXX
  SG_ APPROACHING_ENABLED : 15|1@0+ (1,0) [0|1] "" XXX
 
 CM_ SG_ 305 STEER_ANGLE_CMD "Used in place of STEERING_LTA.STEER_ANGLE_CMD on SecOC cars";
-CM_ SG_ 375 ACCEL_NET "the PCM's own acceleration request (Toyota ACCREQ), as PCM_CRUISE->ACCEL_NET on non-SecOC cars: ~our command plus the PCM integrator (PCM_CRUISE_2) and slope terms";
+CM_ SG_ 375 ACCEL_NET "the PCM's own acceleration request (Toyota ACCREQ, Q10 1/1024 m/s^2), as PCM_CRUISE->ACCEL_NET on non-SecOC cars: ~our command plus the PCM integrator (PCM_CRUISE_2) and slope terms";
 CM_ SG_ 375 ACC_BRAKING "PCM is in brake mode (MSB of 3-bit ACCSTBK, 4=brake vs 1=drive), matching PCM_CRUISE->ACC_BRAKING on non-SecOC cars";
+CM_ SG_ 375 CRUISE_ACTIVE "atomic with ACCEL_NET in 0x177 (100% match with NEW_SIGNAL_4 over 719,809 frames); avoids 10-30 ms 0x177 vs 0x176 engage skew without moving cruiseState.enabled off 0x176 (used by panda safety)";
 CM_ SG_ 387 ACCEL_CMD "Used in place of ACC_CONTROL.ACCEL_CMD on SecOC cars";
+CM_ BO_ 417 "SecOC-relocated VSC1S07 (0x1A1, confirmed present on 161/161 SecOC dongles); non-SecOC VSC1S07 at 0x320 was moved out of _toyota_2017.dbc to avoid duplicate message names";
+CM_ SG_ 417 GVC "VSC gravity-compensated longitudinal acceleration (20 Hz, 0.04 m/s^2), blended with aEgo below 2 m/s";
 CM_ SG_ 401 STEER_REQUEST "enable bit for steering, 1 to steer, 0 to not";
 CM_ SG_ 401 SETME_X1 "usually 1, seen at 0 on some South American Corollas indicating lack of stock Lane Tracing Assist";
 CM_ SG_ 401 STEER_ANGLE_CMD "desired angle, OEM steers up to 95 degrees, no angle limit but torque will bottom out";

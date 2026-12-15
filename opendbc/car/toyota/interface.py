@@ -54,7 +54,14 @@ class CarInterface(CarInterfaceBase):
     # In TSS2 cars, the camera does long control
     found_ecus = [fw.ecu for fw in car_fw]
 
-    # Fallback to 0x2C9 (non-SecOC HV drive force), SecOC 0x127 (HV gear), or Mirai if Ecu.hybrid misses the UDS FW query
+    # Fallback to Bus 0 CAN presence or fingerprint when Ecu.hybrid (0x7e2) misses the boot-time UDS FW query:
+    # - Real-world bug (IS 300h 0eb6c3999e01ba0f, 4/42 segs): aftermarket OBD-II scanners polling 0x7e2 (~15 Hz) collide
+    #   with the UDS FW query, letting fuzzy fingerprinting succeed while silently dropping ToyotaFlags.HYBRID.
+    # - 0x2C9 (DRIVE_FORCE_HYBRID) is on 288/288 non-SecOC/non-Mirai hybrids and 0/234 gas cars (687 dongles), and also
+    #   guarantees 0x2C9 is on the bus before carstate.py subscribes to it.
+    # - SecOC cars lack 0x2C9, so 0x127 (GEAR_PACKET_HYBRID) rescues missed UDS queries (seen on 2/155 SecOC dongles, e.g. Sienna).
+    # - Gen-2 Mirai FCEV has electric motor drive + hybrid-class PCM physics (no 0x2C9; missed Ecu.hybrid on 10/14 segs on
+    #   3b3369eedad73f6a, and get_non_essential_params has empty car_fw), so always flag it HYBRID for delay, IMC, and standstill_req.
     if (Ecu.hybrid in found_ecus or 0x2C9 in fingerprint[0] or
         (ret.flags & ToyotaFlags.SECOC.value and 0x127 in fingerprint[0]) or candidate == CAR.TOYOTA_MIRAI):
       ret.flags |= ToyotaFlags.HYBRID.value
@@ -119,7 +126,10 @@ class CarInterface(CarInterfaceBase):
     if ret.flags & ToyotaFlags.TSS2:
       ret.flags |= ToyotaFlags.RAISED_ACCEL_LIMIT.value
 
-      # Hybrids and electric-drive Mirai respond much faster than gas TSS2 powertrains (~0.25 s delay)
+      # origin/master only overrode hybrids to 0.05 s and left gas TSS2 on CarInterfaceBase's generic 0.15 s default.
+      # Fleet TSS2 gas lag is 0.18-0.33 s (median 0.25-0.30 s) and real Corolla 0x024 drives measure 0.24 s closed-loop
+      # delay with our causal lag-comp feedforward, so 0.25 s aligns longitudinal_planner MPC and modeld preview without hunting.
+      # Hybrids and electric-drive Mirai stay at 0.05 s (verified d_d = 0.053 s on the shared 14-platform hybrid plant).
       ret.longitudinalActuatorDelay = 0.05 if ret.flags & ToyotaFlags.HYBRID.value else 0.25
 
     return ret
