@@ -332,7 +332,7 @@ class TestLeapmotorCan(unittest.TestCase):
       CC = car_structs.CarControl()
       CC.latActive = True
       CC.actuators.steeringAngleDeg = wanted
-      CS = SimpleNamespace(driver_override=False, adas_lka=None, powertrain_state=None,
+      CS = SimpleNamespace(driver_override=False, adas_lka=None, powertrain_state=None, steering_timestamp=0,
                            out=SimpleNamespace(steeringAngleDeg=wheel, vEgoRaw=kph / 3.6, steeringTorqueEps=0))
       controller.update(CC.as_reader(), CS, 0)
       return controller.lat_active_last
@@ -342,6 +342,65 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertTrue(steering_after_let_go(100., 100. - 44.))
     # the case the check was made for: wheel at +308 deg, model at +24, at walking pace
     self.assertFalse(steering_after_let_go(24., 308., kph=5.))
+
+  def test_departure_blend(self):
+    from types import SimpleNamespace
+
+    CP = get_safety_CP()
+    baseline, candidate = [CarController(DBC_NAMES, CP) for _ in range(2)]
+    CC = structs.CarControl(latActive=True)
+    CS = SimpleNamespace(driver_override=False, driver_override_tracking=False, adas_lka=None, powertrain_state=None,
+                         steering_timestamp=0, out=structs.CarState(vEgoRaw=25.))
+    step = leapmotorcan.LCC_RAMP_STEP
+
+    def run(frame, torque=0., wheel=0., eps_age=0):
+      now = (frame + 10) * 10_000_000
+      CS.out.steeringAngleDeg = wheel
+      CS.steering_timestamp = now - eps_age
+      sent = []
+      for controller, driver_torque in ((baseline, 0.), (candidate, torque)):
+        CS.out.steeringTorque = driver_torque
+        _, frames = controller.update(CC.as_reader(), CS, now)
+        sent.append(bytes(frames[0][1]) if frames else None)
+      original, blended = sent
+      if original is None:
+        self.assertIsNone(blended)
+        return None
+      assert blended is not None
+      self.assertEqual(original[1:16], blended[1:16])
+      self.assertEqual(original[18:], blended[18:])
+      self.assertEqual(blended[0], leapmotor_checksum(0x83, None, bytearray(blended)))
+      return int.from_bytes(blended[16:18], 'little') - int.from_bytes(original[16:18], 'little')
+
+    for frame in range(50):
+      # Torque alone and a gap alone are insufficient.
+      self.assertEqual(run(frame, torque=2. if frame < 25 else 0., wheel=0. if frame < 25 else 2.), None if frame % 2 else 0)
+    self.assertEqual(run(50, torque=2., wheel=2.), 0)
+    run(51, torque=2., wheel=2.)
+    self.assertEqual(run(52, torque=2., wheel=2., eps_age=25_000_000), 0)
+    run(53, torque=2., wheel=2.)
+    self.assertEqual(run(54, torque=2., wheel=2.), 0)
+    run(55, torque=2., wheel=2.)
+    self.assertEqual(run(56, torque=2., wheel=2.), step)
+    run(57, torque=2., wheel=2.)
+    self.assertEqual(run(58, torque=2., wheel=2.), 2 * step)
+    run(59)
+    self.assertEqual(run(60), step)
+    run(61)
+    self.assertEqual(run(62), 0)
+
+    for frame in range(63, 66):
+      run(frame, torque=2., wheel=2.)
+    self.assertEqual(run(66, torque=2., wheel=2.), step)
+    run(67, torque=2., wheel=2.)
+    CS.driver_override = CS.driver_override_tracking = True
+    self.assertEqual(run(68, torque=2., wheel=2.), 0)
+    self.assertFalse(candidate.lat_active_last)
+    self.assertEqual(candidate.blended_lcc_ramp, leapmotorcan.LCC_RAMP_IDLE)
+    run(69, torque=2., wheel=2.)
+    CS.driver_override = CS.driver_override_tracking = False
+    self.assertEqual(run(70, torque=2., wheel=2.), 0)
+    self.assertTrue(candidate.lat_active_last)
 
   def test_eps_status_bit_is_not_torque(self):
     # Real EPS_STEERING frames from route 26e (22:19:39, openpilot steering at 60 km/h): bit 180 turns on for 1 s. Read
@@ -449,7 +508,7 @@ class TestLeapmotorCan(unittest.TestCase):
       CC = car_structs.CarControl()
       CC.latActive = True
       CC.actuators.steeringAngleDeg = command
-      CS = SimpleNamespace(driver_override=False, driver_override_tracking=False, adas_lka=None,
+      CS = SimpleNamespace(driver_override=False, driver_override_tracking=False, adas_lka=None, steering_timestamp=0,
                            powertrain_state=None, out=SimpleNamespace(steeringAngleDeg=-43., vEgoRaw=33 / 3.6, steeringTorqueEps=130))
       controller.lat_active_last, controller.apply_angle_last = True, command  # steering, the wheel following
       CS.driver_override = True

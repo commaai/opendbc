@@ -27,6 +27,14 @@ class CarControllerParams:
   OVERRIDE_OPPOSING_TORQUE = 1.
   TAKE_BACK_MAX_ANGLE_ERROR = 45.  # deg, to avoid large wheel movements on re-engagement
 
+  BLEND_ANGLE_DELAY_FRAMES = 10  # 100 ms of command history at 100 Hz
+  BLEND_MIN_ANGLE_ERROR = 2.  # deg
+  BLEND_MIN_DRIVER_TORQUE = 2.  # compensated driver torque
+  BLEND_MIN_SPEED = 10.  # km/h
+  BLEND_MIN_SAMPLES = 3  # consecutive 100 Hz samples
+  BLEND_MAX_EPS_AGE_NS = 25_000_000
+  BLEND_REDUCTION_STEPS = 2
+
   # Lateral acceleration alone underestimates the effort needed for tight low-speed turns.
   RAMP_BOOST_LAG = 3.  # deg
   RAMP_BOOST_CAUGHT_UP = 1.5  # deg
