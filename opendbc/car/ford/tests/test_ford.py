@@ -205,5 +205,7 @@ class TestFordTronLong(unittest.TestCase):
     # Ford accelerating while openpilot asks to slow triggers longitudinalLost and cancels cruise
     for i in range(206 + LOST_LEAD_ARMING_FRAMES + 4, 206 + LOST_LEAD_ARMING_FRAMES + 64):
       CS, sent = step(slow_cc, i, ford_accel=1.0)
+      if CI.CC.lost_lead_cancel:
+        self.assertTrue(any(m[0] == 0x083 for m in sent))
+        self.assertFalse(any(m[0] == 0x540 for m in sent))
     self.assertTrue(CS.longitudinalLost)
-    self.assertTrue(any(m[0] == 0x083 for m in sent))

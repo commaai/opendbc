@@ -219,6 +219,8 @@ class CarController(CarControllerBase):
     lost = self.lost_lead.update(lead is not None, CC.actuators.accel, CS.ford_accel, CS.out.vEgo, v_cruise, not CC.longActive)
     lost = lost or (CC.longActive and engaged and lead is None)
     self.lost_lead_cancel = (self.lost_lead_cancel or lost) and CS.out.cruiseState.enabled
+    if self.lost_lead_cancel:
+      self.lead = lead = None
     if lead is None:
       if self.lead is None:
         self.lead_azimuth = None
