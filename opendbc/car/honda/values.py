@@ -380,7 +380,7 @@ class CAR(Platforms):
   )
   HONDA_ODYSSEY_TWN = HondaNidecPlatformConfig(
     [
-      HondaCarDocs("Honda Odyssey (Taiwan) 2018-19"),
+      HondaCarDocs("Honda Odyssey (Taiwan) 2018-19, 2021"),
       HondaCarDocs("Honda Odyssey (Singapore) 2021")
     ],
     CarSpecs(wheelbase=2.9, steerRatio=14.35, centerToFrontRatio=0.44, tireStiffnessFactor=0.82),
