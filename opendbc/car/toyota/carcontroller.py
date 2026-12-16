@@ -66,6 +66,7 @@ class CarController(CarControllerBase):
     self.pcm_offset = 0.0
     self.drive_accel = 0.0
     self.brake_accel = 0.0
+    self.brake_ff = 0.0
     self.imc_dist_lp = 0.0
     self.imc_i = 0.0
     self.pcm_acc_braking = False
@@ -280,8 +281,7 @@ class CarController(CarControllerBase):
     # Effective road grade (~5% absorbed internally by PCM/drivetrain) and aero drag.
     if len(CC.orientationNED) == 3:
       self.pitch = _lowpass(self.pitch, CC.orientationNED[1] - 0.005 * CS.out.aEgo, 0.35, DT_LONG)
-    grade = float(np.clip(0.95 * math.sin(self.pitch) * ACCELERATION_DUE_TO_GRAVITY,
-                          -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
+    grade = float(np.clip(0.95 * math.sin(self.pitch) * ACCELERATION_DUE_TO_GRAVITY, -MAX_PITCH_COMPENSATION, MAX_PITCH_COMPENSATION))
     drag = 0.00030 * v * v
     coast_accel = self.drive_gain * neutral_accel - self.coast_offset
     gvc_weight = float(np.interp(v, [0.6, 1.4], [1.0, 0.0]))
@@ -309,6 +309,7 @@ class CarController(CarControllerBase):
                              ((wheels_stopped or self.permit_braking) and not CS.out.gasPressed))
       self.drive_accel = coast_accel if holding else a_ego + grade + drag
       self.brake_accel = 0.0
+      self.brake_ff = 0.0
       self.ref_accel_lp = 0.0 if holding else None
       self.model_accel_hist.clear()
       hold_limit = cmd_fall_limit if last_cmd > -2.0 else last_cmd - 1.8 * DT_LONG
@@ -323,42 +324,46 @@ class CarController(CarControllerBase):
       else:
         err = target_accel - a_ego
         d_raw = (self.model_accel_hist[-1 - delay_idx] - grade) - a_ego
-        # Directional anti-windup: never wind disturbance upward while under-braking (err <= 0) or downward while over-braking.
-        d_hi = max(0.0, self.imc_i if last_cmd >= self.params.ACCEL_MAX - 0.01 else self.imc_i + max(err, 0.0))
+        # Directional anti-windup + monotonic innovation cap rejecting brief gas upshift torque dips (v > 3 m/s).
+        gas_drive = not (self.is_hybrid or CS.pcm_acc_braking)
+        err_pos = min(max(err, 0.0), 0.18) if (gas_drive and v > 3.0 and target_accel > 0.4 and a_ego > 0.0) else max(err, 0.0)
+        d_hi = max(0.0, self.imc_i if last_cmd >= self.params.ACCEL_MAX - 0.01 else self.imc_i + err_pos)
         d_lo = min(0.0, self.imc_i if last_cmd <= self.params.ACCEL_MIN + 0.01 else self.imc_i + min(err, 0.0))
-        tau_d = self.tau_q_brake if CS.pcm_acc_braking else 0.085
+        # Gain-scheduled brake Q-filter restores bandwidth on low-g_b cars (imc_i < 0) without speeding up high-g_b cars.
+        tau_brk_q = self.tau_q_brake if self.is_hybrid else float(np.interp(self.imc_i, [-0.25, 0.0], [0.15, self.tau_q_brake]))
+        tau_d = tau_brk_q if CS.pcm_acc_braking else 0.085
         self.imc_dist_lp = _lowpass(self.imc_dist_lp, float(np.clip(d_raw, max(-2.0, d_lo), min(2.0, d_hi))), tau_d, DT_LONG)
         if not at_floor:
-          # Faster IMC observer during braking (wide cross-car brake gain spread) and spool anti-windup on gas launches.
-          tau_q = self.tau_q_brake if CS.pcm_acc_braking else 1.0 / ACCEL_KI
-          gas_launching = not (self.is_hybrid or CS.pcm_acc_braking) and v < 1.6 and a_ego > 0.3 * target_accel > 0.0
-          if not (gas_launching and self.imc_dist_lp > self.imc_i):
-            self.imc_i = float(np.clip(_lowpass(self.imc_i, self.imc_dist_lp, tau_q, DT_LONG), -1.0, 1.0))
+          tau_q = tau_brk_q if CS.pcm_acc_braking else 1.0 / ACCEL_KI
+          if not (gas_drive and v < 1.6 and a_ego > 0.3 * target_accel > 0.0 and self.imc_dist_lp > self.imc_i):
+            self.imc_i = float(np.clip(_lowpass(self.imc_i, self.imc_dist_lp, tau_q, DT_LONG), -1.4, 1.0))
       imc_fb = self.imc_i + ACCEL_KP * (self.imc_dist_lp - self.imc_i)
 
       # Permit-braking Schmitt trigger around NEUTRAL_FORCE (smooth terms only, excluding noisy P/lag-comp).
       smooth_force = (target_accel + grade + drag + self.imc_i) / self.drive_gain
-      below_neutral = smooth_force - neutral_accel
       pb_threshold = 0.02 if self.permit_braking else -(self.coast_offset + 2.0 * self.brake_deadband)
       pb_cap = 0.60 if (self.permit_braking or at_floor) else 0.0
-      want_braking = (at_floor or below_neutral < pb_threshold) and smooth_force <= pb_cap
+      want_braking = (at_floor or smooth_force - neutral_accel < pb_threshold) and smooth_force <= pb_cap
       self.permit_braking = stopping or (smooth_force <= 0.0 if wheels_stopped else want_braking)
       in_brake = CS.pcm_acc_braking and self.permit_braking
 
-      # 2-DOF lag-comp feedforward inverting buildup lag (only on deeper braking; release is already 0.04 s).
+      # 2-DOF lag-comp feedforward: full cold caliper pre-fill, light warm brake boost, smooth release.
       smooth_target = sum(self.target_accel_hist) / len(self.target_accel_hist)
       ref_accel_lp = smooth_target if self.ref_accel_lp is None else self.ref_accel_lp
-      jerk_lo = -2.0 if (self.is_hybrid or target_accel > 0.0) else -6.0
+      warm_brake = in_brake and self.brake_accel > 0.15 and CS.pcm_accel_net < -0.15
+      jerk_lo = -2.0 if (self.is_hybrid or target_accel > 0.0 or warm_brake) else -6.0
       ref_jerk = float(np.clip((smooth_target - ref_accel_lp) / (0.10 + DT_LONG), jerk_lo, 2.0))
       tau_drive = 0.08 if self.is_hybrid else float(np.interp(v, [4.0, 8.0], [0.34, 0.18]))
-      lag_comp_ff = float(np.clip(self.tau_brake * min(ref_jerk, 0.0) if in_brake else max(tau_drive - 0.10, 0.08) * ref_jerk, -0.85, 0.85))
+      tau_brk_ff = 0.08 if (warm_brake and not self.is_hybrid) else self.tau_brake
+      self.brake_ff = min(max(tau_brk_ff * min(ref_jerk, 0.0), -0.85), self.brake_ff + 1.6 * DT_LONG) if in_brake else 0.0
+      lag_comp_ff = self.brake_ff if in_brake else float(np.clip(max(tau_drive - 0.10, 0.08) * ref_jerk, -0.85, 0.85))
 
       desired = target_accel + lag_comp_ff + grade + drag + imc_fb
       brake_des = self.drive_accel - desired
       brake_cmd = self.brake_rebase - brake_des / self.brake_gain - min(max(brake_des - 0.05, 0.0), self.brake_deadband)
       raw_cmd = (brake_cmd if in_brake else desired / self.drive_gain) - self.pcm_offset
       pcm_accel_cmd = float(np.clip(max(raw_cmd, cmd_fall_limit), self.params.ACCEL_MIN, self.params.ACCEL_MAX))
-      if raw_cmd >= cmd_fall_limit or target_accel > 0.0 or ref_accel_lp <= 0.0:
+      if raw_cmd >= cmd_fall_limit or target_accel > 0.0 or ref_accel_lp <= 0.0 or warm_brake:
         self.ref_accel_lp = _lowpass(ref_accel_lp, smooth_target, 0.10, DT_LONG)
 
       # Parallel 2-channel internal plant model: drive/coast channel + friction-brake channel with caliper clearance.
@@ -373,5 +378,4 @@ class CarController(CarControllerBase):
       self.model_accel_hist.append(self.drive_accel - max(self.brake_accel, 0.0) - drag)
 
     self.pcm_hist.append((pcm_accel_cmd, self.permit_braking, CS.pcm_accel_net, CS.out.cruiseState.enabled))
-    reset_offset = holding and not self.pcm_standstill_seen
-    return pcm_accel_cmd, self.standstill_req or reset_offset
+    return pcm_accel_cmd, self.standstill_req or (holding and not self.pcm_standstill_seen)
