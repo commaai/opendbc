@@ -319,8 +319,8 @@ BO_ 530 VDM_Torque_Rear: 8 VDM
  SG_ VDM_Torque_Rear_MinQ : 52|1@0+ (1,0) [0|1] "" ESP
 
 BO_ 565 IndicatorLights: 8 XXX
- SG_ checksum : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ counter : 8|4@1+ (1,0) [0|15] "" XXX
+ SG_ IndicatorLights_Checksum : 0|8@1+ (1,0) [0|255] "" XXX
+ SG_ IndicatorLights_Counter : 8|4@1+ (1,0) [0|15] "" XXX
  SG_ RearDriverDoor : 24|2@0+ (1,0) [0|3] "" XXX
  SG_ FrontPassengerDoor : 26|2@0+ (1,0) [0|3] "" XXX
  SG_ DriverDoor : 28|2@0+ (1,0) [0|3] "" XXX

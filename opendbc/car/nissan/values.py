@@ -58,11 +58,11 @@ class NissanPlatformConfig(PlatformConfig):
 class CAR(Platforms):
   NISSAN_XTRAIL = NissanPlatformConfig(
     [NissanCarDocs("Nissan X-Trail 2017")],
-    NissanCarSpecs(mass=1610, wheelbase=2.705)
+    NissanCarSpecs(wheelbase=2.705)
   )
   NISSAN_LEAF = NissanPlatformConfig(
     [NissanCarDocs("Nissan Leaf 2018-23", video="https://youtu.be/vaMbtAh_0cY")],
-    NissanCarSpecs(mass=1610, wheelbase=2.705),
+    NissanCarSpecs(wheelbase=2.705),
     {Bus.pt: 'nissan_leaf_2018_generated'},
   )
   # Leaf with ADAS ECU found behind instrument cluster instead of glovebox
@@ -70,11 +70,11 @@ class CAR(Platforms):
   NISSAN_LEAF_IC = NISSAN_LEAF.override(car_docs=[])
   NISSAN_ROGUE = NissanPlatformConfig(
     [NissanCarDocs("Nissan Rogue 2018-20")],
-    NissanCarSpecs(mass=1610, wheelbase=2.705)
+    NissanCarSpecs(wheelbase=2.705)
   )
   NISSAN_ALTIMA = NissanPlatformConfig(
     [NissanCarDocs("Nissan Altima 2019-24", car_parts=CarParts.common([CarHarness.nissan_b]))],
-    NissanCarSpecs(mass=1492, wheelbase=2.824)
+    NissanCarSpecs(wheelbase=2.824)
   )
 
 
@@ -95,6 +95,7 @@ NISSAN_RX_OFFSET = 0x20
 
 # TODO: once we gather enough Altima data on PT bus (1), we can remove OBD queries to speed up fingerprinting
 FW_QUERY_CONFIG = FwQueryConfig(
+  fw_version_regex=br"(?:[A-Z0-9]{10}|[\x00-\xff]{24})",
   requests=[request for bus, obd_multiplexing in ((0, False), (1, False), (1, True)) for request in [
     Request(
       [NISSAN_DIAGNOSTIC_REQUEST_KWP, NISSAN_VERSION_REQUEST_KWP],
