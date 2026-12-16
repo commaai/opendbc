@@ -53,7 +53,6 @@ class FordFlags(IntFlag):
 
 
 class RADAR:
-  DELPHI_ESR = 'ford_fusion_2018_adas'
   DELPHI_MRR = 'FORD_CADS'
 
 
