@@ -37,9 +37,10 @@ class TestAllOutput(TestDefaultRxHookBase):
 
   def test_spam_can_buses(self):
     # asserts tx allowed for all scanned addrs
+    tx_msgs = {(addr, bus) for addr, bus in self.TX_MSGS}
     for bus in range(4):
       for addr in self.SCANNED_ADDRS:
-        should_tx = [addr, bus] in self.TX_MSGS
+        should_tx = (addr, bus) in tx_msgs
         self.assertEqual(should_tx, self._tx(common.make_msg(bus, addr, 8)), f"allowed TX {addr=} {bus=}")
 
   def test_default_controls_not_allowed(self):
@@ -167,13 +168,14 @@ class TestSafetyConfigs(unittest.TestCase):
     # safety.h relies on these instead of checking them at runtime
     always_tx = (CarParams.SafetyModel.allOutput, CarParams.SafetyModel.elm327)  # tx_hook_copy whitelists everything
     libsafety = libsafety_py.libsafety  # loaded when the test runs, so a test runner can load its own build first
+    setup = ffi.addressof(libsafety, "safety_a").setup
     for mode in CarParams.SafetyModel.schema.enumerants.values():
       if libsafety.set_safety_hooks(mode, 0) != 0:
         continue
       configs = set()
       for param in range(1 << 16):
         libsafety.set_safety_hooks(mode, param)
-        hooks, cfg = libsafety.safety_a.setup.current_hooks, libsafety.safety_a.setup.current_safety_config
+        hooks, cfg = setup.current_hooks, setup.current_safety_config
         self.assertTrue(cfg.rx_checks_len == 0 or hooks.rx != ffi.NULL)
         self.assertTrue((cfg.tx_msgs_len == 0 and mode not in always_tx) or hooks.tx != ffi.NULL)
         if cfg.rx_checks in configs:
