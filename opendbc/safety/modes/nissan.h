@@ -23,6 +23,8 @@ static int nissan_flip_angle(uint32_t angle) {
 }
 
 static void nissan_rx_hook(const CANPacket_t *msg) {
+  const uint32_t eps_bus = safety_setup.nissan_alt_eps ? 1U : 0U;
+
   // Altima: on camera bus, others: on pt bus
   if (msg_matches(msg, 0x185U, 0U)) {
     // Current steering angle
@@ -33,7 +35,7 @@ static void nissan_rx_hook(const CANPacket_t *msg) {
     update_sample(&safety.angle_meas, angle_meas_new);
   }
 
-  if (msg_matches(msg, 0x285U, safety_setup.nissan_alt_eps ? 1U : 0U)) {
+  if (msg_matches(msg, 0x285U, eps_bus)) {
     // Get current speed and standstill
     uint32_t right_rear = GET_BYTES_BE(msg, 0, 2);
     uint32_t left_rear = GET_BYTES_BE(msg, 2, 2);
@@ -42,22 +44,20 @@ static void nissan_rx_hook(const CANPacket_t *msg) {
     UPDATE_VEHICLE_SPEED((float)speed_sum / 2.0f * 0.005f * KPH_TO_MS);
   }
 
-  // X-Trail 0x15c, Leaf 0x239
-  if (msg_matches(msg, 0x15cU, safety_setup.nissan_alt_eps ? 1U : 0U) || msg_matches(msg, 0x239U, safety_setup.nissan_alt_eps ? 1U : 0U)) {
-    if (msg->addr == 0x15cU) {
-      safety.gas_pressed = (GET_BYTES_BE(msg, 5, 2) >> 6) > 3U;  // GAS_PEDAL
-    } else {
-      safety.gas_pressed = msg->data[0] > 3U;
-    }
+  // X-Trail 0x15c
+  if (msg_matches(msg, 0x15cU, eps_bus)) {
+    safety.gas_pressed = (GET_BYTES_BE(msg, 5, 2) >> 6) > 3U;  // GAS_PEDAL
   }
 
-  // X-trail 0x454, Leaf 0x239
-  if (msg_matches(msg, 0x454U, safety_setup.nissan_alt_eps ? 1U : 0U) || msg_matches(msg, 0x239U, safety_setup.nissan_alt_eps ? 1U : 0U)) {
-    if (msg->addr == 0x454U) {
-      safety.brake_pressed = GET_BIT(msg, 23U);
-    } else {
-      safety.brake_pressed = GET_BIT(msg, 37U);
-    }
+  // X-Trail 0x454
+  if (msg_matches(msg, 0x454U, eps_bus)) {
+    safety.brake_pressed = GET_BIT(msg, 23U);
+  }
+
+  // Leaf 0x239
+  if (msg_matches(msg, 0x239U, 0U)) {
+    safety.gas_pressed = msg->data[0] > 3U;
+    safety.brake_pressed = GET_BIT(msg, 37U);
   }
 
   // Handle cruise enabled
@@ -112,26 +112,30 @@ static safety_config nissan_init(uint16_t param) {
     {0x280, 2, 8, .check_relay = true},   // CANCEL_MSG (Leaf)
   };
 
-  // Signals duplicated below due to the fact that these messages can come in on either CAN bus, depending on car model.
   static const RxCheck nissan_rx_checks[] = {
     {.msg = {{0x185, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_TORQUE_SENSOR
-    {.msg = {{0x285, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x285, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  // WHEEL_SPEEDS_REAR
-    {.msg = {{0x30f, 2, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x30f, 1, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  // CRUISE_STATE
+    {.msg = {{0x285, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // WHEEL_SPEEDS_REAR
+    {.msg = {{0x30f, 2, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // CRUISE_STATE
     {.msg = {{0x15c, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x15c, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x239, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}}},  // GAS_PEDAL
+             {0x239, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  // GAS_PEDAL
     {.msg = {{0x454, 0, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x454, 1, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x1cc, 0, 4, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}}},  // DOORS_LIGHTS / BRAKE
+             {0x1cc, 0, 4, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  // DOORS_LIGHTS / BRAKE
+  };
+
+  static const RxCheck nissan_alt_eps_rx_checks[] = {
+    {.msg = {{0x185, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_TORQUE_SENSOR
+    {.msg = {{0x285, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // WHEEL_SPEEDS_REAR
+    {.msg = {{0x30f, 1, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // CRUISE_STATE
+    {.msg = {{0x15c, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // GAS_PEDAL
+    {.msg = {{0x454, 1, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DOORS_LIGHTS
   };
 
   // EPS Location. false = V-CAN, true = C-CAN
   const uint16_t NISSAN_PARAM_ALT_EPS_BUS = 1;
 
   safety_setup.nissan_alt_eps = GET_FLAG(param, NISSAN_PARAM_ALT_EPS_BUS);
-  return BUILD_SAFETY_CFG(nissan_rx_checks, NISSAN_TX_MSGS);
+  return safety_setup.nissan_alt_eps ? BUILD_SAFETY_CFG(nissan_alt_eps_rx_checks, NISSAN_TX_MSGS) :
+                                       BUILD_SAFETY_CFG(nissan_rx_checks, NISSAN_TX_MSGS);
 }
 
 static const safety_hooks nissan_hooks = {
