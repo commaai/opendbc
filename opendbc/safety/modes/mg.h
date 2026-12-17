@@ -52,8 +52,8 @@ static uint32_t mg_compute_checksum(const CANPacket_t *msg) {
 
 static uint8_t mg_get_counter(const CANPacket_t *msg) {
   uint8_t counter = 0U;
-  if (msg->addr == 0x23cU) {
-    counter = (msg->data[4] >> 4) & 0xFU;
+  if (msg->addr == 0x251U) {
+    counter = (msg->data[2] >> 1) & 0xFU;
   }
   if (msg->addr == 0x1ecU) {
     counter = (msg->data[0] >> 4) & 0xFU;
@@ -72,8 +72,8 @@ static uint8_t mg_get_counter(const CANPacket_t *msg) {
 
 static void mg_rx_hook(const CANPacket_t *msg) {
   // Vehicle moving
-  if (msg_matches(msg, 0x23cU, 0U)) {
-    safety.vehicle_moving = (GET_BYTES_BE(msg, 2, 2) & 0x7FFFU) != 0U;
+  if (msg_matches(msg, 0x251U, 0U)) {
+    safety.vehicle_moving = (msg->data[0] >> 6U) != 1U;
   }
 
   // Gas pressed
@@ -124,7 +124,7 @@ static safety_config mg_init(uint16_t param) {
   static const CanMsg MG_TX_MSGS[] = {{0x1fd, 0, 8, .check_relay = true}};
 
   static const RxCheck mg_rx_checks[] = {
-    {.msg = {{0x23c, 0, 8, .frequency = 50U,  .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // SCS_HSC2_FrP19 (speed)
+    {.msg = {{0x251, 0, 8, .frequency = 50U,  .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // SCS_HSC2_FrP24 (standstill)
     {.msg = {{0xaf,  0, 8, .frequency = 100U, .ignore_checksum = true, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // GW_HSC2_HCU_FrP00 (gas pedal)
     {.msg = {{0x1ec, 0, 8, .frequency = 50U,  .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // EPS_HSC2_FrP03 (driver torque)
     {.msg = {{0x242, 0, 8, .frequency = 50U,  .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // RADAR_HSC2_FrP00 (cruise state)

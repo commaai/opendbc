@@ -221,7 +221,8 @@ def rivian_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
 
 
 def mg_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
-  if sig.name in ("VehSpdAvgAlvRCHSC2", "ChLKAAlvRCHSC2", "BrkPdlAppdRCHSC2", "EPTAccelActuPosAlvRCHSC2", "ACCSysAlvRlngCtr_SCSHSC2"):
+  if sig.name in ("VehSpdAvgAlvRCHSC2", "ChLKAAlvRCHSC2", "BrkPdlAppdRCHSC2", "EPTAccelActuPosAlvRCHSC2",
+                  "ACCSysAlvRlngCtr_SCSHSC2", "ChACCAEBAlvRlngCtr_RadarHSC2"):
     sig.type = SignalType.COUNTER
 
 
