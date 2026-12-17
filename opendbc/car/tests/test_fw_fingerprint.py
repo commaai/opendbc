@@ -10,7 +10,8 @@ from opendbc.car.car_helpers import interfaces
 from opendbc.car.structs import CarParams
 from opendbc.car.fingerprints import FW_VERSIONS
 from opendbc.car.fw_versions import FW_QUERY_CONFIGS, FUZZY_EXCLUDE_ECUS, VERSIONS, build_fw_dict, \
-                                    match_fw_to_car, get_brand_ecu_matches, get_fw_versions, get_present_ecus
+                                    match_fw_to_car, match_fw_to_car_exact, match_fw_to_car_fuzzy, \
+                                    get_brand_ecu_matches, get_fw_versions, get_present_ecus
 from opendbc.car.vin import get_vin
 from opendbc.testing import parameterized
 
@@ -97,6 +98,33 @@ class TestFwFingerprint(unittest.TestCase):
       # There won't always be a match due to shared FW, but if there is it should be correct
       elif len(matches):
         self.assertFingerprints(matches, car_model)
+
+  def test_runtime_database_overrides(self):
+    brand = "toyota"
+    car_model, ecus = next(iter(VERSIONS[brand].items()))
+    live_fw = {(addr, sub_addr): {fws[0]} for (_, addr, sub_addr), fws in ecus.items()}
+
+    # Warm up both matchers before applying in-place overrides
+    self.assertIn(car_model, match_fw_to_car_exact(live_fw, match_brand=brand))
+    match_fw_to_car_fuzzy(live_fw, match_brand=brand, log=False)
+
+    # In-place FW_VERSIONS override is respected by both exact and fuzzy matchers
+    non_excluded = [ecu for ecu in ecus if ecu[0] not in FUZZY_EXCLUDE_ECUS][:2]
+    patched_ecus = {ecu: [f"synthetic_fw_{i}".encode()] for i, ecu in enumerate(non_excluded)}
+    patched_live = dict(live_fw)
+    for i, ecu in enumerate(non_excluded):
+      patched_live[(ecu[1], ecu[2])] = {f"synthetic_fw_{i}".encode()}
+    with patch.dict(FW_VERSIONS[car_model], patched_ecus):
+      self.assertIn(car_model, match_fw_to_car_exact(patched_live, match_brand=brand))
+      self.assertEqual(match_fw_to_car_fuzzy(patched_live, match_brand=brand, log=False), {car_model})
+
+    # In-place non_essential_ecus override is respected by exact matcher
+    essential_ecu = next(ecu for ecu in ecus if ecu[0] == Ecu.fwdCamera)
+    missing_live = {k: v for k, v in live_fw.items() if k != (essential_ecu[1], essential_ecu[2])}
+    self.assertNotIn(car_model, match_fw_to_car_exact(missing_live, match_brand=brand))
+    existing = list(FW_QUERY_CONFIGS[brand].non_essential_ecus.get(Ecu.fwdCamera, []))
+    with patch.dict(FW_QUERY_CONFIGS[brand].non_essential_ecus, {Ecu.fwdCamera: [*existing, car_model]}):
+      self.assertIn(car_model, match_fw_to_car_exact(missing_live, match_brand=brand))
 
   def test_fw_version_lists(self):
     for car_model, ecus in FW_VERSIONS.items():

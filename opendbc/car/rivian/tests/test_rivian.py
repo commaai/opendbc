@@ -1,10 +1,16 @@
 import unittest
 
+from opendbc.car.fw_versions import match_fw_to_car
 from opendbc.car.rivian.fingerprints import FW_VERSIONS
 from opendbc.car.rivian.values import CAR, WMI, ModelLine, ModelYear, match_fw_to_car_fuzzy
 
 
 class TestRivian(unittest.TestCase):
+  def test_vin_only_fuzzy_match(self):
+    exact_match, matches = match_fw_to_car([], "7FCT00000N0000000")
+    self.assertFalse(exact_match)
+    self.assertEqual(matches, {CAR.RIVIAN_R1})
+
   def test_custom_fuzzy_fingerprinting(self):
     for platform in CAR:
       with self.subTest(platform=platform.name):

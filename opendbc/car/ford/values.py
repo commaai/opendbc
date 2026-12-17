@@ -217,15 +217,17 @@ def match_fw_to_car_fuzzy(live_fw_versions: LiveFwVersions, vin: str, offline_fw
       if ecu[0] not in PLATFORM_CODE_ECUS:
         continue
 
+      # Found platform codes & model year hints
+      codes = get_platform_codes(live_fw_versions.get(addr, set()))
+      if not codes:
+        break
+      found_platform_codes = {code for code, _ in codes}
+      found_model_year_hints = {model_year_hint for _, model_year_hint in codes}
+
       # Expected platform codes & model year hints
       codes = get_platform_codes(expected_versions)
       expected_platform_codes = {code for code, _ in codes}
       expected_model_year_hints = {model_year_hint for _, model_year_hint in codes}
-
-      # Found platform codes & model year hints
-      codes = get_platform_codes(live_fw_versions.get(addr, set()))
-      found_platform_codes = {code for code, _ in codes}
-      found_model_year_hints = {model_year_hint for _, model_year_hint in codes}
 
       # Check platform code matches for any found versions
       if not any(found_platform_code in expected_platform_codes for found_platform_code in found_platform_codes):

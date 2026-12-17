@@ -460,11 +460,13 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
       if ecu[0] not in PLATFORM_CODE_ECUS:
         continue
 
-      # Expected platform codes & versions
-      expected_platform_codes = get_platform_codes(expected_versions)
-
       # Found platform codes & versions
       found_platform_codes = get_platform_codes(live_fw_versions.get(addr, set()))
+      if not found_platform_codes:
+        break
+
+      # Expected platform codes & versions
+      expected_platform_codes = get_platform_codes(expected_versions)
 
       # Check part number + platform code + major version matches for any found versions
       # Platform codes and major versions change for different physical parts, generation, API, etc.
