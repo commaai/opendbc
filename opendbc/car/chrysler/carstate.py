@@ -118,13 +118,6 @@ class CarState(CarStateBase):
     ret.vEgoRaw = cp.vl["BRAKE_1"]["VEHICLE_SPEED"]
     ret.vEgo, ret.aEgo = self.update_speed_kf(ret.vEgoRaw)
     ret.standstill = not ret.vEgoRaw > 0.001
-    self.parse_wheel_speeds(ret,
-      cp.vl["WHEEL_SPEEDS_FRONT"]["WHEEL_SPEED_FL"],
-      cp.vl["WHEEL_SPEEDS_REAR"]["WHEEL_SPEED_RR"],
-      cp.vl["WHEEL_SPEEDS_REAR"]["WHEEL_SPEED_RL"],
-      cp.vl["WHEEL_SPEEDS_FRONT"]["WHEEL_SPEED_FR"],
-      unit=1,
-    )
 
     ret.leftBlinker = cp.vl["STEERING_LEVERS"]["TURN_SIGNALS"] == 1
     ret.rightBlinker = cp.vl["STEERING_LEVERS"]["TURN_SIGNALS"] == 2
