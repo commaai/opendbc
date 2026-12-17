@@ -1,12 +1,14 @@
 import math
 import unittest
+from unittest.mock import patch
 
-from opendbc.car import DT_CTRL, CanData, structs
-from opendbc.car.car_helpers import interfaces
+from opendbc.car import DT_CTRL, CanData, gen_empty_fingerprint, structs
+from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.fingerprints import FW_VERSIONS
 from opendbc.car.fw_versions import FW_QUERY_CONFIGS
 from opendbc.car.interfaces import CarInterfaceBase, get_interface_attr
 from opendbc.car.values import PLATFORMS
+from opendbc.car.vin import VIN_UNKNOWN
 from opendbc.testing import Fuzzy, fuzzy_test
 
 ALL_ECUS = tuple(sorted({ecu for ecus in FW_VERSIONS.values() for ecu in ecus} |
@@ -16,6 +18,8 @@ ALL_REQUESTS = tuple(sorted({tuple(r.request) for config in FW_QUERY_CONFIGS.val
 
 # From panda/python/__init__.py
 DLC_TO_LEN = (0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64)
+
+TEST_VIN = "1FMCU0F70EUD12345"
 
 
 def get_fuzzy_car_interface(car_name: str, fuzzy: Fuzzy) -> CarInterfaceBase:
@@ -124,6 +128,22 @@ class TestCarInterfaces(unittest.TestCase):
     ret = get_interface_attr('FINGERPRINTS', ignore_none=True)
     none_brands_in_ret = none_brands.intersection(ret)
     assert len(none_brands_in_ret) == 0, f'Brands with None values in ignore_none=True result: {none_brands_in_ret}'
+
+  def test_get_params_vin(self):
+    # ports can read the VIN from ret.carVin in _get_params
+    for car_name in sorted(PLATFORMS):
+      CarInterface = interfaces[car_name]
+      CP = CarInterface.get_params(car_name, gen_empty_fingerprint(), [], False, False, False)
+      assert CP.carVin == VIN_UNKNOWN, car_name
+      CP = CarInterface.get_params(car_name, gen_empty_fingerprint(), [], False, False, False, vin=TEST_VIN)
+      assert CP.carVin == TEST_VIN, car_name
+
+  def test_get_car_vin(self):
+    # the VIN from fingerprinting reaches CarParams, so the next startup can use the cached CarParams
+    fp = ('MOCK', gen_empty_fingerprint(), TEST_VIN, [], structs.CarParams.FingerprintSource.fw, True)
+    with patch('opendbc.car.car_helpers.fingerprint', return_value=fp):
+      CI = get_car(lambda wait_for_one=False: [], lambda msgs: None, lambda obd_multiplexing: None, False, False)
+    assert CI.CP.carVin == TEST_VIN
 
 
 for car_name in sorted(PLATFORMS):
