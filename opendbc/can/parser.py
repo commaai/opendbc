@@ -46,8 +46,11 @@ class MessageState:
     if self.first_seen_nanos == 0:
       self.first_seen_nanos = nanos
 
+    n = len(dat)
+    be = int.from_bytes(dat, 'big')
+    le = int.from_bytes(dat, 'little')
     for i, sig in enumerate(self.signals):
-      tmp = sig.get_raw_value(dat)
+      tmp = sig.get_raw_value_int(n, be, le) if sig.last_byte < n else sig.get_raw_value(dat)
       if sig.is_signed:
         tmp -= ((tmp >> (sig.size - 1)) & 0x1) * (1 << sig.size)
 
