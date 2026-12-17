@@ -4,8 +4,18 @@
 #include "opendbc/safety/declarations.h"
 
 static uint8_t byd_get_counter(const CANPacket_t *msg) {
-  // Speed uses the high nibble; cruise status uses the low nibble.
-  return (msg->addr == 0x1F0U) ? (msg->data[6] >> 4) : (msg->data[6] & 0xFU);
+  uint8_t cnt;
+  if (msg->addr == 0x11FU) {
+    // STEER_MODULE_2 is 5 bytes: COUNTER is the low nibble of the last byte
+    cnt = msg->data[4] & 0xFU;
+  } else if (msg->addr == 0x1F0U) {
+    // the speed message uses the high nibble
+    cnt = msg->data[6] >> 4;
+  } else {
+    // cruise status uses the low nibble
+    cnt = msg->data[6] & 0xFU;
+  }
+  return cnt;
 }
 
 static uint32_t byd_get_checksum(const CANPacket_t *msg) {
@@ -27,11 +37,13 @@ static void byd_rx_hook(const CANPacket_t *msg) {
     update_sample(&safety.angle_meas, angle_meas_new);
   }
 
-  // Vehicle speed: 0.1 kph/LSB
+  // Vehicle speed: 0.069 kph/LSB. Measured against GPS over a 30.3 km drive; the 0.1 kph/LSB
+  // this was originally written with reported speed 1.45x too high, which fed a too-high speed
+  // into the speed-dependent max angle limit. Must stay in sync with byd_atto3.dbc.
   if (msg_matches(msg, 0x1F0U, 0U)) {
     uint32_t speed = GET_BYTES_LE(msg, 0, 2);  // WHEELSPEED_CLEAN
     safety.vehicle_moving = speed > 0U;
-    UPDATE_VEHICLE_SPEED((float)speed * 0.1f * KPH_TO_MS);
+    UPDATE_VEHICLE_SPEED((float)speed * 0.069f * KPH_TO_MS);
   }
 
   // Gas and brake pressed
@@ -99,7 +111,7 @@ static safety_config byd_init(uint16_t param) {
   };
 
   static const RxCheck byd_rx_checks[] = {
-    {.msg = {{0x11F, 0, 5, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_MODULE_2 (steering angle)
+    {.msg = {{0x11F, 0, 5, 100U, .max_counter = 15U, .ignore_checksum = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_MODULE_2 (steering angle)
     {.msg = {{0x1F0, 0, 8,  50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // WHEELSPEED_CLEAN (vehicle speed)
     {.msg = {{0x242, 0, 8,  50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DRIVE_STATE (gas and brake pressed)
     {.msg = {{0x32D, 2, 8,  50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACC_HUD_ADAS (cruise state)
