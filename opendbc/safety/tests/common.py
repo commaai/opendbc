@@ -1255,7 +1255,8 @@ class CarSafetyTest(SafetyTest):
     values = {sig: raw * msg.sigs[sig].factor + msg.sigs[sig].offset for sig, raw in raw_values.items()}
     return self._rx_check_msg(msg.address, bus, values)
 
-  def _test_signal_bits(self, msg_func: MessageFunction, get_state: Callable[[], bool], threshold: float):
+  def _test_signal_bits(self, msg_func: MessageFunction, get_state: Callable[[], bool], threshold: float,
+                        invalid_raws: dict[str, set[int]] | None = None):
     """Every bit of every signal msg_func writes must turn the state on or leave it off, as the signal's value says.
     msg_func(threshold) is the last frame that leaves the state off, and msg_func(threshold + 1) turns it on"""
     off_msg, on_msg = msg_func(threshold)[0], msg_func(threshold + 1)[0]
@@ -1284,8 +1285,12 @@ class CarSafetyTest(SafetyTest):
     one_signal_values = []
     for name, off_raw in off_raws.items():
       max_raw = (1 << msg.sigs[name].size) - 1
+      invalid = (invalid_raws or {}).get(name, set())
       raws = {0, max(off_raw - 1, 0), off_raw, min(off_raw + 1, max_raw), on_raws[name], max_raw}
       raws |= {1 << bit for bit in range(msg.sigs[name].size)}
+      if max_raw in invalid:
+        raws.add(max_raw - 1)
+      raws -= invalid
       one_signal_values += [{name: raw} for raw in sorted(raws)]
 
     # every combination of signals at their on values, so signals can't cancel each other out, as when summed
