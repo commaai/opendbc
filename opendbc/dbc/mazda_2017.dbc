@@ -582,7 +582,7 @@ BO_ 539 CRZ_INFO: 8 XXX
  SG_ NEW_SIGNAL_7 : 47|1@0+ (1,0) [0|255] "" XXX
  SG_ ACC_SET_ALLOWED : 34|1@0+ (1,0) [0|1] "" XXX
  SG_ CRZ_ENDED : 36|1@0+ (1,0) [0|255] "" XXX
- SG_ ACCEL_CMD : 17|13@0+ (1,-4096) [0|1] "" XXX
+ SG_ ACCEL_CMD : 17|13@0+ (0.001,-4.096) [-4.096|4.096] "m/s^2" XXX
  SG_ STATIC_1 : 15|11@0+ (1,0) [0|16383] "" XXX
  SG_ STATIC_2 : 18|3@1+ (1,0) [0|3] "" XXX
  SG_ ERROR_STATUS : 7|8@0+ (1,0) [0|255] "" XXX
@@ -783,6 +783,7 @@ CM_ SG_ 552 GEAR "0 Shifting, 1 P, 2 R, 3 N, 4 D";
 CM_ SG_ 552 GEAR_BOX "0 P, 14 R, 1 though 6 D for speeds, 15 Shift";
 CM_ SG_ 540 HANDS_ON_STEER_WARN "0 no warning, b warning";
 CM_ SG_ 540 DISTANCE_SETTING "Radar distance 0: disabled, 1: 4 bars, 2: 3 bars, 3: 2 bars, 4: 1 bar";
+CM_ SG_ 539 ACCEL_CMD "Acceleration stock ACC requests, 0.001 m/s^2 per bit with 4096 at 0 (1/1024 per bit is within the error of the fit). The car follows it ~0.15-0.45 s later";
 CM_ SG_ 1143 REAR_CT_ALERT "Rear Cross Traffic Alert";
 VAL_ 552 GEAR 1 "P" 2 "R" 3 "N" 4 "D" ;
 VAL_ 540 RADAR_HAS_LEAD 0 "NO LEAD" 1 "HAS LEAD" ;
