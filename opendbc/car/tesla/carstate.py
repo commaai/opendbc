@@ -18,14 +18,14 @@ class CarState(CarStateBase):
     self.hands_on_level = 0
     self.das_control = None
 
-  def update_autopark_state(self, autopark_state: str, cruise_enabled: bool):
+  def update_autopark_state(self, autopark_state: str | None, cruise_enabled: bool):
     autopark_now = autopark_state in ("ACTIVE", "COMPLETE", "SELFPARK_STARTED")
     if autopark_now and not self.autopark_prev and not self.cruise_enabled_prev:
       self.autopark = True
     if not autopark_now:
       self.autopark = False
     self.autopark_prev = autopark_now
-    self.cruise_enabled_prev = cruise_enabled
+    self.cruise_enabled_prev = cruise_enabled and not self.autopark
 
   def update(self, can_parsers) -> structs.CarState:
     cp_party = can_parsers[Bus.party]
@@ -62,15 +62,20 @@ class CarState(CarStateBase):
                                                          eac_error_code == "EAC_ERROR_HIGH_ANGLE_RATE_SAFETY")
 
     # Cruise state
-    cruise_state = self.can_define.dv["DI_state"]["DI_cruiseState"].get(int(cp_party.vl["DI_state"]["DI_cruiseState"]), None)
+    cruise_state_dv = self.can_define.dv["DI_state"]["DI_cruiseState"]
+    autopark_state_dv = self.can_define.dv["DI_state"]["DI_autoparkState"]
+    cruise_enabled_states = ("ENABLED", "STANDSTILL", "OVERRIDE", "PRE_FAULT", "PRE_CANCEL")
+
+    cruise_state = cruise_state_dv.get(int(cp_party.vl["DI_state"]["DI_cruiseState"]), None)
     speed_units = self.can_define.dv["DI_state"]["DI_speedUnits"].get(int(cp_party.vl["DI_state"]["DI_speedUnits"]), None)
 
-    autopark_state = self.can_define.dv["DI_state"]["DI_autoparkState"].get(int(cp_party.vl["DI_state"]["DI_autoparkState"]), None)
-    cruise_enabled = cruise_state in ("ENABLED", "STANDSTILL", "OVERRIDE", "PRE_FAULT", "PRE_CANCEL")
-    self.update_autopark_state(autopark_state, cruise_enabled)
+    for autopark_val, cruise_val in zip(cp_party.vl_all["DI_state"]["DI_autoparkState"],
+                                        cp_party.vl_all["DI_state"]["DI_cruiseState"], strict=True):
+      autopark_state = autopark_state_dv.get(int(autopark_val), None)
+      self.update_autopark_state(autopark_state, cruise_state_dv.get(int(cruise_val), None) in cruise_enabled_states)
 
     # Match panda safety cruise engaged logic
-    ret.cruiseState.enabled = cruise_enabled and not self.autopark
+    ret.cruiseState.enabled = cruise_state in cruise_enabled_states and not self.autopark
     if speed_units == "KPH":
       ret.cruiseState.speed = max(cp_party.vl["DI_state"]["DI_digitalSpeed"] * CV.KPH_TO_MS, 1e-3)
     elif speed_units == "MPH":
