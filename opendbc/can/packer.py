@@ -2,7 +2,7 @@ import math
 from collections.abc import Mapping
 
 from opendbc.car.carlog import carlog
-from opendbc.can.dbc import DBC, Signal, SignalType
+from opendbc.can.dbc import DBC, Signal, SignalType, _set_ops
 
 
 class CANPacker:
@@ -22,7 +22,7 @@ class CANPacker:
       if sig is None:
         carlog.error(f"unknown signal {name=} in {msg.name}")
         continue
-      ival = int(math.floor((value - sig.offset) / sig.factor + 0.5))
+      ival = math.floor((value - sig.offset) / sig.factor + 0.5)
       if ival < 0:
         ival = (1 << sig.size) + ival
       set_value(dat, sig, ival)
@@ -59,16 +59,6 @@ class CANPacker:
 
 
 def set_value(msg: bytearray, sig: Signal, ival: int) -> None:
-  i = sig.lsb // 8
-  bits = sig.size
-  if sig.size < 64:
-    ival &= (1 << sig.size) - 1
-  while 0 <= i < len(msg) and bits > 0:
-    shift = sig.lsb % 8 if (sig.lsb // 8) == i else 0
-    size = min(bits, 8 - shift)
-    mask = ((1 << size) - 1) << shift
-    msg[i] &= ~mask
-    msg[i] |= (ival & ((1 << size) - 1)) << shift
-    bits -= size
+  for i, shift, val_mask, clear_mask, size in _set_ops(sig.lsb, sig.size, sig.is_little_endian, len(msg)):
+    msg[i] = (msg[i] & clear_mask) | ((ival & val_mask) << shift)
     ival >>= size
-    i = i + 1 if sig.is_little_endian else i - 1
