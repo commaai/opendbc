@@ -157,6 +157,11 @@ class CarState(CarStateBase):
     if ret.vEgo < self.CP.minSteerSpeed:
       ret.lowSpeedAlert = True
 
+    # Enabling at a standstill with brake is allowed
+    # TODO: verify 17 Volt can enable for the first time at a stop and allow for all GMs
+    ret.belowEngageSpeed = ret.vEgo < self.CP.minEnableSpeed and not (ret.standstill and ret.brakePressed and
+                                                                      self.CP.networkLocation == NetworkLocation.fwdCamera)
+
     return ret
 
   @staticmethod

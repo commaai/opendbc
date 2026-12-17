@@ -29,7 +29,9 @@ class CarState(CarStateBase):
     cp_cam = can_parsers[Bus.cam]
 
     if self.CP.carFingerprint in CUSW_CARS:
-      return self.update_cusw(cp, cp_cam)
+      ret = self.update_cusw(cp, cp_cam)
+      ret.lowSpeedAlert = self.update_low_speed_alert(ret.vEgo)
+      return ret
 
     ret = structs.CarState()
 
@@ -98,8 +100,17 @@ class CarState(CarStateBase):
     self.button_counter = cp.vl["CRUISE_BUTTONS"]["COUNTER"]
 
     ret.buttonEvents = create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise})
+    ret.lowSpeedAlert = self.update_low_speed_alert(ret.vEgo)
 
     return ret
+
+  def update_low_speed_alert(self, v_ego: float) -> bool:
+    # Low speed steer alert hysteresis logic
+    if self.CP.minSteerSpeed > 0. and v_ego < (self.CP.minSteerSpeed + 0.5):
+      self.low_speed_alert = True
+    elif v_ego > (self.CP.minSteerSpeed + 1.):
+      self.low_speed_alert = False
+    return self.low_speed_alert
 
   def update_cusw(self, cp, cp_cam):
     ret = structs.CarState()

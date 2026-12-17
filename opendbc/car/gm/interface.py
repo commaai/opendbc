@@ -12,6 +12,7 @@ from opendbc.car.interfaces import CarInterfaceBase, TorqueFromLateralAccelCallb
 
 TransmissionType = structs.CarParams.TransmissionType
 NetworkLocation = structs.CarParams.NetworkLocation
+ManualStandstillResume = structs.CarParams.ManualStandstillResume
 
 NON_LINEAR_TORQUE_PARAMS = {
   CAR.CHEVROLET_BOLT_EUV: [2.6531724862969748, 1.0, 0.1919764879840985, 0.009054123646805178],
@@ -89,6 +90,7 @@ class CarInterface(CarInterfaceBase):
     ret.brand = "gm"
     ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.gm)]
     ret.autoResumeSng = False
+    ret.manualStandstillResume = ManualStandstillResume.always
     if 0x142 in fingerprint[CanBus.POWERTRAIN]:
       ret.flags |= GMFlags.HAS_BSM.value
 

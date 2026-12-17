@@ -202,6 +202,9 @@ struct CarState {
   espActive @51 :Bool;
   vehicleSensorsInvalid @52 :Bool;  # invalid steering angle readings, etc.
   lowSpeedAlert @56 :Bool;  # lost steering control due to a dynamic min steering speed
+  belowEngageSpeed @62 :Bool;  # vehicle speed is below minimum speed required to engage
+  speedTooLow @63 :Bool;  # vehicle speed is too low to remain engaged
+  manualRestart @64 :Bool;  # vehicle requires manual restart from standstill
   blockPcmEnable @60 :Bool;  # whether to allow PCM to enable this frame
   carNotReady @61 :Bool;  # car is transiently refusing engagement, used to prevent a fault if engaged
 
@@ -214,6 +217,7 @@ struct CarState {
   # button presses
   buttonEvents @11 :List(ButtonEvent);
   buttonEnable @57 :Bool;  # user is requesting enable, usually one frame. set if pcmCruise=False
+  buttonCancel @65 :Bool;  # user is requesting cancel, usually one frame
   leftBlinker @20 :Bool;
   rightBlinker @21 :Bool;
   genericToggle @23 :Bool;
@@ -469,6 +473,8 @@ struct CarParams {
   notCar @66 :Bool;  # flag for non-car robotics platforms
 
   pcmCruise @3 :Bool;        # is openpilot's state tied to the PCM's cruise state?
+  pcmCruiseDisableWarning @79 :Bool;  # warn loudly on unexpected PCM disable and keep braking during OP long decel
+  manualStandstillResume @78 :ManualStandstillResume;  # whether driver must manually press resume to exit standstill
   flags @64 :UInt32;         # flags for car specific quirks
   alphaLongitudinalAvailable @71 :Bool;
 
@@ -719,6 +725,12 @@ struct CarParams {
   enum NetworkLocation {
     fwdCamera @0;  # Standard/default integration at LKAS camera
     gateway @1;    # Integration at vehicle's CAN gateway
+  }
+
+  enum ManualStandstillResume {
+    none @0;        # car auto-resumes via CAN or stock ACC handles prompt
+    always @1;      # prompt whenever in cruiseState.standstill
+    whenMoving @2;  # prompt only when planner wants to move (CC.cruiseControl.resume)
   }
 
   deprecated :group {
