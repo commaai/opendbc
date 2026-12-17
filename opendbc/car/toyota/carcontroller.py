@@ -339,24 +339,28 @@ class CarController(CarControllerBase):
             self.imc_i = float(np.clip(_lowpass(self.imc_i, self.imc_dist_lp, tau_q, DT_LONG), -1.4, 1.0))
       imc_fb = self.imc_i + ACCEL_KP * (self.imc_dist_lp - self.imc_i)
 
-      # Permit-braking Schmitt trigger around NEUTRAL_FORCE (smooth terms only, excluding noisy P/lag-comp).
-      smooth_force = (target_accel + grade + drag + self.imc_i) / self.drive_gain
+      # 2-DOF smooth reference trajectory lead (sensor-noise-free).
+      smooth_target = sum(self.target_accel_hist) / len(self.target_accel_hist)
+      ref_accel_lp = smooth_target if self.ref_accel_lp is None else self.ref_accel_lp
+      tau_drive = 0.08 if self.is_hybrid else float(np.interp(v, [4.0, 8.0], [0.34, 0.18]))
+      drive_lead = max(tau_drive - 0.10, 0.08)
+
+      # Permit-braking Schmitt trigger around NEUTRAL_FORCE (smooth force + braking-side excess-lag lead).
+      pb_ff = float(np.clip(max(tau_drive - 0.10, 0.0) * (min(smooth_target, 0.0) - min(ref_accel_lp, 0.0)) / (0.10 + DT_LONG), -0.85, 0.0))
+      smooth_force = (target_accel + pb_ff + grade + drag + self.imc_i) / self.drive_gain
       pb_threshold = 0.02 if self.permit_braking else -(self.coast_offset + 2.0 * self.brake_deadband)
-      pb_cap = 0.60 if (self.permit_braking or at_floor) else 0.0
-      want_braking = (at_floor or smooth_force - neutral_accel < pb_threshold) and smooth_force <= pb_cap
+      pb_ok = smooth_force <= 0.60 if (self.permit_braking or at_floor) else target_accel <= 0.0
+      want_braking = (at_floor or smooth_force - neutral_accel < pb_threshold) and pb_ok
       self.permit_braking = stopping or (smooth_force <= 0.0 if wheels_stopped else want_braking)
       in_brake = CS.pcm_acc_braking and self.permit_braking
 
       # 2-DOF lag-comp feedforward: full cold caliper pre-fill, light warm brake boost, smooth release.
-      smooth_target = sum(self.target_accel_hist) / len(self.target_accel_hist)
-      ref_accel_lp = smooth_target if self.ref_accel_lp is None else self.ref_accel_lp
       warm_brake = in_brake and self.brake_accel > 0.15 and CS.pcm_accel_net < -0.15
       jerk_lo = -2.0 if (self.is_hybrid or target_accel > 0.0 or warm_brake) else -6.0
       ref_jerk = float(np.clip((smooth_target - ref_accel_lp) / (0.10 + DT_LONG), jerk_lo, 2.0))
-      tau_drive = 0.08 if self.is_hybrid else float(np.interp(v, [4.0, 8.0], [0.34, 0.18]))
       tau_brk_ff = 0.08 if (warm_brake and not self.is_hybrid) else self.tau_brake
       self.brake_ff = min(max(tau_brk_ff * min(ref_jerk, 0.0), -0.85), self.brake_ff + 1.6 * DT_LONG) if in_brake else 0.0
-      lag_comp_ff = self.brake_ff if in_brake else float(np.clip(max(tau_drive - 0.10, 0.08) * ref_jerk, -0.85, 0.85))
+      lag_comp_ff = self.brake_ff if in_brake else float(np.clip(drive_lead * ref_jerk, -0.85, 0.85))
 
       desired = target_accel + lag_comp_ff + grade + drag + imc_fb
       brake_des = self.drive_accel - desired
@@ -374,7 +378,7 @@ class CarController(CarControllerBase):
       self.drive_accel = _lowpass(self.drive_accel, drive_target, 0.12 if in_brake else tau_drive, DT_LONG)
       caliper_clear = 0.0 if self.is_hybrid else float(np.interp(v, [4.0, 15.0], [0.70, 0.0]))
       brake_target = self.brake_gain * max(self.brake_rebase - cmd_force_pred - self.brake_deadband, 0.0) if in_brake else -caliper_clear
-      self.brake_accel = _lowpass(self.brake_accel, brake_target, self.tau_brake if brake_target > self.brake_accel else 0.04, DT_LONG)
+      self.brake_accel = _lowpass(self.brake_accel, brake_target, tau_brk_ff if brake_target > self.brake_accel else 0.04, DT_LONG)
       self.model_accel_hist.append(self.drive_accel - max(self.brake_accel, 0.0) - drag)
 
     self.pcm_hist.append((pcm_accel_cmd, self.permit_braking, CS.pcm_accel_net, CS.out.cruiseState.enabled))
