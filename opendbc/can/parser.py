@@ -147,6 +147,7 @@ class CANParser:
     self.last_nonempty_nanos: int = 0
     self._last_update_nanos: int = 0
     self._last_invalid_log_nanos: int | None = None
+    self._last_updated_addrs: set[int] = set()
 
   def _add_message(self, name_or_addr: str | int, freq: float | None = None) -> None:
     if isinstance(name_or_addr, numbers.Number):
@@ -221,7 +222,8 @@ class CANParser:
     if strings and not isinstance(strings[0], list | tuple):
       strings = [strings]
 
-    for addr in self.addresses:
+    # only messages parsed in the last update have values to clear
+    for addr in self._last_updated_addrs:
       for k in self.vl_all[addr]:
         self.vl_all[addr][k].clear()
 
@@ -254,6 +256,7 @@ class CANParser:
 
       self._last_update_nanos = t
 
+    self._last_updated_addrs = updated_addrs.copy()
     return updated_addrs
 
 
