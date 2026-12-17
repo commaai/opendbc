@@ -1,9 +1,13 @@
 import random
 import unittest
 
+from opendbc.can import CANPacker
+from opendbc.car import Bus, gen_empty_fingerprint
+from opendbc.car.common.conversions import Conversions as CV
+from opendbc.car.ford.interface import CarInterface
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
-from opendbc.car.ford.values import CAR, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.car.ford.values import CAR, DBC, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.car.ford.fingerprints import FW_VERSIONS
 from opendbc.testing import fuzzy_test, parameterized
 
@@ -135,3 +139,30 @@ class TestFordFW(unittest.TestCase):
     live_fw[(0x760, None)] = {b"M1MC-2D053-XX\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}
     candidates = match_fw_to_car_fuzzy(live_fw, '', {expected_fingerprint: offline_fw})
     assert len(candidates) == 0, "Should not match new model year hint"
+
+
+class TestFordTronStock(unittest.TestCase):
+  def test_display_units_and_cruise_mode(self):
+    fp = gen_empty_fingerprint()
+    fp[0][0x5A], fp[2][0x3D6] = 8, 16
+    car = CAR.FORD_F_150_MK14_5
+    ci = CarInterface(CarInterface.get_params(car, fp, [], False, False, docs=False))
+    packer = CANPacker(DBC[car][Bus.pt])
+    ci.update([(0, [])])
+    for i, (unit, adaptive, cluster, factor, normal) in enumerate((
+      (2, None, 1, CV.MPH_TO_MS, False),
+      (1, 0, 1, CV.KPH_TO_MS, True),
+      (2, 1, 1, CV.MPH_TO_MS, False),
+      (1, 1, 0, CV.KPH_TO_MS, True),
+    ), 1):
+      with self.subTest(unit=unit, adaptive=adaptive, cluster=cluster):
+        frames = [
+          packer.make_can_msg("EngBrakeData", 0, {"Veh_V_DsplyCcSet": 60, "CcStat_D_Actl": 5}),
+          packer.make_can_msg("Cluster_Info1_FD1", 0, {"AccEnbl_B_RqDrv": cluster}),
+          packer.make_can_msg("IPMA_Data2", 2, {"IsaVLimUnit_D_Rq": unit}),
+        ]
+        if adaptive is not None:
+          frames.append(packer.make_can_msg("ACCDATA_3", 2, {"AccMemEnbl_B_RqDrv": adaptive}))
+        cs = ci.update([(i * 20_000_000, frames)])
+        self.assertAlmostEqual(cs.cruiseState.speed, 60 * factor, places=4)
+        self.assertEqual(cs.cruiseState.nonAdaptive, normal)
