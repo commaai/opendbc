@@ -209,6 +209,15 @@ class LongitudinalAccelSafetyTest(SafetyTestBase, abc.ABC):
             should_tx = False
           self.assertEqual(should_tx, self._tx(self._accel_msg(accel)))
 
+  def test_accel_brake_pre_enable(self):
+    # pre-enabled at a standstill with the brake held: braking is allowed, accelerating isn't
+    self.safety.set_controls_allowed(True)
+    self.safety.set_brake_pressed_prev(True)
+    for accel in np.concatenate((np.arange(self.MIN_ACCEL - 1, self.MAX_ACCEL + 1, 0.05), [0, self.INACTIVE_ACCEL])):
+      accel = round(accel, 2)
+      should_tx = self.LONGITUDINAL and (self.MIN_ACCEL <= accel <= 0 or accel == self.INACTIVE_ACCEL)
+      self.assertEqual(should_tx, self._tx(self._accel_msg(accel)), accel)
+
 
 class LongitudinalGasBrakeSafetyTest(SafetyTestBase, abc.ABC):
 
@@ -219,6 +228,7 @@ class LongitudinalGasBrakeSafetyTest(SafetyTestBase, abc.ABC):
   MIN_GAS: int = 0
   MAX_GAS: int
   INACTIVE_GAS = 0
+  ZERO_GAS = 0
   MIN_POSSIBLE_GAS: int = 0
   MAX_POSSIBLE_GAS: int
 
@@ -239,6 +249,12 @@ class LongitudinalGasBrakeSafetyTest(SafetyTestBase, abc.ABC):
 
   def test_gas_safety_check(self):
     self._generic_limit_safety_check(self._send_gas_msg, self.MIN_GAS, self.MAX_GAS, self.MIN_POSSIBLE_GAS, self.MAX_POSSIBLE_GAS, 1, self.INACTIVE_GAS)
+
+  def test_gas_brake_pre_enable(self):
+    # pre-enabled at a standstill with the brake held: braking is allowed, gas isn't
+    self.safety.set_brake_pressed_prev(True)
+    self._generic_limit_safety_check(self._send_gas_msg, self.MIN_GAS, self.ZERO_GAS, self.MIN_POSSIBLE_GAS, self.MAX_POSSIBLE_GAS, 1, self.INACTIVE_GAS)
+    self._generic_limit_safety_check(self._send_brake_msg, self.MIN_BRAKE, self.MAX_BRAKE, 0, self.MAX_POSSIBLE_BRAKE, 1)
 
 
 class TorqueSteeringSafetyTestBase(SafetyTestBase, abc.ABC):

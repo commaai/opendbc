@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import itertools
 import numpy as np
 import random
 import unittest
@@ -458,11 +459,13 @@ class TestFordLongitudinalSafetyBase(TestFordSafetyBase):
         self.assertEqual(should_tx, self._tx(self._acc_command_msg(self.MAX_GAS, self.MAX_ACCEL, controls_allowed, cmbb_deny)))
 
   def test_gas_safety_check(self):
-    for controls_allowed in (True, False):
+    for controls_allowed, brake_pressed_prev in itertools.product((True, False), (False, True)):
       self.safety.set_controls_allowed(controls_allowed)
+      self.safety.set_brake_pressed_prev(brake_pressed_prev)
+      max_gas = 0.0 if brake_pressed_prev else self.MAX_GAS
       for gas in np.concatenate((np.arange(self.MIN_GAS - 2, self.MAX_GAS + 2, 0.05), [self.INACTIVE_GAS])):
         gas = round(gas, 2)  # floats might not hit exact boundary conditions without rounding
-        should_tx = (controls_allowed and self.MIN_GAS <= gas <= self.MAX_GAS) or gas == self.INACTIVE_GAS
+        should_tx = (controls_allowed and self.MIN_GAS <= gas <= max_gas) or gas == self.INACTIVE_GAS
         self.assertEqual(should_tx, self._tx(self._acc_command_msg(gas, self.INACTIVE_ACCEL, controls_allowed)))
         # both gas signals are checked on their own
         self.assertEqual(should_tx, self._tx(self._acc_command_msg(gas, self.INACTIVE_ACCEL, controls_allowed, gas_pred=self.INACTIVE_GAS)))
