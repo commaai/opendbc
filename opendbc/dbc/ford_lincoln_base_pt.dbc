@@ -2049,6 +2049,8 @@ BO_ 1152 HEV_Powertrain_Data6: 8 PCM_HEV
  SG_ DcdcOn_B_Rq : 6|1@0+ (1,0) [0|1] "SED"  GWM
  SG_ ULoBattSpprtSustn_B_Rq : 7|1@0+ (1,0) [0|1] "SED"  SOBDMC_HPCM_FD1,GWM
  SG_ VehElEff_No_Avg : 15|7@0+ (10,-100) [-100|1150] "watt*hr/km"  SOBDMC_HPCM_FD1,GWM
+ SG_ DcacKeepOn_B_Stat : 24|1@0+ (1,0) [0|1] "SED" Vector__XXX
+ SG_ OnePedalDrv_B_Stat : 25|1@0+ (1,0) [0|1] "SED" Vector__XXX
 
 BO_ 872 Cluster_HEV_Data5: 8 PCM_HEV
  SG_ PlgActvArb_B_Dsply : 51|1@0+ (1,0) [0|1] "SED"  GWM
@@ -3586,6 +3588,13 @@ BO_ 924 DCACA_Data3_FD1: 8 GWM
  SG_ DcacOut1_Pw_Actl : 12|13@0+ (1,0) [0|8189] "watts"  PCM,PCM_HEV
  SG_ DcacIn_Pw_Mx : 7|11@0+ (5,0) [0|10225] "watts"  PCM,PCM_HEV
 
+BO_ 1231 DCACB_Data3_FD1: 8 GWM
+ SG_ DcacBOut1_Pw_Actl : 12|13@0+ (1,0) [0|8189] "watts" Vector__XXX
+ SG_ DcacBOut2_Pw_Actl : 31|13@0+ (1,0) [0|8189] "watts" Vector__XXX
+
+BO_ 1226 DCAC_Bed_Outlet_FD1: 8 GWM
+ SG_ DcacBedOutletCvr_B_Actl : 3|1@0+ (1,0) [0|1] "SED" Vector__XXX
+
 BO_ 923 DCACA_Data2_FD1: 8 GWM
  SG_ DcacIn_U2_Actl : 39|12@0+ (0.01,0) [0|40.93] "volt"  PCM
  SG_ DcacIn_U_Actl : 19|12@0+ (0.1,0) [0|409.3] "volt"  PCM,PCM_HEV
@@ -3615,6 +3624,7 @@ BO_ 922 DCACA_Data1_FD1: 8 GWM
  SG_ DcacPlugPrsnt_B_Stat : 3|1@0+ (1,0) [0|1] "SED"  PCM,PCM_HEV
  SG_ DcacClntFlw_D_Rq : 5|2@0+ (1,0) [0|3] "SED"  SOBDMC_HPCM_FD1
  SG_ CoolFanDcac_D_Rq : 7|2@0+ (1,0) [0|3] "SED"  SOBDMC_HPCM_FD1
+ SG_ DcacFrntOutletCvr_B_Actl : 20|1@0+ (1,0) [0|1] "SED" Vector__XXX
 
 BO_ 1082 INSTRUMENT_PANEL: 8 GWM
  SG_ METRIC_UNITS : 54|1@0+ (1,0) [0|1] "SED"  IPMA,PCM,PCM_HEV
@@ -3658,6 +3668,16 @@ BO_TX_BU_ 342 : ECM_Diesel,PCM,PCM_HEV;
 BO_TX_BU_ 71 : ECM_Diesel,PCM,PCM_HEV;
 
 CM_ "New CAN FD network";
+CM_ BO_ 1231 "F-150 Lightning (2022, Extended Range). Message name is not from Ford. The 7.2 kW bed inverter (Pro Power Onboard, Dual_2400WAnd7200W); same layout as DCACA_Data3_FD1 (0x39C), which on this truck is the 2.4 kW frunk/cabin inverter.";
+CM_ SG_ 1231 DcacBOut1_Pw_Actl "Bed outlet circuit A power. 1,500 W heater on circuit A: 1,407-1,409 W; Ford API outlet_a_usage_status at the same time: 1,403-1,409 W.";
+CM_ SG_ 1231 DcacBOut2_Pw_Actl "Bed outlet circuit B power. The same heater on circuit B: 1,408-1,411 W.";
+CM_ BO_ 1226 "F-150 Lightning (2022, Extended Range). Message name is not from Ford.";
+CM_ SG_ 1226 DcacBedOutletCvr_B_Actl "Bed outlet cover, 1 = open. 11 open/close cycles with the truck on in PARK, each seen. 0x3B1 bit 3 (inverted) and 0x43F bit 8 also change with it.";
+CM_ SG_ 922 DcacFrntOutletCvr_B_Actl "F-150 Lightning frunk outlet cover, 1 = open. 10 open/close cycles, starting and ending closed, each seen.";
+CM_ SG_ 924 DcacOut1_Pw_Actl "F-150 Lightning: the 2.4 kW frunk/cabin output. The frunk, dash and rear console outlets share it (1,500 W heater: frunk 1,402-1,507 W, dash 1,393-1,485 W, console 1,392-1,466 W); it cannot tell the outlets apart.";
+CM_ SG_ 1152 DcacKeepOn_B_Stat "F-150 Lightning Pro Power Onboard setting to keep the outlets on when the vehicle is off, 1 = on. 5 on/off cycles, each seen. 0x44A bit 52, 0x478 bit 43 and 0x455 bit 14 also follow it.";
+CM_ SG_ 1152 OnePedalDrv_B_Stat "F-150 Lightning one-pedal drive, 1 = on. 1 off/on cycle and 5 more cycles, each seen.";
+CM_ SG_ 1056 SelDrvMdePt_D_Rq "F-150 Lightning: the Off-road drive mode sends 8 (MudRutsMode); Normal 0, Sport 1, Tow/Haul 3.";
 CM_ BU_ CMR_DSMC "Driver Status Monitor Camera";
 CM_ BU_ IPMA_ADAS "Assist Driving Alert System";
 CM_ BU_ PSCM "Passenger Front Climate Control Seat Module";
@@ -12715,3 +12735,9 @@ VAL_ 922 DcacRdy_D_Stat 7 "NotUsed_2" 6 "NotUsed_1" 5 "Faulted" 4 "ProtectionTem
 VAL_ 922 DcacPlugPrsnt_B_Stat 1 "Yes" 0 "No";
 VAL_ 922 DcacClntFlw_D_Rq 3 "High" 2 "Medium" 1 "Low" 0 "Off";
 VAL_ 922 CoolFanDcac_D_Rq 3 "High" 2 "Medium" 1 "Low" 0 "Off";
+VAL_ 922 DcacFrntOutletCvr_B_Actl 1 "Open" 0 "Closed";
+VAL_ 1231 DcacBOut1_Pw_Actl 8191 "Faulty" 8190 "NoDataExists";
+VAL_ 1231 DcacBOut2_Pw_Actl 8191 "Faulty" 8190 "NoDataExists";
+VAL_ 1226 DcacBedOutletCvr_B_Actl 1 "Open" 0 "Closed";
+VAL_ 1152 DcacKeepOn_B_Stat 1 "On" 0 "Off";
+VAL_ 1152 OnePedalDrv_B_Stat 1 "On" 0 "Off";
