@@ -1,0 +1,21 @@
+VERSION ""
+
+NS_ :
+    CM_
+    VAL_
+
+BS_:
+
+BU_: MAIN_BODY TESTER
+
+BO_ 1880 MAIN_BODY_DIAGNOSTIC_RESPONSE: 8 MAIN_BODY
+ SG_ EXTENDED_ADDRESS : 0|8@1+ (1,0) [0|255] "" TESTER
+ SG_ ISO_TP_HEADER : 8|8@1+ (1,0) [0|255] "" TESTER
+ SG_ SERVICE : 16|8@1+ (1,0) [0|255] "" TESTER
+ SG_ DATA_IDENTIFIER : 31|16@0+ (1,0) [0|65535] "" TESTER
+ SG_ RECORD_BYTE_0 : 40|8@1+ (1,0) [0|255] "" TESTER
+
+CM_ BO_ 1880 "Diagnostic response layout checked on a 2023 Toyota Tundra Limited. Interpret the record only for a frame of at least six bytes with extended address 0x40, ISO-TP header 0x04 and positive response service 0x62. These replies are observed during an external tester's read.";
+CM_ SG_ 1880 RECORD_BYTE_0 "For 0x101A: 0 locked, 1 unlocked. For 0x11E5: 0 fully closed, 1 not fully closed. For 0x1073: 0 manual HEAD position inactive, 1 manual HEAD position selected. The headlight switch reading represents switch position.";
+
+VAL_ 1880 DATA_IDENTIFIER 4122 "DRIVER_DOOR_LOCK_POSITION" 4211 "MANUAL_HEADLIGHT_SWITCH" 4581 "REAR_GLASS_COURTESY_SWITCH";
