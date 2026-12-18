@@ -132,7 +132,7 @@ static void honda_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, 0x1FAU, 2U)) {
     bool honda_stock_aeb = GET_BIT(msg, 29U);
-    uint32_t honda_stock_brake = GET_BYTES_BE(msg, 0, 2) >> 6;
+    uint32_t honda_stock_brake = GET_BYTES_BE(msg, safety_setup.honda_nidec_hybrid ? 6 : 0, 2) >> 6;
 
     // Forward AEB when stock braking is higher than openpilot braking
     // only stop forwarding when AEB event is over
@@ -176,7 +176,7 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
 
   // BRAKE: safety check (nidec)
   if (msg_matches(msg, 0x1FAU, bus_pt)) {
-    safety.honda_brake = GET_BYTES_BE(msg, 0, 2) >> 6;
+    safety.honda_brake = GET_BYTES_BE(msg, safety_setup.honda_nidec_hybrid ? 6 : 0, 2) >> 6;
     if (longitudinal_brake_checks((int)safety.honda_brake, HONDA_NIDEC_LONG_LIMITS)) {
       tx = false;
     }
@@ -277,6 +277,7 @@ static safety_config honda_nidec_init(uint16_t param) {
   };
 
   const uint16_t HONDA_PARAM_NIDEC_ALT = 4;
+  const uint16_t HONDA_PARAM_NIDEC_HYBRID = 32;
 
   safety_setup.honda_hw = HONDA_NIDEC;
   safety_setup.honda_alt_brake_msg = false;
@@ -287,6 +288,7 @@ static safety_config honda_nidec_init(uint16_t param) {
   safety_config ret;
 
   bool enable_nidec_alt = GET_FLAG(param, HONDA_PARAM_NIDEC_ALT);
+  safety_setup.honda_nidec_hybrid = GET_FLAG(param, HONDA_PARAM_NIDEC_HYBRID);
 
   if (enable_nidec_alt) {
     // For Nidecs with main on signal on an alternate msg (missing 0x326)
