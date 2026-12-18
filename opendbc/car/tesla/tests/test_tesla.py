@@ -1,12 +1,16 @@
 import re
 import unittest
+from types import SimpleNamespace
+
+import numpy as np
 
 from opendbc.car import gen_empty_fingerprint
-from opendbc.car.structs import CarParams
+from opendbc.car.structs import CarControl, CarParams, CarState
+from opendbc.car.tesla.carcontroller import CarController
 from opendbc.car.tesla.interface import CarInterface
 from opendbc.car.tesla.fingerprints import FW_VERSIONS
 from opendbc.car.tesla.radar_interface import RADAR_START_ADDR
-from opendbc.car.tesla.values import CAR
+from opendbc.car.tesla.values import CAR, DBC
 
 Ecu = CarParams.Ecu
 
@@ -66,6 +70,24 @@ class TestTeslaFingerprint(unittest.TestCase):
         fingerprint[1][RADAR_START_ADDR] = 8
       CP = CarInterface.get_params(CAR.TESLA_MODEL_3, fingerprint, [], False, False, False)
       assert CP.radarUnavailable != radar
+
+  def test_steering_angle_encoding(self):
+    # The EPS and safety read raw 16384 as zero angle. The packed request must decode to the limited angle
+    CP = CarInterface.get_non_essential_params(CAR.TESLA_MODEL_Y)
+    errors = []
+    for angle in np.arange(-90., 90., 0.013):
+      controller = CarController(DBC[CP.carFingerprint], CP)
+      controller.apply_angle_last = float(angle)
+      CC = CarControl(latActive=True, actuators=CarControl.Actuators(steeringAngleDeg=float(angle))).as_reader()
+      CS = SimpleNamespace(out=CarState(vEgoRaw=20., steeringAngleDeg=float(angle)), hands_on_level=0)
+      new_actuators, can_sends = controller.update(CC, CS, 0)
+      dat = next(dat for addr, dat, _ in can_sends if addr == 0x488)
+      raw = ((dat[0] & 0x7F) << 8) | dat[1]
+      # the request is right-positive
+      errors.append(-(raw - 16384) * 0.1 - new_actuators.steeringAngleDeg)
+    errors = np.array(errors)
+    assert np.abs(errors).max() <= 0.05 + 1e-6
+    assert abs(errors.mean()) < 0.005
 
   def test_no_radar_car(self):
     # Model X doesn't have radar DBC defined, should always be unavailable
