@@ -329,7 +329,7 @@ class CarController(CarControllerBase):
       self.brake_accel = 0.0  # m/s^2, model inactive while stopped
       self.ref_accel_lp = 0.0  # m/s^2, anchor reference at 0 for clean launch derivative
       self.model_accel_hist.clear()  # refill delay line fresh after breakaway
-      pcm_accel_cmd = max(self.params.ACCEL_MIN, cmd_fall_limit, min(-2.0, last_cmd - 1.8 * DT_LONG))  # m/s^2, slew to -2.0, then ramp -1.8 m/s^3 to -3.5
+      pcm_accel_cmd = max(self.params.ACCEL_MIN, cmd_fall_limit)  # m/s^2, slew straight to -3.5 at PCM fall rate for firm hill hold
     else:
       delay_ticks = round((self.sensor_delay + 0.09 * low_speed) / DT_LONG)  # ticks, add up to 90 ms at low speed for 20 Hz CAN GVC lag
       if wheels_stopped or len(self.model_accel_hist) <= delay_ticks:
