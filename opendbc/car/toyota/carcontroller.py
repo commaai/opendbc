@@ -50,6 +50,7 @@ class CarController(CarControllerBase):
     self.last_torque = 0
     self.last_angle = 0
     self.alert_active = False
+    self.standstill_req = False
     self.permit_braking = True
     self.steer_rate_counter = 0
     self.distance_button = 0
@@ -263,6 +264,7 @@ class CarController(CarControllerBase):
       self.brake_offset = neutral_accel - 50.0 / NOMINAL_PCM_MASS - CS.pcm_accel_net  # m/s^2, recover stale offset while disengaged (PCM targets NF - 50 N)
     self.pcm_acc_braking = CS.pcm_acc_braking  # save for next 100 Hz edge check
 
+    self.standstill_req = not self.is_hybrid and CC.actuators.accel <= 0.0 and (self.standstill_req or CS.out.cruiseState.standstill)  # gas VSC hold-bleed fix
     self.pcm_standstill_seen = CS.out.standstill and (self.pcm_standstill_seen or CS.pcm_acc_status in (7, 11))  # 100 Hz latch catches 10-20 ms 7/11 pulses
 
     raw_target = CC.actuators.accel  # m/s^2, raw 20 Hz planner accel request
@@ -391,4 +393,4 @@ class CarController(CarControllerBase):
       self.model_accel_hist.append(self.powertrain_accel - self.brake_accel - drag)  # m/s^2, store net predicted flat-road accel for delay buffer
 
     self.pcm_hist.append((pcm_accel_cmd, self.permit_braking, CS.pcm_accel_net, CS.out.cruiseState.enabled))  # record sent cmd for 2-tick readback
-    return pcm_accel_cmd, reset_offset
+    return pcm_accel_cmd, self.standstill_req or reset_offset
