@@ -600,6 +600,7 @@ BO_ 121 EPB: 8 XXX
  SG_ NEW_SIGNAL_10 : 46|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_11 : 45|1@0+ (1,0) [0|1] "" XXX
  SG_ EPB_ACTIVE : 29|1@0+ (1,0) [0|15] "" XXX
+ SG_ HOLD_STATE : 19|4@0+ (1,0) [0|15] "" XXX
 
 BO_ 1070 2017_1: 8 XXX
 
@@ -782,9 +783,11 @@ CM_ SG_ 552 MORE_GEAR "";
 CM_ SG_ 552 GEAR "0 Shifting, 1 P, 2 R, 3 N, 4 D";
 CM_ SG_ 552 GEAR_BOX "0 P, 14 R, 1 though 6 D for speeds, 15 Shift";
 CM_ SG_ 540 HANDS_ON_STEER_WARN "0 no warning, b warning";
+CM_ SG_ 121 HOLD_STATE "The DSC's standstill hold: 2 not holding, 3 holding the car at a standstill (after the driver's stop with Auto Hold on, or an MRCC stop with Auto Hold on or off), 5 drive-off (from a hold with the gas or MRCC, or from an MRCC stop without one). 1 is seen mostly while parked in P, 6 briefly (under 2 s) around a hold; their meaning is unknown. No value tells whether Auto Hold is switched on";
 CM_ SG_ 540 DISTANCE_SETTING "Radar distance 0: disabled, 1: 4 bars, 2: 3 bars, 3: 2 bars, 4: 1 bar";
 CM_ SG_ 1143 REAR_CT_ALERT "Rear Cross Traffic Alert";
 VAL_ 552 GEAR 1 "P" 2 "R" 3 "N" 4 "D" ;
+VAL_ 121 HOLD_STATE 2 "NOT_HOLDING" 3 "HOLD" 5 "DRIVE_OFF" ;
 VAL_ 540 RADAR_HAS_LEAD 0 "NO LEAD" 1 "HAS LEAD" ;
 VAL_ 540 RADAR_LEAD_RELATIVE_DISTANCE 0 "NO LEAD" 1 "FARTHEST" 2 "4" 3 "3" 4 "2" 5 "NEAREST" ;
 VAL_ 1143 LEFT_BS_STATUS 0 "No object detected" 1 "Object detected in left blindspot" 2 "Object detected in left blindspot with blinker - warning"
