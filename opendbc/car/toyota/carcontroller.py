@@ -377,6 +377,8 @@ class CarController(CarControllerBase):
         raw_cmd = self.brake_rebase - brake_des / self.brake_gain - pad_slack - self.pcm_offset  # brake inverse cancels stale rebase & offset
       else:
         raw_cmd = (desired + drive_lead * ref_jerk) / self.drive_gain - self.pcm_offset  # 2-DOF drive inverse with lead feedforward
+      if stopping:
+        raw_cmd = min(raw_cmd, last_cmd)  # never release brake upward while stopping (prevents downhill creep-release)
       pcm_accel_cmd = float(np.clip(max(raw_cmd, cmd_fall_limit), self.params.ACCEL_MIN, self.params.ACCEL_MAX))  # apply fall-slew and hard bounds
       if max(raw_cmd, self.params.ACCEL_MIN) >= cmd_fall_limit or req > 0.0 or ref_lp <= 0.0:  # freeze ref_lp while fall-clamped into brake (unless -3.5 sat)
         self.ref_accel_lp = _lowpass(ref_lp, target, TAU_REF, DT_LONG)  # advance reference trajectory state
