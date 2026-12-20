@@ -304,16 +304,16 @@ class CarController(CarControllerBase):
     net_force = CS.pcm_accel_net + self.brake_offset  # m/s^2, reconstruct continuous PCM wheel force across brake entry/exit
     powertrain_min_accel = neutral_accel - 600.0 / NOMINAL_PCM_MASS  # m/s^2, min powertrain decel with PB=0; friction brakes engage below this
     at_powertrain_min = not sent_pb and sent_cmd + self.pcm_offset < powertrain_min_accel and net_force <= powertrain_min_accel + 0.06  # +0.06 for Alphard-H
-    if not (CS.out.cruiseState.enabled and sent_en) or pcm_hold:
+    if not (CS.out.cruiseState.enabled and sent_en) or pcm_hold:  # reset pcm_offset while disengaged or in standstill hold
       self.pcm_offset = drag  # m/s^2, seed at drag when disengaged (no highway surge) & freeze in clamped hold 7/11
-    else:
+    else:  # track PCM internal offset from 2-tick-delayed ACCEL_NET readback
       max_step = 0.0 if (at_powertrain_min or CS.pcm_accel_net - prev_net <= -0.175) else PCM_OFFSET_SLEW  # m/s^2, pause upward slew at min clamp or down-slew
       offset_gain = 1.0 if CS.pcm_acc_braking else 0.38  # 1:1 tracks fast brake-entry steps; 0.38 filters powertrain beat noise
       self.pcm_offset += float(np.clip((net_force - sent_cmd - self.pcm_offset) * offset_gain, -PCM_OFFSET_SLEW, max_step))  # m/s^2, slew-limited tracker
 
     cmd_fall_limit = last_cmd - float(np.interp(v, [5.0, 20.0], [5.2, 2.45])) * DT_LONG  # m/s^2, match PCM down-slew (m/s^3) so pcm_offset stays synced
     reset_offset = False  # one-shot RELEASE_STANDSTILL=0 pulse flag
-    if not CC.longActive:
+    if not CC.longActive:  # inactive / gas override: keep PB across 1-tick gas-lift lag & bumplessly reset model
       if CS.out.brakePressed or not CS.out.cruiseState.enabled:
         self.permit_braking = True  # restore PB=1 on brake press or disengage (otherwise held PB=0 across 1-tick gas-lift lag)
       elif CS.out.gasPressed or wheels_stopped:
@@ -323,7 +323,7 @@ class CarController(CarControllerBase):
       self.ref_accel_smoothed = None  # reset lag-comp state so engage doesn't inject a derivative spike
       self.model_accel_hist.clear()  # drop stale pre-override model history
       pcm_accel_cmd = float(np.clip(req, self.params.ACCEL_MIN, self.params.ACCEL_MAX))  # m/s^2, passthrough clipped req while inactive
-    elif wheels_stopped and (stopping or req <= 0.0 or pcm_hold):  # standstill hold & UPLIM wait gate until PCM exits 7/11
+    elif wheels_stopped and (stopping or req <= 0.0 or pcm_hold):  # standstill hold & wait gate until PCM exits state 7/11
       reset_offset = not self.pcm_standstill_seen  # pulse RS=0 once to enter state 11 and reseed frozen stop integrator
       self.permit_braking = True  # keep friction brakes armed at standstill (prevents uphill rollback)
       self.powertrain_accel = coast_accel  # m/s^2, powertrain sits at idle creep while held
@@ -331,12 +331,12 @@ class CarController(CarControllerBase):
       self.ref_accel_smoothed = 0.0  # m/s^2, anchor reference at 0 for clean launch derivative
       self.model_accel_hist.clear()  # refill delay line fresh after breakaway
       pcm_accel_cmd = max(self.params.ACCEL_MIN, cmd_fall_limit)  # m/s^2, slew straight to -3.5 at PCM fall rate for firm hill hold
-    else:
+    else:  # active driving, braking, or launching
       delay_ticks = round((self.sensor_delay + 0.09 * low_speed) / DT_LONG)  # ticks, add up to 90 ms at low speed for 20 Hz CAN GVC lag
-      if wheels_stopped or len(self.model_accel_hist) <= delay_ticks:
-        self.imc_dist_smoothed = 0.0  # m/s^2, freeze IMC during breakaway (0.5-0.9 s deadtime) & delay-line fill
+      if wheels_stopped or len(self.model_accel_hist) <= delay_ticks:  # freeze IMC during breakaway deadtime & delay-line fill
+        self.imc_dist_smoothed = 0.0  # m/s^2, clear inner disturbance state before wheels move
         self.imc_i = 0.0  # m/s^2, prevents launch windup before wheels move
-      else:
+      else:  # 2nd-order IMC disturbance observer (delayed model vs measured accel)
         err = req - a_ego  # m/s^2, instantaneous tracking error for headroom bounds
         err_pos = max(err, 0.0)  # m/s^2, positive error component
         if not self.is_hybrid and not CS.pcm_acc_braking and v > 3.0 and req > 0.4 and a_ego > 0.0:
@@ -347,9 +347,9 @@ class CarController(CarControllerBase):
         tau_d = self.tau_q_brake if CS.pcm_acc_braking else 0.085  # s, stage-1 LP (85 ms powertrain noise filter vs brake Q tau)
         self.imc_dist_smoothed = _lowpass(self.imc_dist_smoothed, d_raw, tau_d, DT_LONG)  # m/s^2, inner Q-filter state
         if not at_powertrain_min:  # freeze integrator while PCM-clamped (saturation isn't plant error)
-          if CS.pcm_acc_braking:
+          if CS.pcm_acc_braking:  # brake-mode Q-filter
             tau_q = self.tau_q_brake  # s, match stage-1 for critically damped 2nd-order brake Q
-          else:
+          else:  # powertrain-mode Q-filter
             spool = self.launch_q * low_speed if self.imc_dist_smoothed > self.imc_i else 0.0  # damp upward gas TC-spool windup, keep pullback fast
             tau_q = (1.0 + spool) / ACCEL_KI  # s, outer powertrain Q time constant
           self.imc_i = float(np.clip(_lowpass(self.imc_i, self.imc_dist_smoothed, tau_q, DT_LONG), -1.4, 1.0))  # m/s^2, +1.0 overdrive / -1.4 downhill caps
@@ -357,30 +357,30 @@ class CarController(CarControllerBase):
       ref_smoothed = target_accel if self.ref_accel_smoothed is None else self.ref_accel_smoothed  # m/s^2, previous reference filter state
       ref_jerk = max((target_accel - ref_smoothed) / (TAU_REF + DT_LONG), -5.5)  # m/s^3, causal ref derivative (-5.5 floor caps e-stop spike)
       demand = req + grade + drag + self.imc_i  # m/s^2, total steady-state wheel force demand
-      if stopping:
+      if stopping:  # PERMIT_BRAKING hysteresis: always armed while stopping
         self.permit_braking = True  # always allow friction brakes while stopping
-      elif wheels_stopped:
+      elif wheels_stopped:  # standstill launch: drop PB on flat/uphill, keep on downhill creep
         self.permit_braking = demand <= 0.0  # drop PB immediately on flat/uphill launch, hold on downhill creep
-      else:
+      else:  # moving: PB hysteresis around coasting + powertrain-min clamp
         brake_lag_comp = excess_lag * min(ref_jerk, 0.0) if ref_smoothed <= 0.0 else 0.0  # m/s^2, pre-arm PB on gas decels once ref_smoothed <= 0
         pb_thresh = self.powertrain_gain * neutral_accel + 0.02 if self.permit_braking else coast_accel - 2.0 * self.brake_deadband  # m/s^2, hysteresis
         need_brakes = demand + brake_lag_comp < pb_thresh  # True when desired decel exceeds powertrain coasting
-        if self.permit_braking:
+        if self.permit_braking:  # stay armed while brakes needed or command below powertrain min
           min_ref = min(powertrain_min_accel, self.brake_offset) if CS.pcm_acc_braking else powertrain_min_accel  # m/s^2, cap at offset for uphill exit
           below_min = req <= 0.0 and last_cmd + self.pcm_offset < min_ref  # bridges 2-tick at_powertrain_min dropout (stops 16.7 Hz PB chatter)
           self.permit_braking = (need_brakes or at_powertrain_min or below_min) and demand <= 0.55  # demand > 0.55 m/s^2 forces clean uphill accel exit
-        else:
+        else:  # arm brakes on coast exceedance or PCM powertrain-min clamp
           self.permit_braking = (at_powertrain_min and (req <= 0.0 or need_brakes) and demand <= 0.55) or (need_brakes and req <= 0.0)
       in_brake = CS.pcm_acc_braking and self.permit_braking  # PCM exits brake mode immediately on PB=0
       desired = demand + ACCEL_KP * (self.imc_dist_smoothed - self.imc_i)  # m/s^2, add filtered proportional damping kick
-      if in_brake:
+      if in_brake:  # brake-channel inverse (friction brakes below brake_offset)
         brake_demand = max(self.powertrain_accel - (desired + TAU_BRAKE * min(ref_jerk, 0.0)), 0.0)  # m/s^2, friction-brake demand (>=0)
         pad_slack = float(np.clip(brake_demand - self.brake_deadband, 0.0, self.brake_deadband))  # m/s^2, ramp pad-contact pre-fill above 1x deadband
         raw_cmd = self.brake_offset - brake_demand / self.brake_gain - pad_slack - self.pcm_offset  # m/s^2, brake inverse cancels offset & pcm_offset
-      else:
+      else:  # powertrain-channel inverse with 2-DOF lag compensation
         raw_cmd = (desired + powertrain_lag_comp * ref_jerk) / self.powertrain_gain - self.pcm_offset  # m/s^2, 2-DOF powertrain inverse with lag comp
-      if stopping:
-        raw_cmd = min(raw_cmd, last_cmd)  # m/s^2, never release brake upward while stopping (prevents downhill creep-release)
+      if stopping:  # monotonic brake cap while stopping (prevents downhill creep-release)
+        raw_cmd = min(raw_cmd, last_cmd)  # m/s^2, never release brake upward while stopping
       pcm_accel_cmd = float(np.clip(max(raw_cmd, cmd_fall_limit), self.params.ACCEL_MIN, self.params.ACCEL_MAX))  # m/s^2, apply fall-slew and hard bounds
       if max(raw_cmd, self.params.ACCEL_MIN) >= cmd_fall_limit or req > 0.0 or ref_smoothed <= 0.0:  # freeze ref while fall-clamped into brake (unless -3.5)
         self.ref_accel_smoothed = _lowpass(ref_smoothed, target_accel, TAU_REF, DT_LONG)  # m/s^2, advance reference trajectory state
