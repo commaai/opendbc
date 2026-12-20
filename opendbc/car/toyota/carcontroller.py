@@ -342,16 +342,13 @@ class CarController(CarControllerBase):
         if not self.is_hybrid and not CS.pcm_acc_braking and v > 3.0 and req > 0.4 and a_ego > 0.0:
           err_pos = min(err_pos, 0.18)  # m/s^2, cap upward windup during gas stepped-AT upshift torque cuts
         d_hi = min(MAX_IMC_DIST, max(0.0, self.imc_i + min(err_pos, self.params.ACCEL_MAX - last_cmd)))  # m/s^2, upper headroom anti-windup
-        d_lo = max(-MAX_IMC_DIST, min(0.0, self.imc_i + max(min(err, 0.0), self.params.ACCEL_MIN - last_cmd)))  # m/s^2, lower headroom anti-windup
+        d_lo = max(-MAX_IMC_DIST, min(0.0, self.imc_i + min(err, 0.0)))  # m/s^2, lower headroom anti-windup
         d_raw = float(np.clip(self.model_accel_hist[-1 - delay_ticks] - grade - a_ego, d_lo, d_hi))  # m/s^2, subtract grade outside delay (zero lag)
         tau_d = self.tau_q_brake if CS.pcm_acc_braking else 0.085  # s, stage-1 LP (85 ms powertrain noise filter vs brake Q tau)
         self.imc_dist_smoothed = _lowpass(self.imc_dist_smoothed, d_raw, tau_d, DT_LONG)  # m/s^2, inner Q-filter state
         if not at_powertrain_min:  # freeze integrator while PCM-clamped (saturation isn't plant error)
-          if CS.pcm_acc_braking:  # brake-mode Q-filter
-            tau_q = self.tau_q_brake  # s, match stage-1 for critically damped 2nd-order brake Q
-          else:  # powertrain-mode Q-filter
-            spool = self.launch_q * low_speed if self.imc_dist_smoothed > self.imc_i else 0.0  # damp upward gas TC-spool windup, keep pullback fast
-            tau_q = (1.0 + spool) / ACCEL_KI  # s, outer powertrain Q time constant
+          spool = self.launch_q * low_speed if self.imc_dist_smoothed > self.imc_i >= 0.0 else 0.0  # damp positive gas TC-spool windup only
+          tau_q = self.tau_q_brake if CS.pcm_acc_braking else (1.0 + spool) / ACCEL_KI  # s, brake vs powertrain outer Q time constant
           self.imc_i = float(np.clip(_lowpass(self.imc_i, self.imc_dist_smoothed, tau_q, DT_LONG), -1.4, 1.0))  # m/s^2, +1.0 overdrive / -1.4 downhill caps
 
       ref_smoothed = target_accel if self.ref_accel_smoothed is None else self.ref_accel_smoothed  # m/s^2, previous reference filter state
@@ -372,7 +369,10 @@ class CarController(CarControllerBase):
         else:  # arm brakes on coast exceedance or PCM powertrain-min clamp
           self.permit_braking = (at_powertrain_min and (req <= 0.0 or need_brakes) and demand <= 0.55) or (need_brakes and req <= 0.0)
       in_brake = CS.pcm_acc_braking and self.permit_braking  # PCM exits brake mode immediately on PB=0
-      desired = demand + ACCEL_KP * (self.imc_dist_smoothed - self.imc_i)  # m/s^2, add filtered proportional damping kick
+      if CS.pcm_acc_braking and not self.permit_braking:  # clear negative brake-gain deficit on brake exit without dropping positive IMC into PB re-arm
+        self.imc_i = max(self.imc_i, 0.0)
+        self.imc_dist_smoothed = max(self.imc_dist_smoothed, 0.0)
+      desired = req + grade + drag + self.imc_i + ACCEL_KP * (self.imc_dist_smoothed - self.imc_i)  # m/s^2, add filtered proportional damping kick
       if in_brake:  # brake-channel inverse (friction brakes below brake_offset)
         brake_demand = max(self.powertrain_accel - (desired + TAU_BRAKE * min(ref_jerk, 0.0)), 0.0)  # m/s^2, friction-brake demand (>=0)
         pad_slack = float(np.clip(brake_demand - self.brake_deadband, 0.0, self.brake_deadband))  # m/s^2, ramp pad-contact pre-fill above 1x deadband
