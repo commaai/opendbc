@@ -39,6 +39,24 @@ class TestMazdaLanes(unittest.TestCase):
         for f in FIELDS:
           assert out[f] == msg[f], f
 
+  def test_openpilots_lanes_while_it_steers(self):
+    # the camera's frame in standby (both lines hollow) and active: while openpilot steers, the lane lines are the ones
+    # hudControl asks for (both, today), and the camera's state and lamp stay
+    for kind in ("standby", "active"):
+      msg = self.parse(bytes.fromhex(CAMERA[kind]), 2)
+      for (left, right), want in {(True, True): 2, (True, False): 3, (False, True): 4, (False, False): 1}.items():
+        with self.subTest(kind=kind, left=left, right=right):
+          _, dat, _ = mazdacan.create_alert_command(self.packer, msg, False, False, True, left, right)
+          out = self.parse(dat, 0)
+          assert out["LANE_LINES"] == want
+          assert (out["FSC_LANE_RECOGNITION_STATE"], out["HBC_INDICATOR"]) == \
+                 (msg["FSC_LANE_RECOGNITION_STATE"], msg["HBC_INDICATOR"])
+
+  def test_the_cameras_lanes_when_openpilot_doesnt_steer(self):
+    msg = self.parse(bytes.fromhex(CAMERA["standby"]), 2)
+    _, dat, _ = mazdacan.create_alert_command(self.packer, msg, False, False, False, True, True)
+    assert self.parse(dat, 0)["LANE_LINES"] == msg["LANE_LINES"] == 1
+
 
 if __name__ == "__main__":
   unittest.main()

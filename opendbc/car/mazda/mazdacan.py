@@ -62,7 +62,12 @@ def create_steering_control(packer, CP, frame, apply_torque, lkas):
   return packer.make_can_msg("CAM_LKAS", 0, values)
 
 
-def create_alert_command(packer, cam_msg: dict, ldw: bool, steer_required: bool):
+# the cluster's lane lines (LANE_LINES) for hudControl's leftLaneVisible and rightLaneVisible: solid where it's set
+LANE_LINES_FOR_LANES = {(True, True): 2, (True, False): 3, (False, True): 4, (False, False): 1}
+
+
+def create_alert_command(packer, cam_msg: dict, ldw: bool, steer_required: bool, lat_active: bool = False,
+                         left_lane_visible: bool = False, right_lane_visible: bool = False):
   values = {s: cam_msg[s] for s in [
     "FSC_LANE_RECOGNITION_STATE",
     "LANE_LINES",
@@ -72,6 +77,10 @@ def create_alert_command(packer, cam_msg: dict, ldw: bool, steer_required: bool)
     "S1",
     "S1_HBEAM",
   ]}
+  if lat_active:
+    # while openpilot steers, the lines openpilot asks for (both, as it always sets them), not the camera's own,
+    # which are hollow whenever the camera's lane keeping is in standby
+    values["LANE_LINES"] = LANE_LINES_FOR_LANES[(bool(left_lane_visible), bool(right_lane_visible))]
   values.update({
     # TODO: what's the difference between all these? do we need to send all?
     "HANDS_WARN_3_BITS": 0b111 if steer_required else 0,
