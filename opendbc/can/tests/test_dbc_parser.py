@@ -30,7 +30,7 @@ class TestDBCParser(unittest.TestCase):
       ("40 04 62 10 73 01", 0x1073, 1),
     )
     for timestamp, (frame, identifier, value) in enumerate(examples, start=1):
-      self.assertIn(address, parser.update([(timestamp, [(address, bytes.fromhex(frame), 0)])]))
+      assert address in parser.update([(timestamp, [(address, bytes.fromhex(frame), 0)])])
       self.assertEqual(parser.vl[address], {
         "EXTENDED_ADDRESS": 0x40,
         "ISO_TP_HEADER": 0x04,
