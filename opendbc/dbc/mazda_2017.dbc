@@ -201,12 +201,10 @@ BO_ 1088 CAM_LANEINFO: 8 XXX
  SG_ S1 : 52|1@0+ (1,0) [0|1] "" XXX
  SG_ HANDS_WARN_3_BITS : 51|3@0+ (1,0) [0|7] "" XXX
  SG_ ERR_BIT : 40|1@0+ (1,0) [0|1] "" XXX
- SG_ NO_ERR_BIT : 14|1@0+ (1,0) [0|1] "" XXX
- SG_ BIT2 : 13|1@0+ (1,0) [0|15] "" XXX
- SG_ LANE_LINES : 10|3@0+ (1,0) [0|3] "" XXX
+ SG_ HBC_INDICATOR : 14|2@0+ (1,0) [0|3] "" XXX
+ SG_ LANE_LINES : 10|3@0+ (1,0) [0|4] "" XXX
  SG_ BIT1 : 6|1@0+ (1,0) [0|65535] "" XXX
- SG_ LINE_NOT_VISIBLE : 1|1@0+ (1,0) [0|1] "" XXX
- SG_ LINE_VISIBLE : 0|1@0+ (1,0) [0|3] "" XXX
+ SG_ FSC_LANE_RECOGNITION_STATE : 1|2@0+ (1,0) [0|3] "" XXX
  SG_ LDW_WARN_RL : 58|1@0+ (1,0) [0|1] "" XXX
  SG_ LDW_WARN_LL : 57|1@0+ (1,0) [0|1] "" XXX
  SG_ TJA : 38|3@0+ (1,0) [0|7] "" XXX
@@ -771,7 +769,9 @@ CM_ SG_ 1157 LKAS_ASSIT_TIMING "1 at, 0 before";
 CM_ SG_ 1157 LKAS_SENSETIVITY "0 low, 1 high";
 CM_ SG_ 1157 LANEE_DEPARTURE_ALERT "1 off, 2 on";
 CM_ SG_ 1157 WARNING "1 Rare, 0 often";
-CM_ SG_ 1088 LANE_LINES "0 LKAS disabled, 1 no lines, 2 two lines, 3 left line, 4 right line";
+CM_ SG_ 1088 FSC_LANE_RECOGNITION_STATE "The camera's lane keeping (LAS/LDWS) state: 0 off, 1 active, lines recognized, 2 standby, lines hollow on the cluster, 3 cancelled or unavailable";
+CM_ SG_ 1088 LANE_LINES "The lane lines on the cluster's LAS/LDWS display: 0 off, 1 both hollow (standby), 2 both solid, 3 left line, 4 right line";
+CM_ SG_ 1088 HBC_INDICATOR "The cluster's High Beam Control lamp: 0 off, 1 green, 3 orange (not working, as while the camera starts up)";
 CM_ SG_ 1088 TJA "2: crz not active,  3: TJA not allowed,  4: TJA allowed";
 CM_ SG_ 1088 TJA_TRANSITION "3: if TJA signal is 3, otherwise set to 0";
 CM_ SG_ 1045 ABS_MALFUNCTION "off: 0, solid: 1, slow blink: 2, fast blink: 3";
@@ -789,3 +789,6 @@ VAL_ 540 RADAR_HAS_LEAD 0 "NO LEAD" 1 "HAS LEAD" ;
 VAL_ 540 RADAR_LEAD_RELATIVE_DISTANCE 0 "NO LEAD" 1 "FARTHEST" 2 "4" 3 "3" 4 "2" 5 "NEAREST" ;
 VAL_ 1143 LEFT_BS_STATUS 0 "No object detected" 1 "Object detected in left blindspot" 2 "Object detected in left blindspot with blinker - warning"
 VAL_ 1143 RIGHT_BS_STATUS 0 "No object detected" 1 "Object detected in right blindspot" 2 "Object detected in right blindspot with blinker - warning"
+VAL_ 1088 FSC_LANE_RECOGNITION_STATE 0 "OFF" 1 "ACTIVE" 2 "STANDBY" 3 "UNAVAILABLE" ;
+VAL_ 1088 LANE_LINES 0 "OFF" 1 "STANDBY" 2 "BOTH" 3 "LEFT" 4 "RIGHT" ;
+VAL_ 1088 HBC_INDICATOR 0 "OFF" 1 "GREEN" 3 "ORANGE" ;

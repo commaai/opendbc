@@ -64,13 +64,11 @@ def create_steering_control(packer, CP, frame, apply_torque, lkas):
 
 def create_alert_command(packer, cam_msg: dict, ldw: bool, steer_required: bool):
   values = {s: cam_msg[s] for s in [
-    "LINE_VISIBLE",
-    "LINE_NOT_VISIBLE",
+    "FSC_LANE_RECOGNITION_STATE",
     "LANE_LINES",
     "BIT1",
-    "BIT2",
+    "HBC_INDICATOR",
     "BIT3",
-    "NO_ERR_BIT",
     "S1",
     "S1_HBEAM",
   ]}
