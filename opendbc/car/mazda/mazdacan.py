@@ -11,8 +11,16 @@ def create_steering_control(packer, CP, frame, apply_torque, lkas):
   # copy values from camera
   b1 = int(lkas["BIT_1"])
   er1 = int(lkas["ERR_BIT_1"])
+
+  # NOTE: DO NOT CHANGE THIS VALUE!!!
+  #       if LANE_NOT_VISIBLE=1, vehicle will reject the steering command
   lnv = 0
-  ldw = 0
+
+  # Lane departure warning - vibration
+  # NOTE: This only works when the LDW menu setting set to "Steering wheel vibration".
+  #       For a driver who set it to vibration: the EPS shakes the steering wheel
+  #       while it's set.
+  ldw = int(lkas["LDW_VIBRATION"])
   er2 = int(lkas["ERR_BIT_2"])
 
   # Some older models do have these, newer models don't.
