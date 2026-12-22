@@ -64,11 +64,11 @@
   {.msg = {{0x224, 0, 8, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 #define TOYOTA_TSS3_RX_CHECKS                                                                                                                         \
-  {.msg = {{0x030, 0, 32, 100U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},                              \
+  {.msg = {{0x030, 0, 32, 100U, .ignore_counter = true}, { 0 }, { 0 }}},                              \
   {.msg = {{0x0AA, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},                               \
   {.msg = {{0x116, 0, 8, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},   \
   {.msg = {{0x101, 0, 8, 50U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},                            \
-  {.msg = {{0x08A, 2, 32, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+  {.msg = {{0x08A, 2, 32, 40U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{0x0FE, 0, 32, 30U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 #define TOYOTA_SECOC_RX_CHECKS                                                                                                             \
@@ -96,12 +96,25 @@ static uint8_t toyota_checksum(const uint8_t data[], uint32_t len, uint32_t addr
   return checksum;
 }
 
+// TSS3 EPS_STATUS (0x30) and CONTROL_REQUEST (0x08A) are 32-byte CAN FD frames carrying the
+// Toyota checksum in byte 7 over the first 8 bytes, not in the last byte over the whole frame
+static bool toyota_tss3_checksum_len(uint32_t addr, uint32_t *len) {
+  bool tss3 = (addr == 0x30U) || (addr == 0x8AU);
+  if (tss3) {
+    *len = 8U;
+  }
+  return tss3;
+}
+
 static uint32_t toyota_compute_checksum(const CANPacket_t *msg) {
-  return toyota_checksum(msg->data, GET_LEN(msg), msg->addr);
+  uint32_t len = GET_LEN(msg);
+  (void)toyota_tss3_checksum_len(msg->addr, &len);
+  return toyota_checksum(msg->data, len, msg->addr);
 }
 
 static uint32_t toyota_get_checksum(const CANPacket_t *msg) {
-  uint32_t checksum_byte = GET_LEN(msg) - 1U;
+  uint32_t len = GET_LEN(msg);
+  uint32_t checksum_byte = toyota_tss3_checksum_len(msg->addr, &len) ? (len - 1U) : (GET_LEN(msg) - 1U);
   return (uint8_t)(msg->data[checksum_byte]);
 }
 
