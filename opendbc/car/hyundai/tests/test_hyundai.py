@@ -46,7 +46,7 @@ CANFD_EXPECTED_ECUS = {Ecu.fwdCamera, Ecu.fwdRadar}
 # CAN-only feature flags that should not appear on CAN FD platforms
 CAN_FEATURE_FLAGS = (HyundaiFlags.CLUSTER_GEARS | HyundaiFlags.TCU_GEARS | HyundaiFlags.CHECKSUM_CRC8 |
                      HyundaiFlags.CHECKSUM_6B | HyundaiFlags.LEGACY | HyundaiFlags.UNSUPPORTED_LONGITUDINAL |
-                     HyundaiFlags.CAMERA_SCC | HyundaiFlags.FCA_NIBBLE_CHECKSUM)
+                     HyundaiFlags.CAMERA_SCC | HyundaiFlags.CHECKSUM_FCA11_NIBBLE)
 
 
 def cars_with(flags):

@@ -150,7 +150,7 @@ class HyundaiFlags(IntFlag):
   HAS_BSM = 2 ** 27  # blind spot monitoring
 
   # FCA11 has a 4-bit counter and 4-bit nibble-sum checksum in byte 7, instead of a counter in byte 4 and CRC8 in byte 7
-  FCA_NIBBLE_CHECKSUM = 2 ** 28
+  CHECKSUM_FCA11_NIBBLE = 2 ** 28
 
 
 @dataclass
@@ -238,7 +238,7 @@ class CAR(Platforms):
   HYUNDAI_IONIQ_HEV_2022 = HyundaiPlatformConfig(
     [HyundaiCarDocs("Hyundai Ioniq Hybrid 2020-22", car_parts=CarParts.common([CarHarness.hyundai_h]))],
     CarSpecs(wheelbase=2.7, steerRatio=13.73, tireStiffnessFactor=0.385),
-    flags=HyundaiFlags.HYBRID | HyundaiFlags.FCA_NIBBLE_CHECKSUM,
+    flags=HyundaiFlags.HYBRID | HyundaiFlags.CHECKSUM_FCA11_NIBBLE,
   )
   HYUNDAI_IONIQ_EV_LTD = HyundaiPlatformConfig(
     [HyundaiCarDocs("Hyundai Ioniq Electric 2019", car_parts=CarParts.common([CarHarness.hyundai_c]))],

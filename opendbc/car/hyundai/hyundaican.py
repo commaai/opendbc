@@ -175,21 +175,18 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, se
       "FCA_DrvSetStatus": 1,
       "FCA_Status": 1,  # AEB disabled
     }
-    if CP.flags & HyundaiFlags.FCA_NIBBLE_CHECKSUM:
-      # packed by hand since the DBC defines byte 7 as a CRC8
-      addr, fca11_dat, bus = packer.make_can_msg("FCA11", 0, fca11_values)
-      fca11_dat = bytearray(fca11_dat)
-      fca11_dat[7] = idx % 0xF
-      checksum = (0x10 - sum(sum(divmod(b, 16)) for b in fca11_dat) % 0x10) % 0x10
-      fca11_dat[7] |= checksum << 4
-      commands.append((addr, bytes(fca11_dat), bus))
+    if CP.flags & HyundaiFlags.CHECKSUM_FCA11_NIBBLE:
+      # byte 7 is a 4-bit counter (low nibble) and 4-bit nibble sum (high nibble)
+      fca11_values["CR_FCA_ChkSum"] = idx % 0xF
+      fca11_dat = packer.make_can_msg("FCA11", 0, fca11_values)[1]
+      fca11_values["CR_FCA_ChkSum"] |= (-sum(sum(divmod(b, 16)) for b in fca11_dat) % 0x10) << 4
     else:
       # note that some vehicles most likely have an alternate checksum/counter definition
       # https://github.com/commaai/opendbc/commit/9ddcdb22c4929baf310295e832668e6e7fcfa602
       fca11_values["CR_FCA_Alive"] = idx % 0xF
       fca11_dat = packer.make_can_msg("FCA11", 0, fca11_values)[1]
       fca11_values["CR_FCA_ChkSum"] = hyundai_checksum(fca11_dat[:7])
-      commands.append(packer.make_can_msg("FCA11", 0, fca11_values))
+    commands.append(packer.make_can_msg("FCA11", 0, fca11_values))
 
   return commands
 
