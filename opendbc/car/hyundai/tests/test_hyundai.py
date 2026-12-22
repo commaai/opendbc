@@ -1,9 +1,11 @@
 import unittest
 
+from opendbc.can import CANPacker
 from opendbc.car import gen_empty_fingerprint
-from opendbc.car.structs import CarParams
+from opendbc.car.structs import CarControl, CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.hyundai.interface import CarInterface
+from opendbc.car.hyundai.hyundaican import create_acc_commands, hyundai_checksum
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
 from opendbc.car.hyundai.values import CAR, DATE_FW_ECUS, CANFD_FUZZY_WHITELIST, \
@@ -44,11 +46,31 @@ CANFD_EXPECTED_ECUS = {Ecu.fwdCamera, Ecu.fwdRadar}
 # CAN-only feature flags that should not appear on CAN FD platforms
 CAN_FEATURE_FLAGS = (HyundaiFlags.CLUSTER_GEARS | HyundaiFlags.TCU_GEARS | HyundaiFlags.CHECKSUM_CRC8 |
                      HyundaiFlags.CHECKSUM_6B | HyundaiFlags.LEGACY | HyundaiFlags.UNSUPPORTED_LONGITUDINAL |
-                     HyundaiFlags.CAMERA_SCC)
+                     HyundaiFlags.CAMERA_SCC | HyundaiFlags.FCA_NIBBLE_CHECKSUM)
 
 
 def cars_with(flags):
   return {c for c in CAR if c.config.flags & flags}
+
+
+class TestHyundaiCAN(unittest.TestCase):
+  def test_fca11_counter_checksum(self):
+    packer = CANPacker("hyundai_can_generated")
+    hud_control = CarControl.HUDControl()
+
+    for car_model in (CAR.HYUNDAI_IONIQ_HEV_2022, CAR.HYUNDAI_SONATA):
+      CP = CarInterface.get_params(car_model, gen_empty_fingerprint(), [], True, False, False)
+      for idx in range(30):
+        with self.subTest(car_model=car_model.value, idx=idx):
+          commands = create_acc_commands(packer, True, 0., 1., idx, hud_control, 50, False, False, True, CP)
+          dat = next(dat for addr, dat, _ in commands if addr == 0x38D)
+
+          if car_model == CAR.HYUNDAI_IONIQ_HEV_2022:
+            assert dat[7] & 0xF == idx % 0xF
+            assert sum((b >> 4) + (b & 0xF) for b in dat) % 0x10 == 0
+          else:
+            assert (dat[4] >> 3) & 0xF == idx % 0xF
+            assert dat[7] == hyundai_checksum(dat[:7])
 
 
 class TestHyundaiFingerprint(unittest.TestCase):

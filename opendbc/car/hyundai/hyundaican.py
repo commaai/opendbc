@@ -176,13 +176,10 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, se
       "FCA_Status": 1,  # AEB disabled
     }
     if CP.flags & HyundaiFlags.FCA_NIBBLE_CHECKSUM:
-      # Some cars (e.g. Ioniq HEV 2020-22) pack a 4-bit counter (0-14) into byte 7's low nibble and a
-      # 4-bit nibble-sum checksum (same algorithm as SCC12's) into the high nibble, instead of a byte-4
-      # counter + 8-bit CRC8 in byte 7. The shared DBC defines byte 7 as the 8-bit CRC, so the packer
-      # can't fill this in and it's packed by hand.
+      # packed by hand since the DBC defines byte 7 as a CRC8
       addr, fca11_dat, bus = packer.make_can_msg("FCA11", 0, fca11_values)
       fca11_dat = bytearray(fca11_dat)
-      fca11_dat[7] = idx % 0xF  # counter in low nibble; checksum nibble left at 0 for the sum
+      fca11_dat[7] = idx % 0xF
       checksum = (0x10 - sum(sum(divmod(b, 16)) for b in fca11_dat) % 0x10) % 0x10
       fca11_dat[7] |= checksum << 4
       commands.append((addr, bytes(fca11_dat), bus))
