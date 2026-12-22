@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 from opendbc.car.structs import CarParams
 from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms
-from opendbc.car.lateral import AngleSteeringLimits
+from opendbc.car.lateral import AngleSteeringLimitsVM
 from opendbc.car.docs_definitions import CarDocs, CarHarness, CarParts
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
 
@@ -10,12 +10,12 @@ Ecu = CarParams.Ecu
 
 
 class CarControllerParams:
-  STEER_STEP = 1
+  STEER_STEP = 5  # 20 Hz
 
-  ANGLE_LIMITS: AngleSteeringLimits = AngleSteeringLimits(
+  ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
     390, # deg
-    ([0., 5., 25.], [2.5, 1.5, .2]),
-    ([0., 5., 25.], [5., 2., .3]),
+    MAX_LATERAL_ACCEL=3.0,  # m/s^2
+    MAX_ANGLE_RATE=12.5,  # deg/frame, 250°/s
   )
   STEER_DRIVER_ALLOWANCE = 0.5  # Driver intervention threshold, Nm
 

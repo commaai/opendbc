@@ -58,6 +58,11 @@ static uint32_t psa_compute_checksum(const CANPacket_t *msg) {
   return chk;
 }
 
+static bool psa_get_quality_flag_valid(const CANPacket_t *msg) {
+  // Only PSA_HS2_DYN_ABR_38D has quality flag checks enabled.
+  return GET_BYTES_BE(msg, 0, 2) != 0xFFFFU;  // VITESSE_VEHICULE_ROUES != Invalid
+}
+
 static void psa_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, PSA_DYN_CMM, PSA_MAIN_BUS)) {
     safety.gas_pressed = msg->data[3] > 0U;  // P002_Com_rAPP
@@ -85,14 +90,14 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
   static const AngleSteeringLimits PSA_STEERING_LIMITS = {
     .max_angle = 3900,
     .angle_deg_to_can = 10.0f,
-    .angle_rate_up_lookup = {
-      {0.f, 5.f, 25.f},
-      {2.5f, 1.5f, .2f},
-    },
-    .angle_rate_down_lookup = {
-      {0.f, 5.f, 25.f},
-      {5.f, 2.f, .3f},
-    },
+    .frequency = 20U,
+  };
+
+  // NOTE: based off PSA_PEUGEOT_208 to match openpilot
+  static const AngleSteeringParams PSA_STEERING_PARAMS = {
+    .slip_factor = -0.0006603473577153204f,  // calc_slip_factor(VM)
+    .steer_ratio = 17.6f,
+    .wheelbase = 2.54f,
   };
 
   // The TX list dispatches only PSA_LANE_KEEP_ASSIST on PSA_MAIN_BUS to this hook.
@@ -101,7 +106,7 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
   // TORQUE_FACTOR
   bool lka_active = (msg->data[5] >> 1) == 100U;
 
-  return !steer_angle_cmd_checks(desired_angle, lka_active, PSA_STEERING_LIMITS);
+  return !steer_angle_cmd_checks_vm(desired_angle, lka_active, PSA_STEERING_LIMITS, PSA_STEERING_PARAMS);
 }
 
 static safety_config psa_init(uint16_t param) {
@@ -112,7 +117,7 @@ static safety_config psa_init(uint16_t param) {
 
   static const RxCheck psa_rx_checks[] = {
     {.msg = {{PSA_HS2_DAT_MDD_CMD_452, PSA_ADAS_BUS, 6, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},                        // cruise state
-    {.msg = {{PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS, 8, 25U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},                            // speed
+    {.msg = {{PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS, 8, 25U, .max_counter = 15U}, { 0 }, { 0 }}},                                                         // speed
     {.msg = {{PSA_STEERING_ALT, PSA_MAIN_BUS, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // steering angle
     {.msg = {{PSA_STEERING, PSA_MAIN_BUS, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},     // driver torque
     {.msg = {{PSA_DYN_CMM, PSA_MAIN_BUS, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},      // gas pedal
@@ -129,6 +134,7 @@ const safety_hooks psa_hooks = {
   .get_counter = psa_get_counter,
   .get_checksum = psa_get_checksum,
   .compute_checksum = psa_compute_checksum,
+  .get_quality_flag_valid = psa_get_quality_flag_valid,
 };
 
 #endif  // SAFETY_MODES_PSA_H
