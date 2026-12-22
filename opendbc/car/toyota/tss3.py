@@ -21,6 +21,8 @@ SIGNER_SEQUENCE_MAX = 0xFF
 SIGNER_MAX_PENDING = 4
 SIGNER_TIMEOUT_NS = 90_000_000
 REQUEST_INTERVAL_NS = int(DT_CTRL * 1e9)
+# CONTROL_REQUEST without the SecOC trailer, this is what the signer signs
+CONTROL_REQUEST_APPLICATION_LEN = 28
 
 # The VMC in the brake ECU sets CONTROL_RESULT.REQUEST_LOSS ~90 ms after the last valid CONTROL_REQUEST and latches
 # a cruise fault until restart if it persists for ~1 s. Panda forwards the FRC's CONTROL_REQUEST again if openpilot's
@@ -78,6 +80,7 @@ class SignerTransport:
     sends: list[CanData] = []
     self.request_rejected |= CS.tss3_signer_request_rejected
     if enabled:
+      # a late probe response must not confirm availability once engaged, signed requests do instead
       self.probe_sequence = None
     if CS.tss3_control_request_rejected and self.active:
       # panda forwards the FRC's CONTROL_REQUEST again, re-arm with the next signed request
@@ -124,13 +127,21 @@ class SignerTransport:
       self.probe_sequence = None
     return sends
 
+  def _application_bytes(self, CS, lat_active: bool, angle_deg: float, long_active: bool, accel: float,
+                         set_speed_kph: float, request_sequence: int) -> tuple[dict, bytes]:
+    """Unsigned CONTROL_REQUEST values and packed application bytes (without the SecOC trailer)."""
+    stock_request = CS.tss3_stock_control_request if self.stock_longitudinal else None
+    values = toyotacan.create_tss3_control_request_values(
+      stock_request, lat_active, target_angle_deg_to_raw(angle_deg), long_active, accel, set_speed_kph, request_sequence
+    )
+    application = self.packer.make_can_msg("CONTROL_REQUEST", TSS3_CHASSIS_BUS, values)[1][:CONTROL_REQUEST_APPLICATION_LEN]
+    return values, application
+
   def probe(self, CS, angle_deg: float, now_ns: int) -> list[CanData]:
     """Check signing path at 1 Hz while disengaged."""
     if not CS.out.canValid:
       return []
-    stock_request = CS.tss3_stock_control_request if self.stock_longitudinal else None
-    values = toyotacan.create_tss3_control_request_values(stock_request, False, target_angle_deg_to_raw(angle_deg), False, 0.0, 0.0, 0)
-    application = self.packer.make_can_msg("CONTROL_REQUEST", TSS3_CHASSIS_BUS, values)[1][:28]
+    _, application = self._application_bytes(CS, False, angle_deg, False, 0.0, 0.0, 0)
     self.probe_sequence = self.next_signer_sequence
     self.next_signer_sequence = self.probe_sequence % SIGNER_SEQUENCE_MAX + 1
     self.last_probe_ns = now_ns
@@ -181,13 +192,10 @@ class SignerTransport:
 
     # then sign the latest request
     if len(self.pending) < SIGNER_MAX_PENDING:
-      stock_request = CS.tss3_stock_control_request if self.stock_longitudinal else None
-      values = toyotacan.create_tss3_control_request_values(
-        stock_request, lat_active, target_angle_deg_to_raw(angle_deg), long_active, accel, set_speed_kph, self.next_request_sequence
-      )
-      application = self.packer.make_can_msg("CONTROL_REQUEST", TSS3_CHASSIS_BUS, values)[1][:28]
+      values, application = self._application_bytes(CS, lat_active, angle_deg, long_active, accel, set_speed_kph, self.next_request_sequence)
       seq = self.next_signer_sequence
       self.next_signer_sequence = seq % SIGNER_SEQUENCE_MAX + 1
+      # defensive: sequence wrapped while an old request is somehow still pending
       self.pending.pop(seq, None)
       self.pending[seq] = SignRequest(values, now_ns)
       self.next_request_sequence = (self.next_request_sequence + 1) & 0x3F

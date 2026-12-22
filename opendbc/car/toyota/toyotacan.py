@@ -67,6 +67,15 @@ def create_accel_command_2(packer, accel):
   return packer.make_can_msg("ACC_CONTROL_2", 0, values)
 
 
+# LATERAL_REQUEST_PINION_ANGLE's DBC factor: CONTROL_REQUEST carries the angle in these units
+TSS3_PINION_ANGLE_FACTOR = 0.001000121519
+
+# LKAS_HUD.LTA_MODE values with known meaning: 0x10 is off, 0x12/0x14 are available/active.
+# Anything else is a startup or unknown state and is forwarded untouched.
+TSS3_LTA_KNOWN_MODES = (0x10, 0x12, 0x14)
+TSS3_LTA_ON_MODES = (0x12, 0x14)
+
+
 def create_tss3_brake_cancel_command(packer, stock_brake, bus):
   """Clone live 0x101 state and assert only the native brake-cancel bit."""
   values = {
@@ -82,7 +91,7 @@ def create_tss3_control_request_values(stock_request, lat_active: bool, angle_ra
                                        set_speed_kph: float, request_sequence: int):
   """CONTROL_REQUEST signals, with stock longitudinal only the lateral request and sequence of the FRC's are replaced."""
   lateral = {
-    "LATERAL_REQUEST_PINION_ANGLE": angle_raw * 0.001000121519,
+    "LATERAL_REQUEST_PINION_ANGLE": angle_raw * TSS3_PINION_ANGLE_FACTOR,
     "LATERAL_REQUEST_ID": 11 if lat_active else 0,  # LTA/LCA
     "LATERAL_ASSIST_GAIN": 1.0 if lat_active else 0.5,
     "LATERAL_DAMPING_GAIN": 0,
@@ -128,6 +137,7 @@ def create_tss3_signer_arm(packer, bus: int, arm: bool):
 
 
 def create_tss3_cruise_display(bus: int, active: bool, initialized: bool, set_speed: int, distance: int) -> CanData:
+  """Synthetic 0x251 cruise display frame, layout replicated from the FRC's recorded frame."""
   state = 0x10 if active else 0x08
   data = bytes((0xC0 if active else 0xA0, 0x10 if initialized else 0, set_speed, 0x90 if active else 0x48, 0x80,
                 (distance << 5) | state, 0xA0, 0x80))
@@ -138,7 +148,7 @@ def create_tss3_lkas_hud(packer, bus, stock_hud, steer_alert: bool):
   values = copy.copy(stock_hud)
 
   # forward startup and unknown states untouched
-  if values["LTA_MODE"] in (0x10, 0x12, 0x14) and values["LTA_INDICATOR"] in (0, 1, 2):
+  if values["LTA_MODE"] in TSS3_LTA_KNOWN_MODES and values["LTA_INDICATOR"] in (0, 1, 2):
     # the meter always shows the FRC's own LTA state, filter the stock
     # hands-on warning and show openpilot's own instead
     values.update({

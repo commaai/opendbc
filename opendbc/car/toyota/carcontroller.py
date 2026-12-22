@@ -127,11 +127,13 @@ class CarController(CarControllerBase):
       can_sends.append(toyotacan.create_tss3_brake_cancel_command(self.packer, CS.tss3_brake_module, TSS3_SOURCE_BUS))
 
     if self.CP.openpilotLongitudinalControl:
+      # synthetic driver unlatched inhibits stock ACC
       if self.frame % 30 == 0:
         can_sends.append(CanData(0x2E5, bytes.fromhex("0000554000000000"), TSS3_SOURCE_BUS))
 
       set_speed = round(hud_control.setSpeed * (CV.MS_TO_KPH if CS.is_metric else CV.MS_TO_MPH)) if set_speed_valid else 0
       set_speed_changed = CC.enabled and set_speed_valid and (not self.tss3_cruise_display_initialized or set_speed != self.tss3_cruise_display_set_speed)
+      # cruise display at 1 Hz, or immediately on enable or set-speed change
       if self.frame % 100 == 0 or CC.enabled != self.tss3_cruise_display_enabled or set_speed_changed:
         if CC.enabled and set_speed_valid:
           self.tss3_cruise_display_set_speed = min(max(set_speed, 0), 255)

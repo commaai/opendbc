@@ -97,24 +97,20 @@ static uint8_t toyota_checksum(const uint8_t data[], uint32_t len, uint32_t addr
 }
 
 // TSS3 EPS_STATUS (0x30) and CONTROL_REQUEST (0x08A) are 32-byte CAN FD frames carrying the
-// Toyota checksum in byte 7 over the first 8 bytes, not in the last byte over the whole frame
-static bool toyota_tss3_checksum_len(uint32_t addr, uint32_t *len) {
-  bool tss3 = (addr == 0x30U) || (addr == 0x8AU);
-  if (tss3) {
-    *len = 8U;
-  }
-  return tss3;
+// Toyota checksum in byte 7 over the first 8 bytes, not in the last byte over the whole frame.
+// Returns the checksum-covered length, or 0 if the message uses the standard last-byte checksum.
+static uint32_t toyota_tss3_checksum_len(uint32_t addr) {
+  return ((addr == 0x30U) || (addr == 0x8AU)) ? 8U : 0U;
 }
 
 static uint32_t toyota_compute_checksum(const CANPacket_t *msg) {
-  uint32_t len = GET_LEN(msg);
-  (void)toyota_tss3_checksum_len(msg->addr, &len);
-  return toyota_checksum(msg->data, len, msg->addr);
+  uint32_t tss3_len = toyota_tss3_checksum_len(msg->addr);
+  return toyota_checksum(msg->data, tss3_len ? tss3_len : GET_LEN(msg), msg->addr);
 }
 
 static uint32_t toyota_get_checksum(const CANPacket_t *msg) {
-  uint32_t len = GET_LEN(msg);
-  uint32_t checksum_byte = toyota_tss3_checksum_len(msg->addr, &len) ? (len - 1U) : (GET_LEN(msg) - 1U);
+  uint32_t tss3_len = toyota_tss3_checksum_len(msg->addr);
+  uint32_t checksum_byte = tss3_len ? (tss3_len - 1U) : (GET_LEN(msg) - 1U);
   return (uint8_t)(msg->data[checksum_byte]);
 }
 
@@ -275,7 +271,9 @@ static bool toyota_torque_over_limit(const struct sample_t *sample, const int li
 }
 
 static bool toyota_tss3_stock_08a_match(const uint8_t request[], uint32_t now) {
-  // with stock longitudinal, only the lateral request and sequence of the latest FRC requests may change
+  // with stock longitudinal, only the lateral request and sequence of the latest FRC requests may change:
+  // pinion angle (18-19), assist/damping gain (24-25) are ignored, and in bytes 21/26 only the top
+  // bits must match, the low bits carry the replaced lateral request ID and sequence
   bool match = false;
   for (uint8_t j = 0U; j < safety.toyota_tss3.stock_08a_cnt; j++) {
     bool candidate = safety_get_ts_elapsed(now, safety.toyota_tss3.stock_08a_ts[j]) <= TOYOTA_TSS3_08A_TIMEOUT_US;
@@ -297,6 +295,8 @@ static bool toyota_tss3_stock_08a_match(const uint8_t request[], uint32_t now) {
 
 static bool toyota_tss3_08a_match(const uint8_t request[]) {
   // only the set speed, lateral and longitudinal requests, and sequence may change
+  // (byte 10, accel 8-9/11-12, pinion angle 18-19, low bits of 21/26, gain 24); all other
+  // bytes are fixed at the values openpilot's request builder emits
   return (request[0] == 0U) && (request[1] == 0U) && (request[2] == 0U) && (request[3] == 0x08U) &&
          (request[4] == 0x80U) && (request[5] == 0U) && (request[13] == 0x7FU) && (request[14] == 0xFFU) &&
          (request[15] == 0U) && (request[16] == 0x7FU) && (request[17] == 0xFFU) && (request[20] == 0x40U) &&

@@ -255,6 +255,7 @@ def get_checksum_state(dbc_name: str) -> ChecksumState | None:
   if dbc_name.startswith(("honda_", "acura_")):
     return ChecksumState(SignalType.HONDA_CHECKSUM, honda_checksum)
   elif dbc_name.startswith("toyota_tss3_radar"):
+    # before the generic Toyota checksum below: TSS3 radar uses AUTOSAR E2E profile 5
     return ChecksumState(SignalType.TOYOTA_E2E_CHECKSUM, toyota_e2e_checksum)
   elif dbc_name.startswith(("toyota_", "lexus_")):
     return ChecksumState(SignalType.TOYOTA_CHECKSUM, toyota_checksum)

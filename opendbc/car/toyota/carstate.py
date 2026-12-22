@@ -6,6 +6,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.interfaces import CarStateBase
 from opendbc.car.toyota.tss3 import TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS
+from opendbc.car.toyota.toyotacan import TSS3_LTA_KNOWN_MODES, TSS3_LTA_ON_MODES
 from opendbc.car.toyota.values import ToyotaFlags, CAR, DBC, STEER_THRESHOLD, EPS_SCALE, TSS3_STEER_DRIVER_TORQUE_THRESHOLD
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -140,9 +141,9 @@ class CarState(CarStateBase):
       button_events.extend(create_button_events(1, 0, {1: ButtonType.gapAdjustCruise}) +
                            create_button_events(0, 1, {1: ButtonType.gapAdjustCruise}))
 
-    # LTA toggle: HUD mode 0x10 is off, 0x12/0x14 are available/active
+    # LTA toggle
     hud_mode = self.tss3_lkas_hud.get("LTA_MODE", 0)
-    lta_switch_state = hud_mode in (0x12, 0x14) if hud_mode in (0x10, 0x12, 0x14) else None
+    lta_switch_state = hud_mode in TSS3_LTA_ON_MODES if hud_mode in TSS3_LTA_KNOWN_MODES else None
     if (self.tss3_lta_switch_state is not None and lta_switch_state is not None and
         lta_switch_state != self.tss3_lta_switch_state):
       button_events.extend(create_button_events(1, 0, {1: ButtonType.lkas}) +
