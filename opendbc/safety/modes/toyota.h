@@ -650,6 +650,11 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
 }
 
 static bool toyota_fwd_hook(int bus_num, int addr) {
+  // the 100 ms CONTROL_REQUEST timeout needs a current timestamp, refresh it here instead of in the shared fwd hook
+  if (safety_setup.toyota_tss3) {
+    safety_ts = microsecond_timer_get();
+  }
+
   // block the FRC's CONTROL_REQUEST while openpilot sends it, forward it again if openpilot stops
   bool block = false;
   if (safety_setup.toyota_tss3 && !safety_setup.toyota_stock_longitudinal &&
