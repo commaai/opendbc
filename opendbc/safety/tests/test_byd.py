@@ -54,8 +54,8 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
 
   cnt_angle_cmd = 0
 
-  def _angle_meas_msg(self, angle: float):
-    values = {"STEER_ANGLE_2": angle}
+  def _angle_meas_msg(self, angle: float, driver_eps_torque: int = 0):
+    values = {"STEER_ANGLE_2": angle, "DRIVER_EPS_TORQUE": driver_eps_torque}
     return self.packer.make_can_msg_safety("STEER_MODULE_2", self.MAIN_BUS, values)
 
   def _pcm_status_msg(self, enable):
@@ -74,6 +74,20 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   def _user_gas_msg(self, gas):
     values = {"RAW_THROTTLE": int(gas * 100)}
     return self.packer.make_can_msg_safety("DRIVE_STATE", self.MAIN_BUS, values)
+
+  def test_steering_wheel_disengage(self):
+    for torque in range(256):
+      self.safety.set_controls_allowed(True)
+
+      should_disengage = torque > CarControllerParams.STEER_DRIVER_DISENGAGE
+      self.assertTrue(self._rx(self._angle_meas_msg(0, driver_eps_torque=torque)))
+      self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
+      self.assertEqual(should_disengage, self.safety.get_steering_disengage_prev())
+
+      # Should not recover
+      self.assertTrue(self._rx(self._angle_meas_msg(0, driver_eps_torque=0)))
+      self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
+      self.assertFalse(self.safety.get_steering_disengage_prev())
 
   def test_cruise_states(self):
     for state in range(8):
