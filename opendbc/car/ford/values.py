@@ -171,7 +171,7 @@ class CAR(Platforms):
   )
   FORD_MUSTANG_MACH_E_MK1 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford Mustang Mach-E 2021-24", "All", setup_video="https://www.youtube.com/watch?v=AR4_eTF3b_A")],
-    CarSpecs(wheelbase=2.984, steerRatio=17.0),  # TODO: check steer ratio
+    CarSpecs(wheelbase=2.984, steerRatio=14.6),
   )
   FORD_RANGER_MK2 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford Ranger 2024", "Adaptive Cruise Control with Lane Centering", setup_video="https://www.youtube.com/watch?v=2oJlXCKYOy0")],
