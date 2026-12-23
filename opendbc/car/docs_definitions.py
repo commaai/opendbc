@@ -84,6 +84,7 @@ class Cable(EnumBase):
 class Accessory(EnumBase):
   harness_box = BasePart("harness box")
   comma_power = BasePart("comma power v3")
+  comma_power_extender = BasePart("comma power extender")
 
 
 class Tool(EnumBase):
