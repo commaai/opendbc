@@ -1,8 +1,11 @@
 import random
 import unittest
 
+from opendbc.can import CANPacker
+from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
+from opendbc.car.ford.interface import CarInterface
 from opendbc.car.ford.values import CAR, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.car.ford.fingerprints import FW_VERSIONS
 from opendbc.testing import fuzzy_test, parameterized
@@ -135,3 +138,18 @@ class TestFordFW(unittest.TestCase):
     live_fw[(0x760, None)] = {b"M1MC-2D053-XX\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"}
     candidates = match_fw_to_car_fuzzy(live_fw, '', {expected_fingerprint: offline_fw})
     assert len(candidates) == 0, "Should not match new model year hint"
+
+
+class TestFordCarState(unittest.TestCase):
+  def test_canfd_metric_set_speed(self):
+    CP = CarInterface.get_non_essential_params(CAR.FORD_F_150_MK14)
+    CI = CarInterface(CP)
+    packer = CANPacker("ford_lincoln_base_pt")
+
+    CI.update([])  # registers the messages to parse
+    CS = CI.update([(1, [
+      packer.make_can_msg("Cluster_Info1_FD1", 0, {"MetricActv_B_Actl": 1}),
+      packer.make_can_msg("EngBrakeData", 0, {"Veh_V_DsplyCcSet": 80}),
+    ])])
+
+    self.assertAlmostEqual(CS.cruiseState.speed, 80 * CV.KPH_TO_MS, places=4)
