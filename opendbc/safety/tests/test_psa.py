@@ -4,7 +4,7 @@ import numpy as np
 
 from opendbc.car.lateral import AngleSteeringLimitsVM, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.psa.carcontroller import get_safety_CP
-from opendbc.car.psa.values import CarControllerParams
+from opendbc.car.psa.values import CarControllerParams, PSASafetyFlags
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel
 import opendbc.safety.tests.common as common
@@ -27,6 +27,7 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   MAIN_BUS = 0
   ADAS_BUS = 1
   CAM_BUS = 2
+  ANGLE_BUS = MAIN_BUS
 
   STEER_ANGLE_MAX = 390
   DEG_TO_CAN = 10
@@ -51,7 +52,7 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
 
   def _angle_meas_msg(self, angle: float):
     values = {"ANGLE": angle}
-    return self.packer.make_can_msg_safety("STEERING_ALT", self.MAIN_BUS, values)
+    return self.packer.make_can_msg_safety("STEERING_ALT", self.ANGLE_BUS, values)
 
   def _pcm_status_msg(self, enable):
     values = {"RVV_ACC_ACTIVATION_REQ": enable}
@@ -116,6 +117,11 @@ class TestPsaIgnition(common.CanIgnitionSafetyTest):
 
 class TestPsaStockSafety(TestPsaSafetyBase):
   pass
+
+
+class TestPsaAngleCamBusSafety(TestPsaSafetyBase):
+  SAFETY_PARAM = PSASafetyFlags.ANGLE_CAM_BUS.value
+  ANGLE_BUS = TestPsaSafetyBase.CAM_BUS
 
 
 if __name__ == "__main__":

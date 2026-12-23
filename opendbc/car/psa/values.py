@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import IntFlag, StrEnum
 
 from opendbc.car.structs import CarParams
 from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms
@@ -22,6 +22,10 @@ class CarControllerParams:
   STEER_DRIVER_ALLOWANCE = 0.5  # Driver intervention threshold, Nm
 
 
+class PSASafetyFlags(IntFlag):
+  ANGLE_CAM_BUS = 1
+
+
 class WMI(StrEnum):
   PEUGEOT = "VR3"
   OPEL = "VXK"
@@ -40,6 +44,7 @@ class PSAPlatformConfig(PlatformConfig):
   })
   wmis: set[WMI] = field(default_factory=set)
   lines: set[str] = field(default_factory=set)
+  years: set[str] = field(default_factory=set)
 
 
 class CAR(Platforms):
@@ -51,16 +56,24 @@ class CAR(Platforms):
     wmis={WMI.PEUGEOT, WMI.OPEL},
     lines={"U"},  # 208, 2008, Corsa, Mokka
   )
+  PSA_PEUGEOT_508 = PSAPlatformConfig(
+    [PSACarDocs("Peugeot 508 2018-20")],
+    CarSpecs(wheelbase=2.79, steerRatio=17.6),
+    wmis={WMI.PEUGEOT},
+    lines={"F"},
+    years={"J", "K", "L"},  # 2018-20 only, a newer VR3F VIN can also be a 308 or 408
+  )
 
 
 def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str]:
   # the ABS only returns a serial number, so match on the VIN
   vin_obj = Vin(vin)
   line = vin_obj.vds[:1]
+  year = vin_obj.vis[:1]
 
   candidates = set()
   for platform in CAR:
-    if vin_obj.wmi in platform.config.wmis and line in platform.config.lines:
+    if vin_obj.wmi in platform.config.wmis and line in platform.config.lines and (not platform.config.years or year in platform.config.years):
       candidates.add(platform)
 
   return {str(c) for c in candidates}
