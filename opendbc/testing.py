@@ -57,6 +57,15 @@ class Fuzzy:
     valid_edges = tuple(dict.fromkeys(value for value in edges if min_value <= value <= max_value))
     return self._draw(valid_edges, lambda: self._random.randint(min_value, max_value))
 
+  def float(self, min_value: float, max_value: float) -> float:
+    if min_value > max_value or not (min_value == min_value and max_value == max_value):
+      raise ValueError(f"invalid float bounds: {min_value=}, {max_value=}")
+
+    midpoint = (min_value + max_value) / 2.0
+    edges = (0.0, min_value, max_value, midpoint, min_value / 2.0, max_value / 2.0)
+    valid_edges = tuple(dict.fromkeys(value for value in edges if min_value <= value <= max_value))
+    return self._draw(valid_edges, lambda: self._random.uniform(min_value, max_value))
+
   def _length(self, min_size: int, max_size: int | None) -> int:
     if min_size < 0:
       raise ValueError("minimum size must be non-negative")

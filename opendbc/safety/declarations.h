@@ -316,6 +316,8 @@ typedef struct {
   struct sample_t angle_meas;         // last 6 steer angles
 
   CurvatureSteeringState curvature_state;
+  uint16_t ford_yaw_rate_raw;
+  bool ford_yaw_rate_seen;
 
   // time since safety mode has been changed
   uint32_t safety_mode_cnt;
