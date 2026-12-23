@@ -1400,6 +1400,44 @@ class CarSafetyTest(SafetyTest):
           else:
             self.assertTrue(self._rx_invalid(build({sig: value}), err_msg), err_msg)
 
+  def test_rx_check_alternative_msgs(self):
+    # a car sends one of an RX check's alternative msgs (e.g. Hyundai's gas pedal msg differs by powertrain).
+    # The first alternative seen is latched: the others are not validated for the rest of the trip, so a
+    # check can't be kept alive by a msg the car doesn't send.
+    # Only address alternatives are tested: the packer can build each of those, while length alternatives
+    # share one DBC msg and can't be told apart here
+    by_check: dict[int, list] = {}
+    for i, m, build in self._rx_check_builders():
+      by_check.setdefault(i, []).append((m, build))
+    multi = {i: alternatives for i, alternatives in by_check.items()
+             if len({m.addr for m, _ in alternatives}) > 1}
+    if not multi:
+      self.skipTest("no RX check has alternative messages with different addresses")
+
+    for i, alternatives in multi.items():
+      distinct = []
+      for m, build in alternatives:
+        if m.addr not in {d[0].addr for d in distinct}:
+          distinct.append((m, build))
+      for first, second in ((0, 1), (1, 0)):
+        with self.subTest(check=i, first=hex(distinct[first][0].addr)):
+          self._reset_safety_hooks()
+          _, first_build = distinct[first]
+          _, second_build = distinct[second]
+          status = self.safety.safety_a.state.rx_status[i]
+
+          self.safety.set_timer(1000)
+          self.assertTrue(self._rx(first_build()))
+          self.assertTrue(status.msg_seen)
+          latched_index = status.index
+          self.assertEqual(1000, status.last_timestamp)
+
+          # the other alternative is valid on the bus, but this check latched the first one
+          self.safety.set_timer(2000)
+          self.assertTrue(self._rx(second_build()))
+          self.assertEqual(latched_index, status.index)
+          self.assertEqual(1000, status.last_timestamp, "the unlatched alternative must not be validated")
+
   def test_gas_pressed_bits(self):
     self._test_signal_bits(self._user_gas_msg, self.safety.get_gas_pressed_prev, self.GAS_PRESSED_THRESHOLD)
 
