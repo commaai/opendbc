@@ -6,8 +6,8 @@ Ecu = CarParams.Ecu
 
 FW_VERSIONS = {
   CAR.PSA_PEUGEOT_208: {
-    (Ecu.fwdRadar, 0x6b6, None): [
-      b'212053276',
+    (Ecu.abs, 0x6ad, None): [
+      b'085095700857210527',
     ],
   },
 }
