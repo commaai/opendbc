@@ -143,7 +143,7 @@ class DBC:
       if line.startswith("BO_ "):
         m = BO_RE.match(line)
         if not m:
-          continue
+          raise RuntimeError(f"{self.name}:{line_num} invalid BO_ line: {line}")
         address = int(m.group(1), 0)
         msg_name = m.group(2)
         size = int(m.group(3), 0)
@@ -158,7 +158,7 @@ class DBC:
         if not m:
           m = SGM_RE.search(line)
           if not m:
-            continue
+            raise RuntimeError(f"{self.name}:{line_num} invalid SG_ line: {line}")
           offset = 1
         sig_name = m.group(1)
         start_bit = int(m.group(2 + offset))
@@ -182,7 +182,7 @@ class DBC:
       elif line.startswith("VAL_ "):
         m = VAL_RE.search(line)
         if not m:
-          continue
+          raise RuntimeError(f"{self.name}:{line_num} invalid VAL_ line: {line}")
         val_addr = int(m.group(1), 0)
         sgname = m.group(2)
         defs = m.group(3)
