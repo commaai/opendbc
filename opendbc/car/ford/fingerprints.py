@@ -1,10 +1,11 @@
 """ AUTO-FORMATTED USING opendbc/car/debug/format_fingerprints.py, EDIT STRUCTURE THERE."""
 from opendbc.car.structs import CarParams
+from opendbc.car.fw_query_definitions import OfflineFwVersions
 from opendbc.car.ford.values import CAR
 
 Ecu = CarParams.Ecu
 
-FW_VERSIONS = {
+FW_VERSIONS: OfflineFwVersions = {
   CAR.FORD_BRONCO_SPORT_MK1: {
     (Ecu.eps, 0x730, None): [
       b'LX6C-14D003-AH\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
@@ -115,6 +116,7 @@ FW_VERSIONS = {
       b'NL34-2D053-CA\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
       b'PL34-2D053-CA\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
       b'PL34-2D053-CC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
+      b'PL34-2D053-CD\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
       b'PL3V-2D053-BA\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
       b'PL3V-2D053-BB\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00',
     ],
@@ -169,6 +171,7 @@ FW_VERSIONS = {
     (Ecu.fwdCamera, 0x706, None): [
       b'ML3T-14H102-ABS\x00\x00\x00\x00\x00\x00\x00\x00\x00',
       b'RJ6T-14H102-BAE\x00\x00\x00\x00\x00\x00\x00\x00\x00',
+      b'RJ6T-14H102-BAH\x00\x00\x00\x00\x00\x00\x00\x00\x00',
     ],
   },
   CAR.FORD_FOCUS_MK4: {
