@@ -20,6 +20,9 @@ class CarControllerParams:
   STEER_DRIVER_FACTOR = 1         # from dbc
   STEER_STEP = 1  # 100 Hz
 
+  ACCEL_MIN = -3.5  # m/s2
+  ACCEL_MAX = 2.0   # m/s2
+
   def __init__(self, CP):
     pass
 
@@ -47,6 +50,10 @@ class MazdaFlags(IntFlag):
   # Static flags
   # Gen 1 hardware: same CAN messages and same camera
   GEN1 = 1
+
+
+class MazdaSafetyFlags(IntFlag):
+  LONGITUDINAL = 1
 
 
 @dataclass

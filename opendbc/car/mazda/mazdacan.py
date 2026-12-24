@@ -1,4 +1,57 @@
+from opendbc.car.can_definitions import CanData
 from opendbc.car.mazda.values import Buttons, MazdaFlags
+
+# Keep the camera's radar inputs alive during takeover. These are stock empty slots, with only
+# the low counter nibble in the last byte varying. Never put a model-derived object in them.
+EMPTY_RADAR_TRACKS = (
+  bytes.fromhex("fff7fefe1fc00080"),
+  bytes.fromhex("fff7fefe1fc78c80"),
+  bytes.fromhex("fff7fefe1fc00000"),
+  bytes.fromhex("fff7fefe1fc00000"),
+  bytes.fromhex("fff7fe7ffbff3fc0"),
+  bytes.fromhex("fff7fe7ffbff3fc0"),
+)
+
+
+def create_radar_frames(bus, counter):
+  return [CanData(0x499, b"\x00\x08\xc0\x00\x00\x00\x00\x00", bus)] + [
+    CanData(addr, data[:7] + bytes([data[7] | (counter % 16)]), bus)
+    for addr, data in enumerate(EMPTY_RADAR_TRACKS, start=0x361)
+  ]
+
+
+def create_acc_command(packer, bus, counter, accel, *, engaged, available, brake_pressed, stopping, resume):
+  values = {
+    "ERROR_STATUS": 1,
+    "STATIC_1": 0x7ff,
+    "CTR": counter % 16,
+    "ACCEL_CMD": accel if engaged else 8190 / 1024 - 4,  # stock standby sentinel
+    "NEW_SIGNAL_7": int(available or engaged),
+    "ACC_ACTIVE": int(engaged),
+    "ACC_SET_ALLOWED": int(engaged or (available and not brake_pressed)),
+    "STOPPING": int(engaged and stopping),
+    "STOPPING_2": int(engaged and stopping),
+    "RESUME_UNLATCHING": int(engaged and resume),
+  }
+  _, dat, _ = packer.make_can_msg("CRZ_INFO", bus, values)
+  # Mazda excludes the STOPPING and RESUME_UNLATCHING bits from the inverted checksum.
+  values["CHKSUM"] = ~(sum(dat[:7]) - (dat[5] & 0x04) - (dat[6] & 0x40)) & 0xff
+  return packer.make_can_msg("CRZ_INFO", bus, values)
+
+
+def create_crz_ctrl(packer, bus, *, engaged, available, gap, body_hold, hbc_request, steer_required):
+  return packer.make_can_msg("CRZ_CTRL", bus, {
+    "MSG_1_INV": 1,
+    "MSG_1_INV_COPY": 1,
+    "NEW_SIGNAL_8": 1,
+    "CRZ_ACTIVE": int(engaged),
+    "CRZ_AVAILABLE": int(available or engaged),
+    "DISTANCE_SETTING": gap if available or engaged else 0,
+    "ACC_ACTIVE_2": int(engaged and not body_hold),
+    "NEW_SIGNAL_3": int(hbc_request),  # stock radar relays the front camera's high-beam request
+    "HANDS_OFF_STEERING": int(steer_required),
+    "HANDS_ON_STEER_WARN": 9 if steer_required else 0,
+  })
 
 
 def create_steering_control(packer, CP, frame, apply_torque, lkas):
@@ -62,7 +115,7 @@ def create_steering_control(packer, CP, frame, apply_torque, lkas):
   return packer.make_can_msg("CAM_LKAS", 0, values)
 
 
-def create_alert_command(packer, cam_msg: dict, ldw: bool, steer_required: bool):
+def create_alert_command(packer, cam_msg: dict, ldw: bool, steer_required: bool, *, radar_replacing: bool = False):
   values = {s: cam_msg[s] for s in [
     "LINE_VISIBLE",
     "LINE_NOT_VISIBLE",
@@ -74,6 +127,8 @@ def create_alert_command(packer, cam_msg: dict, ldw: bool, steer_required: bool)
     "S1",
     "S1_HBEAM",
   ]}
+  if radar_replacing:
+    values["ERR_BIT"] = cam_msg["ERR_BIT"]
   values.update({
     # TODO: what's the difference between all these? do we need to send all?
     "HANDS_WARN_3_BITS": 0b111 if steer_required else 0,

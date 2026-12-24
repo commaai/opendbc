@@ -328,6 +328,10 @@ typedef struct {
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
 
+  uint8_t mazda_engage_button_frames;
+  bool mazda_speed_seen;
+  uint32_t mazda_speed_ts;
+
   bool tesla_stock_aeb;
   // Only rising edges while controls are not allowed are considered for these systems:
   // TODO: Only LKAS (non-emergency) is currently supported since we've only seen it
@@ -373,6 +377,8 @@ typedef struct {
   bool hyundai_legacy;
   bool hyundai_canfd_alt_buttons;
   bool hyundai_canfd_lka_steer_msg_alt;
+
+  bool mazda_longitudinal;
 
   bool nissan_alt_eps;
 
