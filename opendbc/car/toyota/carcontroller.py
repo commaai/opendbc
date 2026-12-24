@@ -2,12 +2,14 @@ import math
 from collections import deque
 import numpy as np
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, make_tester_present_msg, structs
-from opendbc.car.lateral import apply_meas_steer_torque_limits, apply_std_steer_angle_limits, common_fault_avoidance
+from opendbc.car.lateral import apply_meas_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, \
+                                  get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.carlog import carlog
 from opendbc.car.secoc import add_mac, build_sync_mac
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.toyota import toyotacan
 from opendbc.car.toyota.values import CAR, CarControllerParams, ToyotaFlags
+from opendbc.car.vehicle_model import VehicleModel
 from opendbc.can import CANPacker
 
 Ecu = structs.CarParams.Ecu
@@ -39,6 +41,12 @@ MAX_STEER_RATE_FRAMES = 17  # tx control frames needed before torque can be cut
 MAX_USER_TORQUE = 500
 
 
+def get_safety_CP():
+  # We use the TOYOTA_RAV4_TSS2_2023 platform for lateral limiting to match safety
+  from opendbc.car.toyota.interface import CarInterface
+  return CarInterface.get_non_essential_params(CAR.TOYOTA_RAV4_TSS2_2023)
+
+
 def _lowpass(x: float, target: float, tau: float, dt: float) -> float:
   return x + (target - x) * (dt / (tau + dt))
 
@@ -54,6 +62,11 @@ class CarController(CarControllerBase):
     self.permit_braking = True
     self.steer_rate_counter = 0
     self.distance_button = 0
+
+    if self.CP.steerControlType == SteerControlType.angle:
+      # Vehicle model used for lateral limiting
+      self.lta_active = False
+      self.VM = VehicleModel(get_safety_CP())
 
     # *** longitudinal: hybrid eCVT/ECB vs gas ICE/AT/VSC parameters ***
     self.is_hybrid = bool(CP.flags & ToyotaFlags.HYBRID.value)  # split fleet into 2 powertrain classes
@@ -127,11 +140,21 @@ class CarController(CarControllerBase):
       if self.frame % 2 == 0:
         # EPS uses the torque sensor angle to control with, offset to compensate
         apply_angle = actuators.steeringAngleDeg + CS.out.steeringAngleOffsetDeg
+        measured_angle = CS.out.steeringAngleDeg + CS.out.steeringAngleOffsetDeg
 
-        # Angular rate limit based on speed
-        self.last_angle = apply_std_steer_angle_limits(apply_angle, self.last_angle, CS.out.vEgoRaw,
-                                                       CS.out.steeringAngleDeg + CS.out.steeringAngleOffsetDeg,
-                                                       CC.latActive, self.params.ANGLE_LIMITS)
+        # don't take over a curve beyond the lateral accel limit, safety would block the unwind
+        v_ego = max(CS.out.vEgoRaw, 1)
+        within_limits = max(abs(self.last_angle), abs(measured_angle)) < get_max_angle_vm(v_ego, self.VM, self.params)
+        lat_active = lat_active and (self.lta_active or within_limits)
+        self.lta_active = lat_active
+
+        angle_last = self.last_angle
+        self.last_angle = apply_steer_angle_limits_vm(apply_angle, angle_last, CS.out.vEgoRaw, measured_angle,
+                                                      lat_active, self.params, self.VM)
+        if lat_active:
+          # the lateral accel limit can drop faster than safety's rate limit allows when speed rises
+          max_delta = min(get_max_angle_delta_vm(v_ego, self.VM, self.params), self.params.ANGLE_LIMITS.MAX_ANGLE_RATE)
+          self.last_angle = float(np.clip(self.last_angle, angle_last - max_delta, angle_last + max_delta))
 
     self.last_torque = apply_torque
 
