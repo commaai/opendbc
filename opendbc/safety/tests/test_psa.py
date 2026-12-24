@@ -67,8 +67,8 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     return self.packer.make_can_msg_safety("Dat_BSI", self.CAM_BUS, values)
 
   def _user_gas_msg(self, gas):
-    values = {"P002_Com_rAPP": int(gas * 100)}
-    return self.packer.make_can_msg_safety("Dyn_CMM", self.MAIN_BUS, values)
+    values = {"GAS_PEDAL": int(gas * 100)}
+    return self.packer.make_can_msg_safety("DRIVER", self.CAM_BUS, values)
 
   def test_rx_quality_flag(self):
     # VITESSE_VEHICULE_ROUES == 0xFFFF is Invalid
@@ -81,6 +81,13 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         self.assertTrue(self._rx(self._raw_msg("HS2_DYN_ABR_38D", self.MAIN_BUS, {"VITESSE_VEHICULE_ROUES": 0})), err_msg)
       else:
         self.assertTrue(self._rx(msg), err_msg)
+
+  def test_gas_msg_lengths(self):
+    for length in (6, 7):
+      self._reset_safety_hooks()
+      for gas in (1, 0):
+        self.assertTrue(self._rx(common.make_msg(self.CAM_BUS, 0x56E, dat=bytes([0, 0, 0, gas]).ljust(length, b"\x00"))))
+        self.assertEqual(gas, self.safety.get_gas_pressed_prev())
 
   def test_vehicle_moving_bits(self):
     self._test_signal_bits(self._vehicle_moving_msg, self.safety.get_vehicle_moving, self.STANDSTILL_THRESHOLD,
