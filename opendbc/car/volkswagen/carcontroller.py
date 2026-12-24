@@ -1,3 +1,4 @@
+import math
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, DT_CTRL, structs
@@ -15,13 +16,26 @@ class HCAMitigation:
   """
   Manages HCA fault mitigations for VW/Audi EPS racks:
     * Reduces torque by 1 for a single frame after commanding the same torque value for too long
+    * Resets the EPS uninterrupted steering timer by briefly holding HCA off, with zero torque, at a time
+      when steering torque output has been low and the driver isn't steering (PQ and MLB only)
   """
 
-  def __init__(self, CCP):
-    self._max_same_torque_frames = CCP.STEER_TIME_STUCK_TORQUE / (DT_CTRL * CCP.STEER_STEP)
+  def __init__(self, CCP, timer_reset=False):
+    steer_dt = DT_CTRL * CCP.STEER_STEP
+    self._max_same_torque_frames = CCP.STEER_TIME_STUCK_TORQUE / steer_dt
     self._same_torque_frames = 0
 
-  def update(self, apply_torque, apply_torque_last):
+    self._timer_reset = timer_reset
+    self._reset_low_torque = CCP.STEER_TIME_RESET_LOW_TORQUE
+    self._reset_min_frames = round(CCP.STEER_TIME_RESET_MIN / steer_dt)
+    self._reset_stable_frames = round(CCP.STEER_TIME_RESET_STABLE / steer_dt)
+    self._reset_hold_frames = math.ceil(round(CCP.STEER_TIME_RESET_HOLD / steer_dt, 6))
+    self._eps_timer_frames = 0   # frames the EPS-side timer is assumed to have been running
+    self._hca_off_frames = 0     # consecutive frames with HCA off
+    self._low_torque_frames = 0  # consecutive frames meeting the reset entry conditions
+    self._resetting = False
+
+  def update(self, apply_torque, apply_torque_last, steering_pressed=False):
     if apply_torque != 0 and apply_torque_last == apply_torque:
       self._same_torque_frames += 1
       if self._same_torque_frames > self._max_same_torque_frames:
@@ -29,6 +43,30 @@ class HCAMitigation:
         self._same_torque_frames = 0
     else:
       self._same_torque_frames = 0
+
+    # Look for a low-impact opportunity to reset the EPS timer, well before it expires
+    if abs(apply_torque) <= self._reset_low_torque and not steering_pressed:
+      self._low_torque_frames += 1
+    else:
+      self._low_torque_frames = 0
+
+    if self._timer_reset and self._eps_timer_frames > self._reset_min_frames and self._low_torque_frames >= self._reset_stable_frames:
+      self._resetting = True
+
+    if self._resetting:
+      apply_torque = 0
+
+    # Track the EPS timer. HCA is off whenever torque is zero, but brief interruptions don't reset the EPS timer.
+    if apply_torque != 0:
+      self._hca_off_frames = 0
+      self._eps_timer_frames += 1
+    else:
+      self._hca_off_frames += 1
+      if self._hca_off_frames >= self._reset_hold_frames:
+        self._eps_timer_frames = 0
+        self._resetting = False
+      elif self._eps_timer_frames > 0:
+        self._eps_timer_frames += 1
 
     return apply_torque
 
@@ -58,7 +96,7 @@ class CarController(CarControllerBase):
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
     self.gra_acc_counter_last = None
-    self.hca_mitigation = HCAMitigation(self.CCP)
+    self.hca_mitigation = HCAMitigation(self.CCP, timer_reset=bool(CP.flags & (VolkswagenFlags.PQ | VolkswagenFlags.MLB)))
 
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
@@ -108,7 +146,7 @@ class CarController(CarControllerBase):
           new_torque = int(round(actuators.torque * self.CCP.STEER_MAX))
           apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.CCP)
 
-        apply_torque = self.hca_mitigation.update(apply_torque, self.apply_torque_last)
+        apply_torque = self.hca_mitigation.update(apply_torque, self.apply_torque_last, CS.out.steeringPressed)
         hca_enabled = apply_torque != 0
         self.apply_torque_last = apply_torque
         can_sends.append(self.CCS.create_steering_control(self.packer_pt, self.CAN.pt, apply_torque, hca_enabled))

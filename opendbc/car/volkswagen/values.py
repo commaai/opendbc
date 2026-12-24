@@ -63,6 +63,12 @@ class CarControllerParams:
 
   STEER_TIME_STUCK_TORQUE = 1.9            # EPS limits same torque to 6 seconds, reset timer 3x within that period
 
+  # EPS limits uninterrupted HCA steering to 360 seconds, and only resets that timer after HCA is off for over 1 second
+  STEER_TIME_RESET_MIN = 120               # Seconds on the EPS timer before looking for a reset opportunity
+  STEER_TIME_RESET_LOW_TORQUE = 30         # Reset opportunity requires output torque at or below 0.30 Nm...
+  STEER_TIME_RESET_STABLE = 1.0            # ...continuously for this many seconds, without driver steering input
+  STEER_TIME_RESET_HOLD = 1.05             # Seconds to hold HCA off with zero torque to reset the EPS timer
+
   DEFAULT_MIN_STEER_SPEED = 0.4            # m/s, newer EPS racks fault below this speed, don't show a low speed alert
 
   ACCEL_MAX = 2.0                          # 2.0 m/s^2 max acceleration

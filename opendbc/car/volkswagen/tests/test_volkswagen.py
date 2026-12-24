@@ -29,6 +29,85 @@ class TestVolkswagenHCAMitigation(unittest.TestCase):
         expected_torque = actuator_value - (1, -1)[actuator_value < 0] if should_nudge else actuator_value
         assert hca_mitigation.update(actuator_value, actuator_value) == expected_torque, f"{frame=}"
 
+  STEER_DT = DT_CTRL * CCP.STEER_STEP
+  RESET_MIN_FRAMES = round(CCP.STEER_TIME_RESET_MIN / STEER_DT)
+  RESET_STABLE_FRAMES = round(CCP.STEER_TIME_RESET_STABLE / STEER_DT)
+  LOW = CCP.STEER_TIME_RESET_LOW_TORQUE
+  HIGH = CCP.STEER_TIME_RESET_LOW_TORQUE + 10
+
+  @staticmethod
+  def _steer(hca_mitigation, torques, steering_pressed=False):
+    """Feed a torque sequence, alternating by 1 to stay clear of the same-torque nudge. Returns outputs."""
+    out, last = [], 0
+    for i, torque in enumerate(torques):
+      torque = torque - (i % 2) if torque > 0 else torque
+      last = hca_mitigation.update(torque, last, steering_pressed)
+      out.append(last)
+    return out
+
+  def test_timer_reset_not_before_min_time(self):
+    hca_mitigation = HCAMitigation(CCP, timer_reset=True)
+    out = self._steer(hca_mitigation, [self.LOW] * self.RESET_MIN_FRAMES)
+    assert 0 not in out
+
+  def test_timer_reset_entry_and_hold(self):
+    """After the minimum time, low torque for the stable period cuts HCA for just over one second, once."""
+    hca_mitigation = HCAMitigation(CCP, timer_reset=True)
+    assert 0 not in self._steer(hca_mitigation, [self.HIGH] * (self.RESET_MIN_FRAMES + 1))
+
+    # not yet stable for long enough
+    assert 0 not in self._steer(hca_mitigation, [self.LOW] * (self.RESET_STABLE_FRAMES - 1))
+    out = self._steer(hca_mitigation, [self.LOW] * 200)
+    hold_frames = out.count(0)
+    assert out[:hold_frames] == [0] * hold_frames, "HCA cutoff must be immediate and contiguous"
+    assert 1.0 < hold_frames * self.STEER_DT <= 1.05 + self.STEER_DT
+    assert 0 not in out[hold_frames:], "timer was reset, no further cutoff expected"
+
+    # timer starts over: no new reset until the minimum time has passed again
+    assert 0 not in self._steer(hca_mitigation, [self.LOW] * (self.RESET_MIN_FRAMES - 200))
+
+  def test_timer_reset_blocked(self):
+    """No reset while torque is above the threshold or the driver is steering, and both restart the stable period."""
+    hca_mitigation = HCAMitigation(CCP, timer_reset=True)
+    assert 0 not in self._steer(hca_mitigation, [self.HIGH] * (self.RESET_MIN_FRAMES + 500))
+    assert 0 not in self._steer(hca_mitigation, [self.LOW] * 500, steering_pressed=True)
+    assert 0 not in self._steer(hca_mitigation, [self.LOW] * (self.RESET_STABLE_FRAMES - 1))
+    assert 0 not in self._steer(hca_mitigation, [self.HIGH])
+    assert 0 not in self._steer(hca_mitigation, [self.LOW] * (self.RESET_STABLE_FRAMES - 1))
+    assert self._steer(hca_mitigation, [self.LOW]) == [0]
+
+  def test_timer_reset_hold_ignores_inputs(self):
+    """Once started, the cutoff is held for the full duration regardless of requested torque or driver input."""
+    hca_mitigation = HCAMitigation(CCP, timer_reset=True)
+    self._steer(hca_mitigation, [self.HIGH] * (self.RESET_MIN_FRAMES + 1))
+    out = self._steer(hca_mitigation, [self.LOW] * self.RESET_STABLE_FRAMES)
+    assert out[-1] == 0 and 0 not in out[:-1]
+    out += self._steer(hca_mitigation, [CCP.STEER_MAX] * 200, steering_pressed=True)
+    hold = out[self.RESET_STABLE_FRAMES - 1:]
+    assert 1.0 < hold.count(0) * self.STEER_DT <= 1.05 + self.STEER_DT
+    assert hold[:hold.count(0)] == [0] * hold.count(0)
+
+  def test_timer_brief_interruption_does_not_reset(self):
+    """HCA off for a second or less doesn't reset the EPS timer, but longer does."""
+    hca_mitigation = HCAMitigation(CCP, timer_reset=True)
+    one_second = round(1.0 / self.STEER_DT)
+    self._steer(hca_mitigation, [self.HIGH] * self.RESET_MIN_FRAMES)
+    self._steer(hca_mitigation, [0] * one_second, steering_pressed=True)
+    self._steer(hca_mitigation, [self.HIGH])
+    self._steer(hca_mitigation, [self.LOW] * (self.RESET_STABLE_FRAMES - 1))
+    assert self._steer(hca_mitigation, [self.LOW]) == [0], "timer should have kept running"
+
+    hca_mitigation = HCAMitigation(CCP, timer_reset=True)
+    self._steer(hca_mitigation, [self.HIGH] * self.RESET_MIN_FRAMES)
+    self._steer(hca_mitigation, [0] * (one_second + 3), steering_pressed=True)
+    assert 0 not in self._steer(hca_mitigation, [self.LOW] * 500), "timer should have been reset"
+
+  def test_timer_reset_disabled_by_default(self):
+    """Platforms that don't opt in never get a forced HCA cutoff."""
+    hca_mitigation = HCAMitigation(CCP)
+    assert 0 not in self._steer(hca_mitigation, [self.LOW] * (self.RESET_MIN_FRAMES * 4))
+
+
 class TestVolkswagenPlatformConfigs(unittest.TestCase):
   def test_spare_part_fw_pattern(self):
     # Relied on for determining if a FW is likely VW
