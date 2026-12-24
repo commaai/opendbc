@@ -2,7 +2,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.mazda.values import DBC, LKAS_LIMITS
+from opendbc.car.mazda.values import CAR, DBC, LKAS_LIMITS
 
 ButtonType = structs.CarState.ButtonEvent.Type
 
@@ -108,6 +108,9 @@ class CarState(CarStateBase):
     self.cam_lkas = cp_cam.vl["CAM_LKAS"]
     self.cam_laneinfo = cp_cam.vl["CAM_LANEINFO"]
     ret.steerFaultPermanent = cp_cam.vl["CAM_LKAS"]["ERR_BIT_1"] == 1
+    # on MAZDA_CX9, CAM_PEDESTRIAN comes from the car side (bus 0) instead of the camera
+    if self.CP.carFingerprint != CAR.MAZDA_CX9:
+      ret.stockFcw = cp_cam.vl["CAM_PEDESTRIAN"]["BRAKE_WARNING"] == 1
 
     # cruise control button events: distance, inc, and dec
     prev_distance_button = self.distance_button
