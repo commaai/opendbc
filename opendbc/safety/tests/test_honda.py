@@ -481,9 +481,11 @@ class TestHondaBoschRadarlessSafetyBase(TestHondaBoschSafetyBase):
       self._tx(self._send_steer_msg(0))  # any message updates the safety time
       self.assertEqual(fwd_bus, self.safety.safety_fwd_hook(0, 0x296))
 
-    # and never when disengaged
+    # only that message, only towards the camera, and never when disengaged
     self.assertTrue(self._tx(self._button_msg(Btn.NONE, bus=self.BUTTONS_BUS)))
     self.assertEqual(-1, self.safety.safety_fwd_hook(0, 0x296))
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x295))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, 0x296))
     self.safety.set_controls_allowed(False)
     self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x296))
 
