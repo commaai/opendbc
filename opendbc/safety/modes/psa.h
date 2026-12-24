@@ -5,10 +5,10 @@
 
 #define PSA_STEERING              757U  // RX from XXX, driver torque
 #define PSA_STEERING_ALT          773U  // RX from EPS, steering angle
-#define PSA_DYN_CMM               520U  // RX from CMM, gas pedal
 #define PSA_HS2_DYN_ABR_38D       909U  // RX from UC_FREIN, speed
 #define PSA_HS2_DAT_MDD_CMD_452   1106U  // RX from BSI, cruise state
 #define PSA_DAT_BSI               1042U  // RX from BSI, brake
+#define PSA_DRIVER                1390U  // RX from XXX, gas pedal
 #define PSA_LANE_KEEP_ASSIST      1010U  // TX from OP,  EPS
 
 // CAN bus
@@ -21,7 +21,8 @@
   {.msg = {{PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS, 8, 25U, .max_counter = 15U}, { 0 }, { 0 }}},  /* speed */ \
   {.msg = {{PSA_STEERING_ALT, (angle_bus), 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* steering angle */ \
   {.msg = {{PSA_STEERING, PSA_MAIN_BUS, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* driver torque */ \
-  {.msg = {{PSA_DYN_CMM, PSA_MAIN_BUS, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* gas pedal */ \
+  {.msg = {{PSA_DRIVER, PSA_CAM_BUS, 6, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},  /* gas pedal, length varies by car */ \
+           {PSA_DRIVER, PSA_CAM_BUS, 7, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}}, \
   {.msg = {{PSA_DAT_BSI, PSA_CAM_BUS, 8, 20U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* brake */
 
 static uint8_t psa_get_counter(const CANPacket_t *msg) {
@@ -72,9 +73,6 @@ static bool psa_get_quality_flag_valid(const CANPacket_t *msg) {
 }
 
 static void psa_rx_hook(const CANPacket_t *msg) {
-  if (msg_matches(msg, PSA_DYN_CMM, PSA_MAIN_BUS)) {
-    safety.gas_pressed = msg->data[3] > 0U;  // P002_Com_rAPP
-  }
   if (msg->addr == PSA_STEERING_ALT) {
     int angle_meas_new = to_signed(GET_BYTES_BE(msg, 0, 2), 16);  // ANGLE
     update_sample(&safety.angle_meas, angle_meas_new);
@@ -91,6 +89,9 @@ static void psa_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, PSA_DAT_BSI, PSA_CAM_BUS)) {
     safety.brake_pressed = GET_BIT(msg, 5U);  // P013_MainBrake
+  }
+  if (msg_matches(msg, PSA_DRIVER, PSA_CAM_BUS)) {
+    safety.gas_pressed = msg->data[3] > 0U;  // GAS_PEDAL
   }
 }
 
