@@ -473,11 +473,19 @@ class TestHondaBoschRadarlessSafetyBase(TestHondaBoschSafetyBase):
   RELAY_MALFUNCTION_ADDRS = {0: (0xE4, 0x33D)}  # STEERING_CONTROL
 
   def test_buttons_fwd(self):
-    # SCM_BUTTONS (0x296) forwards only when disengaged
+    # stock SCM_BUTTONS (0x296) is blocked until 120 ms after openpilot last sent it
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._button_msg(Btn.NONE, bus=self.BUTTONS_BUS)))
+    for elapsed, fwd_bus in ((0, -1), (119999, -1), (120000, 2)):
+      self.safety.set_timer(elapsed)
+      self._tx(self._send_steer_msg(0))  # any message updates the safety time
+      self.assertEqual(fwd_bus, self.safety.safety_fwd_hook(0, 0x296))
+
+    # and never when disengaged
+    self.assertTrue(self._tx(self._button_msg(Btn.NONE, bus=self.BUTTONS_BUS)))
+    self.assertEqual(-1, self.safety.safety_fwd_hook(0, 0x296))
     self.safety.set_controls_allowed(False)
     self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x296))
-    self.safety.set_controls_allowed(True)
-    self.assertEqual(-1, self.safety.safety_fwd_hook(0, 0x296))
 
 
 class TestHondaBoschRadarlessSafety(HondaPcmEnableBase, TestHondaBoschRadarlessSafetyBase):
