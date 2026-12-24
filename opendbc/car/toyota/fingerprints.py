@@ -1867,6 +1867,23 @@ FW_VERSIONS = {
       b'\x028646FV201000\x00\x00\x00\x008646G2601400\x00\x00\x00\x00',
     ],
   },
+  CAR.TOYOTA_GR_YARIS: {
+    (Ecu.engine, 0x700, None): [
+      b'\x028A2205204200\x00\x00\x00\x008A2305204400\x00\x00\x00\x00',
+    ],
+    (Ecu.eps, 0x7a1, None): [
+      b'\x018965B5237100\x00\x00\x00\x00',
+    ],
+    (Ecu.abs, 0x7b0, None): [
+      b'\x01F152652E3100\x00\x00\x00\x00',
+    ],
+    (Ecu.fwdCamera, 0x750, 0x6d): [
+      b'\x028646F0W02300\x00\x00\x00\x008646G0W02300\x00\x00\x00\x00',
+    ],
+    (Ecu.fwdRadar, 0x750, 0xf): [
+      b'\x018821F0W03300\x00\x00\x00\x00',
+    ],
+  },
   CAR.TOYOTA_YARIS: {
     (Ecu.engine, 0x700, None): [
       b'\x0189663K015300\x00\x00\x00\x00',
