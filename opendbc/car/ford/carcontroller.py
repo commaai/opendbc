@@ -3,7 +3,7 @@ import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
-from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
+from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR, FORD_EV_CARS
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -25,7 +25,11 @@ def anti_overshoot(apply_curvature, apply_curvature_last, v_ego):
   return float(np.interp(v_ego, [5, 10], [apply_curvature, output_curvature]))
 
 
-def apply_creep_compensation(accel: float, v_ego: float) -> float:
+def apply_creep_compensation(accel: float, v_ego: float, car_fingerprint: str | None = None, *,
+                             standstill: bool = False, stopping: bool = False) -> float:
+  # Single-speed Ford EVs have no torque-converter idle creep; only apply hold bias when stopped and stopping.
+  if car_fingerprint in FORD_EV_CARS and not (standstill and stopping):
+    return float(accel)
   creep_accel = np.interp(v_ego, [1., 3.], [0.6, 0.])
   creep_accel = np.interp(accel, [0., 0.2], [creep_accel, 0.])
   accel -= creep_accel
@@ -42,6 +46,7 @@ class CarController(CarControllerBase):
     self.anti_overshoot_curvature_last = 0
     self.accel = 0.0
     self.gas = 0.0
+    self.precharge_request = False
     self.brake_request = False
     self.main_on_last = False
     self.lkas_enabled_last = False
@@ -115,11 +120,11 @@ class CarController(CarControllerBase):
       accel = actuators.accel
       gas = accel
 
+      stopping = CC.actuators.longControlState == LongCtrlState.stopping
       if CC.longActive:
-        # Compensate for engine creep at low speed.
-        # Either the ABS does not account for engine creep, or the correction is very slow
-        # TODO: verify this applies to EV/hybrid
-        accel = apply_creep_compensation(accel, CS.out.vEgo)
+        # Compensate for engine creep at low speed (skipped on rolling/launching single-speed EVs).
+        accel = apply_creep_compensation(accel, CS.out.vEgo, self.CP.carFingerprint,
+                                         standstill=CS.out.standstill, stopping=stopping)
 
         # The stock system has been seen rate limiting the brake accel to 5 m/s^3,
         # however even 3.5 m/s^3 causes some overshoot with a step response.
@@ -138,14 +143,39 @@ class CarController(CarControllerBase):
         accel_due_to_pitch = math.sin(CC.orientationNED[1]) * ACCELERATION_DUE_TO_GRAVITY
 
       accel_pitch_compensated = accel + accel_due_to_pitch
-      if accel_pitch_compensated > 0.3 or not CC.longActive:
-        self.brake_request = False
-      elif accel_pitch_compensated < 0.0:
-        self.brake_request = True
+      if self.CP.carFingerprint in FORD_EV_CARS:
+        # Ford EVs deliver smooth motor regen through ~-0.45 m/s^2; keep hydraulic precharge/brakes
+        # disengaged across the regen band and blend friction braking only below -0.42/-0.50 m/s^2
+        # or while holding a standstill stop.
+        standstill_hold = stopping and (CS.out.standstill or CS.out.vEgo < 0.3)
+        ev_mid_stop_hold = stopping and self.brake_request
+        if not CC.longActive:
+          self.precharge_request = False
+          self.brake_request = False
+        elif not standstill_hold and not ev_mid_stop_hold and accel_pitch_compensated > -0.15:
+          self.precharge_request = False
+          self.brake_request = False
+        else:
+          if standstill_hold or accel_pitch_compensated < -0.42:
+            self.precharge_request = True
+          if standstill_hold or accel_pitch_compensated < -0.50:
+            self.brake_request = True
+        if standstill_hold:
+          gas = CarControllerParams.INACTIVE_GAS
+        acc_stopping = standstill_hold
+        precharge = self.precharge_request
+      else:
+        if accel_pitch_compensated > 0.3 or not CC.longActive:
+          self.brake_request = False
+        elif accel_pitch_compensated < 0.0:
+          self.brake_request = True
+        self.precharge_request = self.brake_request
+        acc_stopping = stopping
+        precharge = self.precharge_request
 
-      stopping = CC.actuators.longControlState == LongCtrlState.stopping
       # TODO: look into using the actuators packet to send the desired speed
-      can_sends.append(fordcan.create_acc_msg(self.packer, self.CAN, CC.longActive, gas, accel, stopping, self.brake_request, v_ego_kph=V_CRUISE_MAX))
+      can_sends.append(fordcan.create_acc_msg(self.packer, self.CAN, CC.longActive, gas, accel, acc_stopping,
+                                              self.brake_request, v_ego_kph=V_CRUISE_MAX, precharge_request=precharge))
 
       self.accel = accel
       self.gas = gas
