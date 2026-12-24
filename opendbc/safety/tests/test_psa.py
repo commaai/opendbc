@@ -103,6 +103,12 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
             self.safety.set_desired_angle_last(sign * last)
             self.assertEqual(not over, self._tx(self._angle_cmd_msg(sign * (limit + over) / self.DEG_TO_CAN, True)))
 
+  def test_torque_factor(self):
+    self.safety.set_controls_allowed(False)
+    for torque_factor in range(101):
+      values = {"TORQUE_FACTOR": torque_factor}
+      self.assertEqual(torque_factor == 0, self._tx(self.packer.make_can_msg_safety("LANE_KEEP_ASSIST", self.MAIN_BUS, values)))
+
 
 class TestPsaIgnition(common.CanIgnitionSafetyTest):
   IGNITION_VALUES = range(4)
