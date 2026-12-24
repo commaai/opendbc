@@ -4,7 +4,7 @@ from opendbc.car.volkswagen.mqbcan import (volkswagen_mqb_meb_checksum, xor_chec
 # TODO: Parameterize the hca control type (5 vs 7) and consolidate with MQB (and PQ?)
 def create_steering_control(packer, bus, apply_steer, lkas_enabled):
   values = {
-    "HCA_01_Status_HCA": 7 if lkas_enabled else 3,
+    "HCA_01_Status_HCA": 5 if lkas_enabled else 3,
     "HCA_01_LM_Offset": abs(apply_steer),
     "HCA_01_LM_OffSign": 1 if apply_steer < 0 else 0,
     "HCA_01_Vib_Freq": 18,
