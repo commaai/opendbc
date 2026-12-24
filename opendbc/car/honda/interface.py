@@ -206,6 +206,7 @@ class CarInterface(CarInterfaceBase):
 
     ret.steerLimitTimer = 0.8
     ret.radarDelay = 0.1
+    ret.pcmCruiseDisableWarning = True
 
     return ret
 

@@ -8,6 +8,7 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.interfaces import CarInterfaceBase
 
 SteerControlType = structs.CarParams.SteerControlType
+ManualStandstillResume = structs.CarParams.ManualStandstillResume
 
 
 class CarInterface(CarInterfaceBase):
@@ -106,6 +107,8 @@ class CarInterface(CarInterfaceBase):
                                         bool(ret.flags & ToyotaFlags.DISABLE_RADAR.value))
 
     ret.autoResumeSng = ret.openpilotLongitudinalControl
+    if ret.openpilotLongitudinalControl:
+      ret.manualStandstillResume = ManualStandstillResume.always if (ret.flags & ToyotaFlags.HYBRID) else ManualStandstillResume.whenMoving
 
     if not ret.openpilotLongitudinalControl:
       ret.safetyConfigs[0].safetyParam |= ToyotaSafetyFlags.STOCK_LONGITUDINAL.value
