@@ -19,7 +19,7 @@ class CarInterface(CarInterfaceBase):
     if candidate == CAR.PSA_PEUGEOT_508:
       ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.ANGLE_CAM_BUS.value
 
-    ret.dashcamOnly = True
+    ret.dashcamOnly = False
 
     ret.steerActuatorDelay = 0.3
     ret.steerLimitTimer = 0.1
