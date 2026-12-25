@@ -89,7 +89,8 @@ def load(path):
 
 def __getattr__(name):
   if name == "libsafety":
-    load(_build_libsafety())
+    # test.sh builds it once for all its test processes
+    load(os.environ.get("LIBSAFETY_PATH") or _build_libsafety())
     return libsafety
   raise AttributeError(name)
 

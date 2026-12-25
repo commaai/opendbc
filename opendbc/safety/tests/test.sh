@@ -6,15 +6,16 @@ cd $DIR
 
 source ../../../setup.sh
 
-# TODO: get UBSan and coverage without running the tests twice.
-# Run UBSan separately so its checks do not count as coverage branches.
-SAFETY_COVERAGE=0 python -m unittest discover -s .
-
 # reset coverage data, including metadata from previous builds
 rm -f ./libsafety/*.gcda ./libsafety/*.gcno
 
-# run safety tests and generate coverage data
-SAFETY_COVERAGE=1 python -m unittest discover -s .
+# Run UBSan separately so its checks do not count as coverage branches.
+for coverage in 0 1; do
+  export SAFETY_COVERAGE=$coverage
+  # one build for all the test processes, since coverage data only merges within a build
+  export LIBSAFETY_PATH="$(python -c "from opendbc.safety.tests.libsafety import libsafety_py; print(libsafety_py._build_libsafety())")"
+  printf '%s\n' test_*.py | xargs -P "$(getconf _NPROCESSORS_ONLN)" -n 1 python -m unittest
+done
 
 # NOTE: we accept that these tools will have slight differences,
 # and in return, we get to use the stock toolchain instead of
