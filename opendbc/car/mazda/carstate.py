@@ -102,7 +102,7 @@ class CarState(CarStateBase):
 
     self.acc_active_last = ret.cruiseState.enabled
 
-    self.crz_btns_counter = cp.vl["CRZ_BTNS"]["CTR"]
+    self.crz_btns_counter = cp.vl["CRZ_BTNS"]["COUNTER"]
 
     # camera signals
     self.cam_lkas = cp_cam.vl["CAM_LKAS"]

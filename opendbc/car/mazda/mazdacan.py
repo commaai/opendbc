@@ -122,7 +122,15 @@ def create_button_cmd(packer, CP, counter, button):
       "BIT1": 1,
       "BIT2": 1,
       "BIT3": 1,
-      "CTR": (counter + 1) % 16,
+      "COUNTER": (counter + 1) % 16,
     }
 
     return packer.make_can_msg("CRZ_BTNS", 0, values)
+
+
+def mazda_checksum(address: int, sig, d: bytearray) -> int:
+  # ENGINE_DATA: 0x93 minus the bytes of RPM (13 bits), SPEED and PEDAL_GAS (10 bits)
+  rpm = ((d[0] << 8) | d[1]) >> 3
+  speed = (d[2] << 8) | d[3]
+  gas = (d[4] << 2) | (d[5] >> 6)
+  return (0x93 - sum((v >> 8) + (v & 0xFF) for v in (rpm, speed, gas))) & 0xFF
