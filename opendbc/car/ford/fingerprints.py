@@ -103,6 +103,7 @@ FW_VERSIONS: OfflineFwVersions = {
     ],
     (Ecu.fwdCamera, 0x706, None): [
       b'ML3T-14H102-ABT\x00\x00\x00\x00\x00\x00\x00\x00\x00',
+      b'RJ6T-14H102-BAE\x00\x00\x00\x00\x00\x00\x00\x00\x00',
     ],
   },
   CAR.FORD_F_150_MK14: {
