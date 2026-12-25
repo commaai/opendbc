@@ -3,6 +3,27 @@
 
 #include "opendbc/safety/declarations.h"
 
+static uint8_t tesla_hw1_get_counter(const CANPacket_t *msg) {
+  uint8_t cnt = 0U;
+  if (msg->addr == 0x108U) {
+    // Signal: DI_torque1Counter
+    cnt = (msg->data[1] >> 5) & 0x07U;
+  }
+  if (msg->addr == 0x118U) {
+    // Signal: DI_torque2Counter
+    cnt = msg->data[4] & 0x0FU;
+  }
+  if (msg->addr == 0x155U) {
+    // Signal: ESP_BCounter
+    cnt = (msg->data[7] >> 3) & 0x0FU;
+  }
+  if (msg->addr == 0x368U) {
+    // Signal: DI_stateCounter
+    cnt = msg->data[5] >> 4;
+  }
+  return cnt;
+}
+
 static uint8_t tesla_get_counter(const CANPacket_t *msg) {
   // default: 0x257, 0x118, 0x145, 0x286, 0x311
   // Signal: DI_speedCounter, DI_systemStatusCounter, ESP_statusCounter, DI_locStatusCounter, UI_warningCounter
@@ -23,6 +44,10 @@ static uint8_t tesla_get_counter(const CANPacket_t *msg) {
     // Signal: EPAS3S_sysStatusCounter
     cnt = msg->data[6] & 0x0FU;
   }
+  // HW1 has different msgs at some of these addresses. Its 0x2b9, 0x370 and 0x488 share the Model 3/Y layout
+  if (safety_setup.tesla_hw1 && ((msg->addr == 0x108U) || (msg->addr == 0x118U) || (msg->addr == 0x155U) || (msg->addr == 0x368U))) {
+    cnt = tesla_hw1_get_counter(msg);
+  }
   return cnt;
 }
 
@@ -38,6 +63,21 @@ static uint32_t tesla_get_checksum_byte(const uint32_t addr) {
     // Signal: DAS_steeringControlChecksum
     checksum_byte = 3U;
   }
+  // HW1 has different msgs at some of these addresses
+  if (safety_setup.tesla_hw1) {
+    if (addr == 0x155U) {
+      // Signal: ESP_BChecksum
+      checksum_byte = 4U;
+    }
+    if ((addr == 0x108U) || (addr == 0x368U)) {
+      // Signal: DI_torque1Checksum, DI_stateChecksum
+      checksum_byte = 7U;
+    }
+    if (addr == 0x118U) {
+      // Signal: DI_torque2Checksum
+      checksum_byte = 5U;
+    }
+  }
   return checksum_byte;
 }
 
@@ -48,10 +88,27 @@ static uint32_t tesla_get_checksum(const CANPacket_t *msg) {
 static uint32_t tesla_compute_checksum(const CANPacket_t *msg) {
   uint32_t checksum_byte = tesla_get_checksum_byte(msg->addr);
   uint8_t chksum = (uint8_t)((msg->addr & 0xFFU) + ((msg->addr >> 8) & 0xFFU));
-  uint32_t len = GET_LEN(msg);
-  for (uint32_t i = 0U; i < len; i++) {
-    if (i != checksum_byte) {
-      chksum += msg->data[i];
+  if (safety_setup.tesla_hw1 && (msg->addr == 0x155U)) {
+    // HW1 ESP_B only covers its speed signal group: ESP_vehicleSpeed, ESP_vehicleSpeedQF and ESP_BCounter
+    uint32_t counter = ((uint32_t)msg->data[7] >> 3) & 0x0FU;
+    uint32_t speed_qf = (uint32_t)msg->data[7] & 0x03U;
+    uint32_t group_sum = (uint32_t)msg->data[5] + (uint32_t)msg->data[6] + (counter << 4) + (speed_qf << 2);
+    chksum = (uint8_t)(~group_sum & 0xFFU);
+  } else {
+    if (safety_setup.tesla_hw1) {
+      // HW1 drive inverter messages add a constant per message
+      if ((msg->addr == 0x108U) || (msg->addr == 0x118U)) {
+        chksum += 0xFEU;  // DI_torque1, DI_torque2
+      }
+      if (msg->addr == 0x368U) {
+        chksum += 0xEDU;  // DI_state
+      }
+    }
+    uint32_t len = GET_LEN(msg);
+    for (uint32_t i = 0U; i < len; i++) {
+      if (i != checksum_byte) {
+        chksum += msg->data[i];
+      }
     }
   }
   return chksum;
@@ -66,6 +123,10 @@ static bool tesla_get_quality_flag_valid(const CANPacket_t *msg) {
     uint8_t user_brake_status = (msg->data[3] >> 5) & 0x03U;
     valid = (user_brake_status != 0U) && (user_brake_status != 3U);  // ESP_driverBrakeApply=NotInit_orOff, Faulty_SNA
   }
+  if (msg->addr == 0x20aU) {
+    uint8_t driver_brake_status = (msg->data[0] >> 2) & 0x03U;
+    valid = (driver_brake_status == 1U) || (driver_brake_status == 2U);  // HW1 driverBrakeStatus=NOT_APPLIED, APPLIED
+  }
   return valid;
 }
 
@@ -78,6 +139,64 @@ static void tesla_latch_rising_edge(bool now, bool *prev, bool *latched, bool en
     *latched = false;
   }
   *prev = now;
+}
+
+static uint8_t tesla_get_steer_control_type(const CANPacket_t *msg) {
+  // DAS_steeringControlType is 2 bits on HW1, 3 bits otherwise. The values used here are the same
+  return safety_setup.tesla_hw1 ? (msg->data[2] >> 6) : (msg->data[2] >> 5);
+}
+
+static void tesla_hw1_rx_hook(const CANPacket_t *msg) {
+  // Vehicle speed (DI_torque2), negative in reverse
+  if (msg_matches(msg, 0x118U, 0U)) {
+    // Vehicle speed: ((val * 0.05) - 25) MPH
+    uint32_t raw_speed = GET_BYTES_LE(msg, 2, 2) & 0xFFFU;
+    float speed = (((float)raw_speed * 0.05f) - 25.f) * MPH_TO_MS;
+    UPDATE_VEHICLE_SPEED((speed < 0.f) ? -speed : speed);
+    safety.vehicle_moving = raw_speed != 500U;  // 0 MPH
+  }
+
+  // Brake pressed (BrakeMessage). DI_brakePedal can't be used: it's also set when the car brakes for openpilot
+  if (msg_matches(msg, 0x20aU, 0U)) {
+    safety.brake_pressed = ((msg->data[0] >> 2) & 0x03U) == 2U;  // driverBrakeStatus=APPLIED
+  }
+
+  // 2nd vehicle speed (ESP_B)
+  if (msg_matches(msg, 0x155U, 0U)) {
+    // Vehicle speed: (val * 0.01) kph
+    uint32_t raw_esp_speed = GET_BYTES_BE(msg, 5, 2);
+    float esp_speed = (float)raw_esp_speed * 0.01f * KPH_TO_MS;
+    speed_mismatch_check(esp_speed);
+  }
+
+  // Gas pressed (DI_torque1)
+  if (msg_matches(msg, 0x108U, 0U)) {
+    safety.gas_pressed = msg->data[6] != 0U;  // DI_pedalPos
+  }
+
+  // Cruise state (DI_state), same values as on Model 3/Y
+  if (msg_matches(msg, 0x368U, 0U)) {
+    uint8_t cruise_state = (msg->data[1] >> 4) & 0x0FU;
+    bool cruise_engaged = (cruise_state == 2U) ||  // ENABLED
+                          (cruise_state == 3U) ||  // STANDSTILL
+                          (cruise_state == 4U) ||  // OVERRIDE
+                          (cruise_state == 6U) ||  // PRE_FAULT
+                          (cruise_state == 7U);    // PRE_CANCEL
+    cruise_engaged = cruise_engaged && !safety.tesla_autopark;
+
+    pcm_cruise_check(cruise_engaged);
+  }
+
+  // Autopark/Summon state: on HW1 the camera commands it through DAS_accState
+  if (msg_matches(msg, 0x2b9U, 2U)) {
+    uint8_t acc_state = msg->data[1] >> 4;  // DAS_accState
+    bool tesla_autopark_now = (acc_state == 5U) ||   // APC_BACKWARD
+                              (acc_state == 6U) ||   // APC_FORWARD
+                              (acc_state == 7U) ||   // APC_COMPLETE
+                              (acc_state == 11U);    // APC_SELFPARK_START
+
+    tesla_latch_rising_edge(tesla_autopark_now, &safety.tesla_autopark_prev, &safety.tesla_autopark, safety.cruise_engaged_prev);
+  }
 }
 
 static void tesla_rx_hook(const CANPacket_t *msg) {
@@ -95,8 +214,12 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     safety.steering_disengage = (hands_on_level >= 3U) || ((eac_status == 0U) && (eac_error_code == 9U));
   }
 
+  if (safety_setup.tesla_hw1) {
+    tesla_hw1_rx_hook(msg);
+  }
+
   // Vehicle speed (DI_speed)
-  if (msg_matches(msg, 0x257U, 0U)) {
+  if (!safety_setup.tesla_hw1 && msg_matches(msg, 0x257U, 0U)) {
     // Vehicle speed: ((val * 0.08) - 40) / MS_TO_KPH
     uint32_t raw_speed = GET_BYTES_LE(msg, 1, 2) >> 4;
     float speed = (((float)raw_speed * 0.08f) - 40.f) * KPH_TO_MS;
@@ -104,7 +227,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
   }
 
   // 2nd vehicle speed (ESP_B)
-  if (msg_matches(msg, 0x155U, 0U)) {
+  if (!safety_setup.tesla_hw1 && msg_matches(msg, 0x155U, 0U)) {
     // Disable controls if speeds from DI (Drive Inverter) and ESP ECUs are too far apart.
     uint32_t raw_esp_speed = (GET_BYTES_LE(msg, 5, 2) >> 2) & 0x3FFU;
     float esp_speed = (float)raw_esp_speed * 0.5f * KPH_TO_MS;
@@ -112,17 +235,17 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
   }
 
   // Gas pressed
-  if (msg_matches(msg, 0x118U, 0U)) {
+  if (!safety_setup.tesla_hw1 && msg_matches(msg, 0x118U, 0U)) {
     safety.gas_pressed = (msg->data[4] != 0U);
   }
 
   // Brake pressed
-  if (msg_matches(msg, 0x145U, 0U)) {
+  if (!safety_setup.tesla_hw1 && msg_matches(msg, 0x145U, 0U)) {
     safety.brake_pressed = ((msg->data[3] >> 5) & 0x03U) == 2U;
   }
 
   // Cruise and Autopark/Summon state
-  if (msg_matches(msg, 0x286U, 0U)) {
+  if (!safety_setup.tesla_hw1 && msg_matches(msg, 0x286U, 0U)) {
     // Autopark state
     uint8_t autopark_state = (msg->data[3] >> 1) & 0x0FU;  // DI_autoparkState
     bool tesla_autopark_now = (autopark_state == 3U) ||  // ACTIVE
@@ -143,7 +266,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     pcm_cruise_check(cruise_engaged);
   }
 
-  if (msg_matches(msg, 0x155U, 0U)) {
+  if (!safety_setup.tesla_hw1 && msg_matches(msg, 0x155U, 0U)) {
     safety.vehicle_moving = !GET_BIT(msg, 41U);  // ESP_vehicleStandstillSts
   }
 
@@ -155,7 +278,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
 
   // DAS_steeringControl
   if (msg_matches(msg, 0x488U, 2U)) {
-    uint8_t steering_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
+    uint8_t steering_control_type = tesla_get_steer_control_type(msg);  // DAS_steeringControlType
     bool tesla_stock_lkas_now = steering_control_type == 2U;  // "LANE_KEEP_ASSIST"
 
     tesla_latch_rising_edge(tesla_stock_lkas_now, &safety.tesla_stock_lkas_prev, &safety.tesla_stock_lkas, safety.controls_allowed);
@@ -176,6 +299,13 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     .wheelbase = 2.89f,
   };
 
+  // NOTE: based off TESLA_MODEL_S_HW1 to match openpilot
+  const AngleSteeringParams TESLA_HW1_STEERING_PARAMS = {
+    .slip_factor = -0.0005666493972504899f,  // calc_slip_factor(VM)
+    .steer_ratio = 14.f,
+    .wheelbase = 2.96f,
+  };
+
   const LongitudinalLimits TESLA_LONG_LIMITS = {
     .max_accel = 425,       // 2 m/s^2
     .min_accel = 288,       // -3.48 m/s^2
@@ -194,10 +324,11 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
   if (msg->addr == 0x488U) {
     // We use 1/10 deg as a unit here
     int desired_angle = from_offset(GET_BYTES_BE(msg, 0, 2) & 0x7FFFU, 16384);
-    uint8_t steer_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
+    uint8_t steer_control_type = tesla_get_steer_control_type(msg);  // DAS_steeringControlType
     bool steer_control_enabled = steer_control_type == 1U;  // ANGLE_CONTROL
 
-    if (steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, TESLA_STEERING_PARAMS)) {
+    const AngleSteeringParams steering_params = safety_setup.tesla_hw1 ? TESLA_HW1_STEERING_PARAMS : TESLA_STEERING_PARAMS;
+    if (steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, steering_params)) {
       violation = true;
     }
 
@@ -266,8 +397,8 @@ static bool tesla_fwd_hook(int bus_num, int addr) {
 
   if (bus_num == 2) {
     if (!safety.tesla_autopark) {
-      // APS_eacMonitor
-      if (addr == 0x27d) {
+      // APS_eacMonitor, not on HW1
+      if (!safety_setup.tesla_hw1 && (addr == 0x27d)) {
         block_msg = true;
       }
 
@@ -299,7 +430,19 @@ static safety_config tesla_init(uint16_t param) {
     {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},  // APS_eacMonitor
   };
 
-  SAFETY_UNUSED(param);
+  static const CanMsg TESLA_HW1_TX_MSGS[] = {
+    {0x488, 0, 4, .check_relay = true, .disable_static_blocking = true},   // DAS_steeringControl
+    {0x2b9, 0, 8, .check_relay = false},                                   // DAS_control (for cancel)
+  };
+
+  static const CanMsg TESLA_HW1_LONG_TX_MSGS[] = {
+    {0x488, 0, 4, .check_relay = true, .disable_static_blocking = true},  // DAS_steeringControl
+    {0x2b9, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_control
+  };
+
+  const uint16_t TESLA_FLAG_HW1 = 4;
+  safety_setup.tesla_hw1 = GET_FLAG(param, TESLA_FLAG_HW1);
+
 #ifdef ALLOW_DEBUG
   const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
   safety_setup.tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
@@ -321,8 +464,26 @@ static safety_config tesla_init(uint16_t param) {
     {.msg = {{0x311, 0, 7, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // UI_warning (blinkers, buckle switch & doors)
   };
 
+  static const RxCheck tesla_hw1_rx_checks[] = {
+    {.msg = {{0x2b9, 2, 8, 25U, .max_counter = 7U, .ignore_quality_flag = true}, { 0 }, { 0 }}},    // DAS_control
+    {.msg = {{0x488, 2, 4, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DAS_steeringControl
+    {.msg = {{0x118, 0, 6, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DI_torque2 (speed in MPH)
+    {.msg = {{0x20a, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},    // BrakeMessage (brakes), no checksum or counter
+    // ESP_vehicleSpeedQF's values are unknown
+    {.msg = {{0x155, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // ESP_B (2nd speed in kph)
+    {.msg = {{0x370, 0, 8, 25U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // EPAS_sysStatus (steering angle)
+    {.msg = {{0x108, 0, 8, 100U, .max_counter = 7U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DI_torque1 (gas pedal)
+    {.msg = {{0x368, 0, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DI_state (acc state)
+  };
+
   safety_config ret;
-  if (safety_setup.tesla_longitudinal) {
+  if (safety_setup.tesla_hw1) {
+    if (safety_setup.tesla_longitudinal) {
+      ret = BUILD_SAFETY_CFG(tesla_hw1_rx_checks, TESLA_HW1_LONG_TX_MSGS);
+    } else {
+      ret = BUILD_SAFETY_CFG(tesla_hw1_rx_checks, TESLA_HW1_TX_MSGS);
+    }
+  } else if (safety_setup.tesla_longitudinal) {
     ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_LONG_TX_MSGS);
   } else {
     ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_TX_MSGS);
