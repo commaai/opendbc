@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 import enum
 import unittest
+import numpy as np
 
-from opendbc.car.subaru.values import SubaruSafetyFlags
+from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
+from opendbc.car.subaru.carcontroller import get_safety_CP
+from opendbc.car.subaru.values import CarControllerParams, SubaruSafetyFlags
 from opendbc.car.structs import CarParams
+from opendbc.car.vehicle_model import VehicleModel
 import opendbc.safety.tests.common as common
 from functools import partial
 
@@ -15,6 +19,7 @@ class SubaruMsg(enum.IntEnum):
   Steering_Torque   = 0x119
   Wheel_Speeds      = 0x13a
   ES_LKAS           = 0x122
+  ES_LKAS_ANGLE     = 0x124
   ES_Distance       = 0x221
   ES_DashStatus     = 0x321
   ES_LKAS_State     = 0x322
@@ -60,7 +65,7 @@ class TestSubaruSafetyBase(common.CarSafetyTest):
     return self.packer.make_can_msg_safety("Steering_Torque", 0, values)
 
   def _speed_msg(self, speed):
-    values = {s: speed for s in ["FR", "FL", "RR", "RL"]}
+    values = {s: speed * 3.6 for s in ["FR", "FL", "RR", "RL"]}
     return self.packer.make_can_msg_safety("Wheel_Speeds", self.ALT_MAIN_BUS, values)
 
   def _user_brake_msg(self, brake):
@@ -118,6 +123,71 @@ class TestSubaruGen2TorqueStockLongitudinalSafety(TestSubaruStockLongitudinalSaf
   SAFETY_PARAM = SubaruSafetyFlags.GEN2
 
   TX_MSGS = lkas_tx_msgs(SUBARU_ALT_BUS)
+
+
+class TestSubaruAngleSafetyBase(TestSubaruSafetyBase, common.AngleSteeringSafetyTest):
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State,
+                                               SubaruMsg.ES_Infotainment)}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: list(RELAY_MALFUNCTION_ADDRS[SUBARU_MAIN_BUS])}
+  TX_MSGS = [[addr, SUBARU_MAIN_BUS] for addr in RELAY_MALFUNCTION_ADDRS[SUBARU_MAIN_BUS]]
+
+  ES_STATUS_BUS = SUBARU_CAM_BUS
+
+  STEER_ANGLE_MAX = 190
+  DEG_TO_CAN = 100
+
+  LATERAL_FREQUENCY = 50  # Hz
+
+  cnt_angle_cmd = 0
+
+  def setUp(self):
+    super().setUp()
+    cp = get_safety_CP()
+    self.VM = VehicleModel(cp)
+    self.limits = CarControllerParams(cp)
+
+  def _get_steer_cmd_angle_max(self, speed):
+    return get_max_angle_vm(max(speed, 1), self.VM, self.limits)
+
+  def _angle_cmd_msg(self, angle, enabled, increment_timer=True):
+    if increment_timer:
+      self.safety.set_timer(self.cnt_angle_cmd * int(1e6 / self.LATERAL_FREQUENCY))
+      self.__class__.cnt_angle_cmd += 1
+    values = {"LKAS_Output": angle, "LKAS_Request": enabled}
+    return self.packer.make_can_msg_safety("ES_LKAS_ANGLE", SUBARU_MAIN_BUS, values)
+
+  def _angle_meas_msg(self, angle):
+    values = {"Steering_Angle": angle}
+    return self.packer.make_can_msg_safety("Steering_2", SUBARU_MAIN_BUS, values)
+
+  def _pcm_status_msg(self, enable):
+    values = {"Cruise_Activated": enable}
+    return self.packer.make_can_msg_safety("ES_Status", self.ES_STATUS_BUS, values)
+
+  def test_angle_cmd_when_enabled(self):
+    # max angle, lateral accel and jerk limits, safety allows one CAN unit of tolerance on the last two
+    for speed in np.linspace(1, 40, 100):
+      self._reset_speed_measurement(speed + 1)
+      speed = max(self.safety.get_vehicle_speed_min() - 1, 1)  # safety fudges the speed
+      max_angle = min(int(get_max_angle_vm(speed, self.VM, self.limits) * self.DEG_TO_CAN + 1), self.STEER_ANGLE_MAX * self.DEG_TO_CAN)
+      max_delta = int(get_max_angle_delta_vm(speed, self.VM, self.limits) * self.DEG_TO_CAN + 1)
+
+      for last, limit in ((max_angle, max_angle), (0, max_delta)):
+        for sign in (-1, 1):
+          for over in (0, 1):
+            self.safety.set_controls_allowed(True)
+            self.safety.set_desired_angle_last(sign * last)
+            self.assertEqual(not over, self._tx(self._angle_cmd_msg(sign * (limit + over) / self.DEG_TO_CAN, True)))
+
+
+class TestSubaruGen1AngleSafety(TestSubaruAngleSafetyBase):
+  SAFETY_PARAM = SubaruSafetyFlags.LKAS_ANGLE
+
+
+class TestSubaruGen2AngleSafety(TestSubaruAngleSafetyBase):
+  ALT_MAIN_BUS = SUBARU_ALT_BUS
+  ES_STATUS_BUS = SUBARU_ALT_BUS
+  SAFETY_PARAM = SubaruSafetyFlags.GEN2 | SubaruSafetyFlags.LKAS_ANGLE
 
 
 if __name__ == "__main__":

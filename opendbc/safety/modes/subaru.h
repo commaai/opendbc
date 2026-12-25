@@ -24,16 +24,20 @@
 #define MSG_SUBARU_CruiseControl         0x240U
 #define MSG_SUBARU_Throttle              0x40U
 #define MSG_SUBARU_Steering_Torque       0x119U
+#define MSG_SUBARU_Steering_2            0x11aU
 #define MSG_SUBARU_Wheel_Speeds          0x13aU
 
 #define MSG_SUBARU_ES_LKAS               0x122U
+#define MSG_SUBARU_ES_LKAS_ANGLE         0x124U
 #define MSG_SUBARU_ES_Distance           0x221U
+#define MSG_SUBARU_ES_Status             0x222U
 #define MSG_SUBARU_ES_DashStatus         0x321U
 #define MSG_SUBARU_ES_LKAS_State         0x322U
 #define MSG_SUBARU_ES_Infotainment       0x323U
 
 #define SUBARU_MAIN_BUS 0U
 #define SUBARU_ALT_BUS  1U
+#define SUBARU_CAM_BUS  2U
 
 #define SUBARU_BASE_TX_MSGS(alt_bus, lkas_msg) \
   {(lkas_msg),                   SUBARU_MAIN_BUS, 8, .check_relay = true},  \
@@ -44,12 +48,16 @@
 #define SUBARU_COMMON_TX_MSGS(alt_bus) \
   {MSG_SUBARU_ES_Distance, (alt_bus), 8, .check_relay = false}, \
 
-#define SUBARU_COMMON_RX_CHECKS(alt_bus)                                                                                                         \
+#define SUBARU_COMMON_RX_CHECKS(alt_bus, cruise_msg, cruise_bus)                                                                                 \
   {.msg = {{MSG_SUBARU_Throttle,        SUBARU_MAIN_BUS, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
   {.msg = {{MSG_SUBARU_Steering_Torque, SUBARU_MAIN_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{MSG_SUBARU_Wheel_Speeds,    (alt_bus),       8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{MSG_SUBARU_Brake_Status,    (alt_bus),       8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
-  {.msg = {{MSG_SUBARU_CruiseControl,   (alt_bus),       8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+  {.msg = {{(cruise_msg),               (cruise_bus),    8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
+#define SUBARU_LKAS_ANGLE_RX_CHECKS(alt_bus, cruise_bus) \
+  SUBARU_COMMON_RX_CHECKS(alt_bus, MSG_SUBARU_ES_Status, cruise_bus) \
+  {.msg = {{MSG_SUBARU_Steering_2,      SUBARU_MAIN_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 static uint32_t subaru_get_checksum(const CANPacket_t *msg) {
   return (uint8_t)msg->data[0];
@@ -76,7 +84,17 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
     update_sample(&safety.torque_driver, torque_driver_new);
   }
 
+  if (msg_matches(msg, MSG_SUBARU_Steering_2, SUBARU_MAIN_BUS)) {
+    int angle_meas_new = -1 * to_signed(GET_BYTES_LE(msg, 3, 3) & 0x1FFFFU, 17);
+    update_sample(&safety.angle_meas, angle_meas_new);
+  }
+
   // enter controls on rising edge of ACC, exit controls on ACC off
+  const unsigned int es_status_bus = safety_setup.subaru_gen2 ? SUBARU_ALT_BUS : SUBARU_CAM_BUS;
+  if (msg_matches(msg, MSG_SUBARU_ES_Status, es_status_bus)) {
+    bool cruise_engaged = GET_BIT(msg, 29U);
+    pcm_cruise_check(cruise_engaged);
+  }
   if (msg_matches(msg, MSG_SUBARU_CruiseControl, alt_main_bus)) {
     bool cruise_engaged = GET_BIT(msg, 41U);
     pcm_cruise_check(cruise_engaged);
@@ -90,6 +108,9 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
     uint32_t fl = (GET_BYTES_LE(msg, 6, 2) >> 3) & 0x1FFFU;
 
     safety.vehicle_moving = (fr | rr | rl | fl) != 0U;
+
+    uint32_t speed_sum = fr + rr + rl + fl;
+    UPDATE_VEHICLE_SPEED((float)speed_sum / 4.0f * 0.057f * KPH_TO_MS);
   }
 
   if (msg_matches(msg, MSG_SUBARU_Brake_Status, alt_main_bus)) {
@@ -117,6 +138,34 @@ static bool subaru_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
   bool violation = false;
+
+  // angle steer cmd checks
+  if (msg->addr == MSG_SUBARU_ES_LKAS_ANGLE) {
+    const AngleSteeringLimits SUBARU_ANGLE_STEERING_LIMITS = {
+      .max_angle = 19000,  // 190 deg, EPS stops following and faults above ~200
+      .angle_deg_to_can = 100.0f,
+      .frequency = 50U,
+    };
+
+    // NOTE: based off the Crosstrek 2024-2026
+    // referenced also at get_safety_CP() in carcontroller.py
+    const AngleSteeringParams SUBARU_STEERING_PARAMS = {
+      .slip_factor = -0.0006281955319491566f,  // calc_slip_factor(VM)
+      .steer_ratio = 13.0f,
+      .wheelbase = 2.67f,
+    };
+
+    int desired_angle = -1 * to_signed(GET_BYTES_LE(msg, 5, 3) & 0x1FFFFU, 17);
+    bool steer_req = GET_BIT(msg, 12U);
+
+    // the lateral accel limit is above the max angle at low speed
+    const int max_angle = SUBARU_ANGLE_STEERING_LIMITS.max_angle;
+    if (steer_req && safety_max_limit_check(desired_angle, max_angle, -max_angle)) {
+      violation = steer_angle_cmd_common_checks(true, desired_angle, steer_req, max_angle);
+    } else {
+      violation = steer_angle_cmd_checks_vm(desired_angle, steer_req, SUBARU_ANGLE_STEERING_LIMITS, SUBARU_STEERING_PARAMS);
+    }
+  }
 
   // steer cmd checks
   if (msg->addr == MSG_SUBARU_ES_LKAS) {
@@ -166,15 +215,36 @@ static safety_config subaru_init(uint16_t param) {
   safety_config ret;
   if (safety_setup.subaru_gen2) {
     static const RxCheck subaru_gen2_rx_checks[] = {
-      SUBARU_COMMON_RX_CHECKS(SUBARU_ALT_BUS)
+      SUBARU_COMMON_RX_CHECKS(SUBARU_ALT_BUS, MSG_SUBARU_CruiseControl, SUBARU_ALT_BUS)
     };
     ret = BUILD_SAFETY_CFG(subaru_gen2_rx_checks, SUBARU_GEN2_TX_MSGS);
   } else {
     static const RxCheck subaru_rx_checks[] = {
-      SUBARU_COMMON_RX_CHECKS(SUBARU_MAIN_BUS)
+      SUBARU_COMMON_RX_CHECKS(SUBARU_MAIN_BUS, MSG_SUBARU_CruiseControl, SUBARU_MAIN_BUS)
     };
     ret = BUILD_SAFETY_CFG(subaru_rx_checks, SUBARU_TX_MSGS);
   }
+
+#ifdef ALLOW_DEBUG
+  const uint16_t SUBARU_PARAM_LKAS_ANGLE = 8;
+  if (GET_FLAG(param, SUBARU_PARAM_LKAS_ANGLE)) {
+    static const CanMsg SUBARU_LKAS_ANGLE_TX_MSGS[] = {
+      SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
+    };
+
+    if (safety_setup.subaru_gen2) {
+      static const RxCheck subaru_lkas_angle_gen2_rx_checks[] = {
+        SUBARU_LKAS_ANGLE_RX_CHECKS(SUBARU_ALT_BUS, SUBARU_ALT_BUS)
+      };
+      ret = BUILD_SAFETY_CFG(subaru_lkas_angle_gen2_rx_checks, SUBARU_LKAS_ANGLE_TX_MSGS);
+    } else {
+      static const RxCheck subaru_lkas_angle_rx_checks[] = {
+        SUBARU_LKAS_ANGLE_RX_CHECKS(SUBARU_MAIN_BUS, SUBARU_CAM_BUS)
+      };
+      ret = BUILD_SAFETY_CFG(subaru_lkas_angle_rx_checks, SUBARU_LKAS_ANGLE_TX_MSGS);
+    }
+  }
+#endif
   return ret;
 }
 
