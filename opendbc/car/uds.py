@@ -422,13 +422,14 @@ class IsoTpMessage:
     self.single_frame_mode = single_frame_mode
     self.max_len = 8 if self._can_client.sub_addr is None else 7
 
-    # <= 127, separation time in milliseconds
-    # 0xF1 to 0xF9 UF, 100 to 900 microseconds
-    if 1e-4 <= separation_time <= 9e-4:
-      offset = int(round(separation_time, 4) * 1e4) - 1
-      separation_time = 0xF1 + offset
+    # ISO 15765-2 STmin: 0x00-0x7F is 0-127 ms, 0xF1-0xF9 is 100-900 us.
+    # Round to 100 us units before the range check. 0.0003 * 1e4 is 2.999...
+    # and 900e-6 is one ulp above 9e-4, so a raw threshold misses both.
+    units_100us = int(round(separation_time * 1e4))
+    if 1 <= units_100us <= 9:
+      separation_time = 0xF0 + units_100us
     elif 0 <= separation_time <= 0.127:
-      separation_time = round(separation_time * 1000)
+      separation_time = int(round(separation_time * 1000))
     else:
       raise Exception("Separation time not in range")
 
@@ -558,10 +559,15 @@ class IsoTpMessage:
       assert rx_data[0] == 0x30 or rx_data[0] == 0x31, "isotp - rx: flow-control transfer state indicator invalid"
       if rx_data[0] == 0x30:
         carlog.debug(f"ISO-TP: RX - flow control continue - {hex(self._can_client.tx_addr)}")
-        delay_ts = rx_data[2] & 0x7F
-        # scale is 1 milliseconds if first bit == 0, 100 micro seconds if first bit == 1
-        delay_div = 1000. if rx_data[2] & 0x80 == 0 else 10000.
-        delay_sec = delay_ts / delay_div
+        # ISO 15765-2: 0x00-0x7F is milliseconds, 0xF1-0xF9 is 100-900 us.
+        # Reserved values use the maximum, 127 ms.
+        st_min = rx_data[2]
+        if st_min <= 0x7F:
+          delay_sec = st_min / 1000.0
+        elif 0xF1 <= st_min <= 0xF9:
+          delay_sec = (st_min - 0xF0) / 10000.0
+        else:
+          delay_sec = 0.127
 
         # first frame = 6 bytes, each consecutive frame = 7 bytes
         num_bytes = self.max_len - 1
