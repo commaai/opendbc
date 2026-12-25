@@ -320,6 +320,9 @@ BO_ 1056 VSC1S08: 8 CGW
 BO_ 1083 AUTOPARK_STATUS: 8 IPAS
  SG_ STATE : 7|4@0+ (1,0) [0|15] "" XXX
 
+BO_ 1114 CGW1N02: 8 CGW
+ SG_ CGW2REV : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 1161 RSA1: 8 FCM
  SG_ TSGN1 : 7|8@0+ (1,0) [0|0] "" XXX
  SG_ TSGNGRY1 : 12|3@0+ (1,0) [0|0] "" XXX
@@ -361,6 +364,59 @@ BO_ 1163 RSA3: 8 FCM
  SG_ OVSPVALM : 19|4@0+ (1,-5) [0|0] "" XXX
  SG_ OVSPVALH : 27|4@0+ (1,-5) [0|0] "" XXX
  SG_ TSRSPU : 33|2@0+ (1,0) [0|0] "" XXX
+
+BO_ 1226 SCS1N01: 8 SCS
+ SG_ SCSNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ SCSSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ SCSSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ SCSREV : 39|32@0+ (1,0) [0|0] "" CGW
+
+BO_ 1227 ACC1N01: 8 DS1
+ SG_ ACCNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ ACCSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ ACCSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ ACCREV : 39|32@0+ (1,0) [0|0] "" CGW
+
+BO_ 1228 CSR1N01: 8 CSR
+ SG_ CSRNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ CSRSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ CSRSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ CSRREV : 39|32@0+ (1,0) [0|0] "" CGW
+
+BO_ 1235 FCM1N01: 8 FCM
+ SG_ FCMNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ FCMSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ FCMSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ FCMREV : 39|32@0+ (1,0) [0|0] "" CGW
+
+BO_ 1237 BSR1N01: 8 BSR
+ SG_ BSRNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ BSRSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ BSRSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ BSRREV : 39|32@0+ (1,0) [0|0] "" CGW
+
+BO_ 1250 AFS1N01: 8 AFS
+ SG_ AFSNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ AFSSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ AFSSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ AFSREV : 39|32@0+ (1,0) [0|0] "" CGW
+
+BO_ 1257 KSS1N01: 8 KSS
+ SG_ KSSNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ KSSSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ KSSSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ KSSREV : 39|32@0+ (1,0) [0|0] "" CGW
+
+BO_ 1263 MAV1N01: 8 MAV
+ SG_ MAVNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ MAVSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ MAVSPF : 23|16@0+ (1,0) [0|0] "" CGW
+
+BO_ 1279 FRD1N01: 8 FRD
+ SG_ FRDNID : 7|8@0+ (1,0) [0|0] "" CGW
+ SG_ FRDSNG : 15|1@0+ (1,0) [0|0] "" CGW
+ SG_ FRDSPF : 23|16@0+ (1,0) [0|0] "" CGW
+ SG_ FRDREV : 39|32@0+ (1,0) [0|0] "" CGW
 
 BO_ 1408 VIN_PART_1: 8 CGW
  SG_ VIN_1 : 7|8@0+ (1,0) [0|0] "" XXX
@@ -517,6 +573,12 @@ CM_ SG_ 1163 OVSPVALL "-5 at start then 2 after 2 seconds";
 CM_ SG_ 1163 OVSPVALM "-5 at start then 5 after 2 seconds";
 CM_ SG_ 1163 OVSPVALH "-5 at start then 10 after 2 seconds";
 CM_ SG_ 1163 TSRSPU "always 1";
+CM_ BO_ 1227 "Only sent by cars with a DSU";
+CM_ SG_ 1235 FCMSPF "0 on cars where the front radar does ACC, 1 on the rest";
+CM_ BO_ 1237 "Only sent by cars with blind spot monitoring";
+CM_ BO_ 1263 "Never seen along with REVERSE_CAMERA_STATE";
+CM_ BO_ 1279 "Missing while openpilot has the front radar disabled";
+CM_ SG_ 1279 FRDSPF "0 on cars where the front radar does ACC, 2 on the rest";
 CM_ SG_ 1552 UI_SPEED "Does not appear to match dash";
 CM_ SG_ 1552 METER_SLIDER_BRIGHTNESS_PCT "Combination display brightness setting, scales from 12 per cent to 100 per cent, reflects combination meter settings only, not linked with headlight state";
 CM_ SG_ 1552 METER_SLIDER_LOW_BRIGHTNESS "Combination display low brightness mode, also controls footwell lighting";
