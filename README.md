@@ -52,16 +52,11 @@ Everything you need to know to use, contribute, and extend opendbc are in these 
 git clone https://github.com/commaai/opendbc.git
 cd opendbc
 
-# you probably just want to use this. it's an all-in-one for dependency
-# installation, compiling, linting, and tests. it's also what runs in CI
+# Set up dependencies and run the same checks as CI.
 ./test.sh
-
-# here are the individual commands it runs
-pip3 install -e .[testing]  # install dependencies
-scons -j8                        # build with 8 cores
-unittest-parallel                # run the tests
-lefthook run lint                # run the linter
 ```
+
+See [`test.sh`](test.sh) for the individual steps and [`lefthook.yml`](lefthook.yml) for the checks it runs.
 
 [`examples/`](examples/) contains small example programs that can read state from the car and control the steering, gas, and brakes.
 [`examples/joystick.py`](examples/joystick.py) allows you to control a car with a joystick.
