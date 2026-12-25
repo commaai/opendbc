@@ -140,12 +140,12 @@ typedef struct {
 
 typedef struct {
   // curvature cmd limits
-  const int32_t max_curvature;               // rad/m * curvature_to_can
+  const int32_t max_curvature;           // rad/m * curvature_to_can
   const float curvature_to_can;          // CAN units per rad/m
   const uint32_t frequency;              // Hz
-  const int32_t max_curvature_error;         // rad/m * curvature_to_can, max deviation from measured curvature (0 disables)
+  const int32_t max_curvature_error;     // rad/m * curvature_to_can, max deviation from measured curvature (0 disables)
   const float curvature_error_min_speed; // min speed for the curvature error check [m/s]
-  const int32_t max_steer_power;             // max steer power if EPS supports it (0 disables)
+  const int32_t max_steer_power;         // max steer power if EPS supports it (0 disables)
 } CurvatureSteeringLimits;
 
 // parameters for lateral accel/jerk angle limiting using a simple vehicle model
@@ -191,7 +191,7 @@ typedef struct {
 // dynamic state of an RX check, reset on safety mode init
 typedef struct {
   uint32_t last_timestamp;           // micro-s
-  int32_t wrong_counters;                // counter of wrong counters, saturated between 0 and MAX_WRONG_COUNTERS
+  int32_t wrong_counters;            // counter of wrong counters, saturated between 0 and MAX_WRONG_COUNTERS
   uint8_t index;                     // if multiple messages are allowed to be checked, this stores the index of the first one seen. only msg[msg_index] will be used
   uint8_t last_counter;              // last counter value
   bool msg_seen;
