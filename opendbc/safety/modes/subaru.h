@@ -35,6 +35,8 @@
 #define MSG_SUBARU_ES_LKAS_State         0x322U
 #define MSG_SUBARU_ES_Infotainment       0x323U
 
+#define MSG_SUBARU_Dashlights            0x390U
+
 #define SUBARU_MAIN_BUS 0U
 #define SUBARU_ALT_BUS  1U
 #define SUBARU_CAM_BUS  2U
@@ -224,6 +226,7 @@ static safety_config subaru_init(uint16_t param) {
   if (GET_FLAG(param, SUBARU_PARAM_LKAS_ANGLE)) {
     static const CanMsg SUBARU_LKAS_ANGLE_TX_MSGS[] = {
       SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS_ANGLE)
+      {MSG_SUBARU_Dashlights, SUBARU_CAM_BUS, 8, .check_relay = true},  // EyeSight cancels cruise on an unlatched seatbelt
     };
 
     if (safety_setup.subaru_gen2) {

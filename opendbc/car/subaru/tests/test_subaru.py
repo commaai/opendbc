@@ -1,12 +1,14 @@
 import unittest
 from types import SimpleNamespace
 
-from opendbc.car import structs
+from opendbc.can import CANParser
+from opendbc.car import Bus, structs
 from opendbc.car.lateral import get_max_angle_vm
 from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
 from opendbc.car.subaru.interface import CarInterface
-from opendbc.car.subaru.values import CAR, DBC
+from opendbc.car.subaru.subarucan import create_dashlights
+from opendbc.car.subaru.values import CAR, DBC, CanBus
 
 
 class TestSubaruFingerprint(unittest.TestCase):
@@ -44,3 +46,10 @@ class TestSubaruAngleControl(unittest.TestCase):
       self.setUp()
       self.assertTrue(self._steering(2, sign * (max_angle - 1)))
       self.assertFalse(self._steering(2, sign * (max_angle + 1)))
+
+  def test_dashlights(self):
+    # EyeSight gets the car's message, only the seatbelt and checksum change to cancel
+    parser = CANParser(DBC[CAR.SUBARU_CROSSTREK_2025][Bus.pt], [("Dashlights", 10)], CanBus.main)
+    parser.update([(1, [(0x390, bytes.fromhex("c10a118782fa1000"), CanBus.main)])])
+    for cancel, dat in ((False, "c10a118782fa1000"), (True, "c20a118782fa1100")):
+      self.assertEqual(create_dashlights(self.CC.packer, parser.vl["Dashlights"], cancel), (0x390, bytes.fromhex(dat), CanBus.camera))
