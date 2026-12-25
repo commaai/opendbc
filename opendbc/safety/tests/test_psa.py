@@ -22,7 +22,7 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
 
   RELAY_MALFUNCTION_ADDRS = {0: (LANE_KEEP_ASSIST,)}
   FWD_BLACKLISTED_ADDRS = {2: [LANE_KEEP_ASSIST]}
-  TX_MSGS = [[1010, 0]]
+  TX_MSGS = [[1010, 0], [1106, 1]]
 
   MAIN_BUS = 0
   ADAS_BUS = 1
@@ -115,6 +115,12 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     for torque_factor in range(101):
       values = {"TORQUE_FACTOR": torque_factor}
       self.assertEqual(torque_factor == 0, self._tx(self.packer.make_can_msg_safety("LANE_KEEP_ASSIST", self.MAIN_BUS, values)))
+
+  def test_acc_cancel(self):
+    for controls_allowed in (True, False):
+      self.safety.set_controls_allowed(controls_allowed)
+      self.assertTrue(self._tx(self._pcm_status_msg(False)))
+      self.assertFalse(self._tx(self._pcm_status_msg(True)))
 
 
 class TestPsaIgnition(common.CanIgnitionSafetyTest):

@@ -2,7 +2,7 @@ from opendbc.can.packer import CANPacker
 from opendbc.car import Bus
 from opendbc.car.lateral import apply_steer_angle_limits_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
-from opendbc.car.psa.psacan import create_lka_steering
+from opendbc.car.psa.psacan import create_acc_cancel, create_lka_steering
 from opendbc.car.psa.values import CarControllerParams
 from opendbc.car.vehicle_model import VehicleModel
 
@@ -20,6 +20,7 @@ class CarController(CarControllerBase):
     self.apply_angle_last = 0
     self.lat_active = False
     self.status = 2
+    self.cruise_counter_last = None
     self.VM = VehicleModel(get_safety_CP())
 
   def update(self, CC, CS, now_nanos):
@@ -49,6 +50,11 @@ class CarController(CarControllerBase):
       can_sends.append(create_lka_steering(self.packer, self.lat_active, apply_angle, self.status))
 
       self.apply_angle_last = apply_angle
+
+    # cancel stock ACC, sent right after each stock message
+    if CC.cruiseControl.cancel and CS.cruise_stock_values['COUNTER'] != self.cruise_counter_last:
+      can_sends.append(create_acc_cancel(self.packer, CS.cruise_stock_values))
+    self.cruise_counter_last = CS.cruise_stock_values['COUNTER']
 
     new_actuators = actuators.as_builder()
     new_actuators.steeringAngleDeg = self.apply_angle_last

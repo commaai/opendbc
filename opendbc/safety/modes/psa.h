@@ -6,7 +6,7 @@
 #define PSA_STEERING              757U  // RX from XXX, driver torque
 #define PSA_STEERING_ALT          773U  // RX from EPS, steering angle
 #define PSA_HS2_DYN_ABR_38D       909U  // RX from UC_FREIN, speed
-#define PSA_HS2_DAT_MDD_CMD_452   1106U  // RX from BSI, cruise state
+#define PSA_HS2_DAT_MDD_CMD_452   1106U  // RX from BSI, TX by OP, cruise state
 #define PSA_DAT_BSI               1042U  // RX from BSI, brake
 #define PSA_DRIVER                1390U  // RX from XXX, gas pedal
 #define PSA_LANE_KEEP_ASSIST      1010U  // TX from OP,  EPS
@@ -109,13 +109,27 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
     .wheelbase = 2.54f,
   };
 
-  // The TX list dispatches only PSA_LANE_KEEP_ASSIST on PSA_MAIN_BUS to this hook.
-  // SET_ANGLE
-  int desired_angle = to_signed(GET_BYTES_BE(msg, 6, 2) >> 2, 14);
-  // TORQUE_FACTOR
-  bool lka_active = (msg->data[5] >> 1) != 0U;
+  bool tx = true;
 
-  return !steer_angle_cmd_checks_vm(desired_angle, lka_active, PSA_STEERING_LIMITS, PSA_STEERING_PARAMS);
+  if (msg->addr == PSA_LANE_KEEP_ASSIST) {
+    // SET_ANGLE
+    int desired_angle = to_signed(GET_BYTES_BE(msg, 6, 2) >> 2, 14);
+    // TORQUE_FACTOR
+    bool lka_active = (msg->data[5] >> 1) != 0U;
+
+    if (steer_angle_cmd_checks_vm(desired_angle, lka_active, PSA_STEERING_LIMITS, PSA_STEERING_PARAMS)) {
+      tx = false;
+    }
+  }
+
+  // only allow cancel
+  if (msg->addr == PSA_HS2_DAT_MDD_CMD_452) {
+    if (GET_BIT(msg, 23U)) {  // RVV_ACC_ACTIVATION_REQ
+      tx = false;
+    }
+  }
+
+  return tx;
 }
 
 static safety_config psa_init(uint16_t param) {
@@ -124,6 +138,7 @@ static safety_config psa_init(uint16_t param) {
 
   static const CanMsg PSA_TX_MSGS[] = {
     {PSA_LANE_KEEP_ASSIST, PSA_MAIN_BUS, 8, .check_relay = true},  // EPS steering
+    {PSA_HS2_DAT_MDD_CMD_452, PSA_ADAS_BUS, 6, .check_relay = false},  // ACC cancel
   };
 
   static const RxCheck psa_rx_checks[] = {

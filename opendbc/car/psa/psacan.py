@@ -16,3 +16,16 @@ def create_lka_steering(packer, lat_active: bool, apply_angle: float, status: in
   }
 
   return packer.make_can_msg('LANE_KEEP_ASSIST', 0, values)
+
+
+def create_acc_cancel(packer, cruise_stock_values):
+  # same as the stock message when ACC turns off
+  values = cruise_stock_values | {
+    'COUNTER': (cruise_stock_values['COUNTER'] + 1) % 16,
+    'RVV_ACC_ACTIVATION_REQ': 0,
+    'SPEED_SETPOINT': 255,
+    'CHECKSUM_CONS_RVV_LVV2': 0,
+    'INTER_VEHICLE_TIME_SETPOINT': 6.2,
+  }
+
+  return packer.make_can_msg('HS2_DAT_MDD_CMD_452', 1, values)
