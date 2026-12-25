@@ -155,8 +155,8 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
 
   // DAS_steeringControl
   if (msg_matches(msg, 0x488U, 2U)) {
-    uint8_t steering_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
-    bool tesla_stock_lkas_now = steering_control_type == 2U;  // "LANE_KEEP_ASSIST"
+    uint8_t control_type = msg->data[2] >> 5;  // DAS_steeringControlType
+    bool tesla_stock_lkas_now = control_type == 2U;  // "LANE_KEEP_ASSIST"
 
     tesla_latch_rising_edge(tesla_stock_lkas_now, &safety.tesla_stock_lkas_prev, &safety.tesla_stock_lkas, safety.controls_allowed);
   }

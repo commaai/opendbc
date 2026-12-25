@@ -12,7 +12,7 @@
 #define SAFETY_TOYOTA 2U
 #define SAFETY_ELM327 3U
 #define SAFETY_GM 4U
-//#define SAFETY_HONDA_BOSCH_GIRAFFE 5U  // deprecated
+// 5 was SAFETY_HONDA_BOSCH_GIRAFFE
 #define SAFETY_FORD 6U
 #define SAFETY_HYUNDAI 8U
 #define SAFETY_CHRYSLER 9U
@@ -22,12 +22,12 @@
 #define SAFETY_NISSAN 14U
 #define SAFETY_VOLKSWAGEN_MQB 15U
 #define SAFETY_ALLOUTPUT 17U
-//#define SAFETY_GM_ASCM 18U  // deprecated
+// 18 was SAFETY_GM_ASCM
 #define SAFETY_NOOUTPUT 19U
 #define SAFETY_HONDA_BOSCH 20U
 #define SAFETY_HYUNDAI_LEGACY 23U
-//#define SAFETY_HYUNDAI_COMMUNITY 24U  // deprecated
-//#define SAFETY_FAW 26U  // deprecated
+// 24 was SAFETY_HYUNDAI_COMMUNITY
+// 26 was SAFETY_FAW
 #define SAFETY_BODY 27U
 #define SAFETY_HYUNDAI_CANFD 28U
 #define SAFETY_RIVIAN 33U
@@ -394,11 +394,11 @@ typedef struct {
 
   bool volkswagen_longitudinal;
   bool volkswagen_meb_alt_crc;
-} SafetySetup;
+} SafetyModeSetup;
 
 typedef struct {
   SafetyState state;
-  SafetySetup setup;
+  SafetyModeSetup setup;
 } SafetyCopy;
 
 extern SafetyCopy safety_a;

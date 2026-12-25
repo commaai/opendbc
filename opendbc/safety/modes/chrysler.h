@@ -47,7 +47,7 @@ typedef struct {
 } ChryslerAddrs;
 
 static const ChryslerAddrs *chrysler_get_addrs(void) {
-  static const ChryslerAddrs chrysler_addrs = {
+  static const ChryslerAddrs chrysler_pacifica_addrs = {
     .EPS_2 = CHRYSLER_EPS_2,
     .ESP_1 = CHRYSLER_ESP_1,
     .ESP_8 = CHRYSLER_ESP_8,
@@ -80,7 +80,7 @@ static const ChryslerAddrs *chrysler_get_addrs(void) {
 #ifdef ALLOW_DEBUG
          (safety_setup.chrysler_platform == CHRYSLER_RAM_HD) ? &chrysler_ram_hd_addrs :
 #endif
-         &chrysler_addrs;
+         &chrysler_pacifica_addrs;
 }
 
 static uint8_t chrysler_get_counter(const CANPacket_t *msg) {
