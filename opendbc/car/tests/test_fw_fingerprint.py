@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 import random
 import re
 import time
@@ -7,6 +7,8 @@ from collections import defaultdict
 
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import interfaces
+from opendbc.car.common.basedir import BASEDIR
+from opendbc.car.debug.format_fingerprints import format_brand_fw_versions
 from opendbc.car.structs import CarParams
 from opendbc.car.fingerprints import FW_VERSIONS
 from opendbc.car.fw_versions import FW_QUERY_CONFIGS, FUZZY_EXCLUDE_ECUS, VERSIONS, build_fw_dict, \
@@ -114,6 +116,14 @@ class TestFwFingerprint(unittest.TestCase):
           for fw in fw_versions:
             with self.subTest(brand=brand, car_model=car_model, ecu=ecu, fw=fw):
               assert re.fullmatch(config.fw_version_regex, fw) is not None, fw
+
+  def test_format_brand_fw_versions(self):
+    with open(f"{BASEDIR}/toyota/fingerprints.py") as f:
+      content = f.read()
+    with patch("builtins.open", mock_open(read_data=content)) as m:
+      format_brand_fw_versions("toyota", {"TOYOTA_CHR": {(Ecu.fwdCamera, 0x750, 0x6d): [b'8646FF401700    ', b'8646FF401600    ']}})
+    line = "      b'8646FF401700    ',\n"
+    m().write.assert_called_once_with(content.replace(line, line.replace("1700", "1600") + line))
 
   def test_all_addrs_map_to_one_ecu(self):
     for brand, cars in VERSIONS.items():
