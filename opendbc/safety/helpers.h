@@ -4,15 +4,15 @@
 #include "opendbc/safety/declarations.h"
 
 static bool GET_BIT(const CANPacket_t *msg, uint32_t b);
-static uint32_t GET_BYTES_LE(const CANPacket_t *msg, int start, int len);
-static uint32_t GET_BYTES_BE(const CANPacket_t *msg, int start, int len);
-static uint64_t GET_BYTES_64_LE(const CANPacket_t *msg, int start, int len);
+static uint32_t GET_BYTES_LE(const CANPacket_t *msg, int32_t start, int32_t len);
+static uint32_t GET_BYTES_BE(const CANPacket_t *msg, int32_t start, int32_t len);
+static uint64_t GET_BYTES_64_LE(const CANPacket_t *msg, int32_t start, int32_t len);
 static uint8_t GET_BYTE_FROM_END(const CANPacket_t *msg, uint32_t n);
-static int to_signed(uint32_t d, int bits);
-static int sign_magnitude(uint32_t magnitude, bool negative);
-static int from_offset(uint32_t raw, int offset);
-static void update_sample(struct sample_t *sample, int sample_new);
-static int ROUND(float val);
+static int32_t to_signed(uint32_t d, int32_t bits);
+static int32_t sign_magnitude(uint32_t magnitude, bool negative);
+static int32_t from_offset(uint32_t raw, int32_t offset);
+static void update_sample(struct sample_t *sample, int32_t sample_new);
+static int32_t ROUND(float val);
 static void UPDATE_VEHICLE_SPEED(float speed);
 static void UPDATE_VEHICLE_SPEED_2(float speed);
 static void enter_controls(void);
@@ -20,7 +20,7 @@ static void exit_controls(void);
 static void pcm_cruise_check(bool cruise_engaged);
 static void speed_mismatch_check(const float speed_2);
 
-static inline int safety_min_int(int a, int b) {
+static inline int32_t safety_min_int(int32_t a, int32_t b) {
   return (a < b) ? a : b;
 }
 
@@ -28,7 +28,7 @@ static inline uint8_t safety_min_uint8(uint8_t a, uint8_t b) {
   return (a < b) ? a : b;
 }
 
-static inline int safety_max_int(int a, int b) {
+static inline int32_t safety_max_int(int32_t a, int32_t b) {
   return (a > b) ? a : b;
 }
 
@@ -36,11 +36,11 @@ static inline float safety_max_float(float a, float b) {
   return (a > b) ? a : b;
 }
 
-static inline int safety_clamp_int(int x, int low, int high) {
+static inline int32_t safety_clamp_int(int32_t x, int32_t low, int32_t high) {
   return (x > high) ? high : ((x < low) ? low : x);
 }
 
-#define SAFETY_ARRAY_LEN(a) ((int)sizeof(a) / (int)sizeof((a)[0]))
+#define SAFETY_ARRAY_LEN(a) ((int32_t)sizeof(a) / (int32_t)sizeof((a)[0]))
 
 #define SAFETY_UNUSED(x) ((void)(x))
 
@@ -52,7 +52,7 @@ static inline bool GET_FLAG(uint32_t value, uint32_t mask) {
 // Update an MSB-first CRC8 with one byte; callers choose the initial value and final XOR.
 static uint8_t crc8_update(uint8_t initial_crc, uint8_t data, uint8_t poly) {
   uint8_t crc = initial_crc ^ data;
-  for (int i = 0; i < 8; i++) {
+  for (int32_t i = 0; i < 8; i++) {
     if ((crc & 0x80U) != 0U) {
       crc = (crc << 1) ^ poly;
     } else {
@@ -82,23 +82,23 @@ static inline uint32_t safety_get_ts_elapsed(uint32_t ts, uint32_t ts_last) {
   return ts - ts_last;
 }
 
-static bool safety_max_limit_check(int val, const int MAX_VAL, const int MIN_VAL) {
+static bool safety_max_limit_check(int32_t val, const int32_t MAX_VAL, const int32_t MIN_VAL) {
   return (val > MAX_VAL) || (val < MIN_VAL);
 }
 
-static float vehicle_speed_ms(int raw) {
+static float vehicle_speed_ms(int32_t raw) {
   return (float)raw / VEHICLE_SPEED_FACTOR;
 }
 
 // convert a limit to CAN units and add a margin, truncating toward zero
-static int limit_to_can(const float limit, const float to_can, const float margin) {
+static int32_t limit_to_can(const float limit, const float to_can, const float margin) {
   const float limit_can = (limit * to_can) + margin;
-  return (int)limit_can;
+  return (int32_t)limit_can;
 }
 
 // interp function that holds extreme values
 static float safety_interpolate(struct lookup_t xy, float x) {
-  int size = SAFETY_ARRAY_LEN(xy.x);
+  int32_t size = SAFETY_ARRAY_LEN(xy.x);
   float ret = xy.y[size - 1];  // default output is last point
 
   // x is lower than the first point in the x array. Return the first point
@@ -109,7 +109,7 @@ static float safety_interpolate(struct lookup_t xy, float x) {
     // walk the segments, keeping x0 <= x
     float x0 = xy.x[0];
     float y0 = xy.y[0];
-    for (int i = 1; i < size; i++) {
+    for (int32_t i = 1; i < size; i++) {
       float x1 = xy.x[i];
       float y1 = xy.y[i];
       if (x < x1) {

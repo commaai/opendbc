@@ -43,9 +43,9 @@ static bool GET_BIT(const CANPacket_t *msg, uint32_t b) {
   return ((msg->data[b / 8U] >> (b % 8U)) & 0x1U) != 0U;
 }
 
-static uint32_t GET_BYTES_LE(const CANPacket_t *msg, int start, int len) {
+static uint32_t GET_BYTES_LE(const CANPacket_t *msg, int32_t start, int32_t len) {
   uint32_t ret = 0U;
-  for (int i = 0; i < len; i++) {
+  for (int32_t i = 0; i < len; i++) {
     const uint32_t shift = (uint32_t)i * 8U;
     ret |= (((uint32_t)msg->data[start + i]) << shift);
   }
@@ -53,18 +53,18 @@ static uint32_t GET_BYTES_LE(const CANPacket_t *msg, int start, int len) {
 }
 
 // Read up to four bytes in big-endian order.
-static uint32_t GET_BYTES_BE(const CANPacket_t *msg, int start, int len) {
+static uint32_t GET_BYTES_BE(const CANPacket_t *msg, int32_t start, int32_t len) {
   uint32_t ret = 0U;
-  for (int i = 0; i < len; i++) {
+  for (int32_t i = 0; i < len; i++) {
     ret = (ret << 8) | (uint32_t)msg->data[start + i];
   }
   return ret;
 }
 
 // Read up to eight bytes in little-endian order, without alignment assumptions.
-static uint64_t GET_BYTES_64_LE(const CANPacket_t *msg, int start, int len) {
+static uint64_t GET_BYTES_64_LE(const CANPacket_t *msg, int32_t start, int32_t len) {
   uint64_t ret = 0U;
-  for (int i = 0; i < len; i++) {
+  for (int32_t i = 0; i < len; i++) {
     const uint32_t shift = (uint32_t)i * 8U;
     ret |= ((uint64_t)msg->data[start + i]) << shift;
   }
@@ -77,7 +77,7 @@ static uint8_t GET_BYTE_FROM_END(const CANPacket_t *msg, uint32_t n) {
   return (index < CANPACKET_DATA_SIZE_MAX) ? msg->data[index] : 0U;
 }
 
-static const int MAX_WRONG_COUNTERS = 5;
+static const int32_t MAX_WRONG_COUNTERS = 5;
 
 // UM2331 CPU_SM_2 and RAM_SM_3: rx, tx, fwd and tick run on two copies of the state and config and compare the decisions, the tick also compares the copies
 SafetyCopy safety_a = {.setup = {.current_hooks = &nooutput_hooks}};
@@ -109,7 +109,7 @@ static bool safety_redundancy_check(bool same) {
   return same;
 }
 
-static bool is_msg_valid(int index) {
+static bool is_msg_valid(int32_t index) {
   bool valid = true;
   if (index != -1) {
     const RxStatus *status = &safety.rx_status[index];
@@ -120,9 +120,9 @@ static bool is_msg_valid(int index) {
   return valid;
 }
 
-static int get_addr_check_index(const CANPacket_t *msg, const RxCheck addr_list[], const int len) {
-  int index = -1;
-  for (int i = 0; i < len; i++) {
+static int32_t get_addr_check_index(const CANPacket_t *msg, const RxCheck addr_list[], const int32_t len) {
+  int32_t index = -1;
+  for (int32_t i = 0; i < len; i++) {
     RxStatus *status = &safety.rx_status[i];
     // if multiple msgs are allowed, determine which one is present on the bus
     if (!status->msg_seen) {
@@ -157,7 +157,7 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
                                 const safety_config *cfg,
                                 const safety_hooks *hooks) {
 
-  int index = get_addr_check_index(msg, cfg->rx_checks, cfg->rx_checks_len);
+  int32_t index = get_addr_check_index(msg, cfg->rx_checks, cfg->rx_checks_len);
 
   if (index != -1) {
     RxStatus *status = &safety.rx_status[index];
@@ -216,7 +216,7 @@ static bool rx_hook_copy(const CANPacket_t *msg) {
   // check all applicable tx msgs for liveness on sending bus.
   // used to detect a relay malfunction or control messages from disabled ECUs like the radar
   const uint32_t addr = msg->addr;
-  for (int i = 0; i < safety_setup.current_safety_config.tx_msgs_len; i++) {
+  for (int32_t i = 0; i < safety_setup.current_safety_config.tx_msgs_len; i++) {
     const CanMsg *m = &safety_setup.current_safety_config.tx_msgs[i];
     if (m->check_relay) {
       stock_ecu_check((m->addr == addr) && (m->bus == msg->bus));
@@ -226,9 +226,9 @@ static bool rx_hook_copy(const CANPacket_t *msg) {
   return valid;
 }
 
-static bool tx_msg_safety_check(const CANPacket_t *msg, const CanMsg msg_list[], int len) {
+static bool tx_msg_safety_check(const CANPacket_t *msg, const CanMsg msg_list[], int32_t len) {
   bool whitelisted = false;
-  for (int i = 0; i < len; i++) {
+  for (int32_t i = 0; i < len; i++) {
     if (msg_matches_len(msg, msg_list[i].addr, msg_list[i].bus, msg_list[i].len)) {
       whitelisted = true;
       break;
@@ -256,8 +256,8 @@ static bool tx_hook_copy(const CANPacket_t *msg) {
   return !safety.relay_malfunction && safety_allowed;
 }
 
-static int get_fwd_bus(int bus_num) {
-  int destination_bus;
+static int32_t get_fwd_bus(int32_t bus_num) {
+  int32_t destination_bus;
   if (bus_num == 0) {
     destination_bus = 2;
   } else if (bus_num == 2) {
@@ -268,16 +268,16 @@ static int get_fwd_bus(int bus_num) {
   return destination_bus;
 }
 
-static int fwd_hook_copy(int bus_num, int addr) {
+static int32_t fwd_hook_copy(int32_t bus_num, int32_t addr) {
   bool blocked = safety.relay_malfunction || safety_setup.current_safety_config.disable_forwarding;
 
   // Block messages that are being checked for relay malfunctions. Safety modes can opt out of this
   // in the case of selective AEB forwarding
-  const int destination_bus = get_fwd_bus(bus_num);
+  const int32_t destination_bus = get_fwd_bus(bus_num);
   if (!blocked) {
-    for (int i = 0; i < safety_setup.current_safety_config.tx_msgs_len; i++) {
+    for (int32_t i = 0; i < safety_setup.current_safety_config.tx_msgs_len; i++) {
       const CanMsg *m = &safety_setup.current_safety_config.tx_msgs[i];
-      if (m->check_relay && !m->disable_static_blocking && (m->addr == (uint32_t)addr) && (m->bus == (unsigned int)destination_bus)) {
+      if (m->check_relay && !m->disable_static_blocking && (m->addr == (uint32_t)addr) && (m->bus == (uint32_t)destination_bus)) {
         blocked = true;
         break;
       }
@@ -296,7 +296,7 @@ static void tick_copy(void) {
 
   bool rx_checks_invalid = false;
   uint32_t ts = safety_ts;
-  for (int i=0; i < safety_setup.current_safety_config.rx_checks_len; i++) {
+  for (int32_t i=0; i < safety_setup.current_safety_config.rx_checks_len; i++) {
     RxStatus *status = &safety.rx_status[i];
     uint32_t elapsed_time = safety_get_ts_elapsed(ts, status->last_timestamp);
     // lagging after 1s, at least 10 missed messages since RX checks are >= 10Hz (see TestSafetyConfigs)
@@ -388,7 +388,7 @@ static const safety_hook_config safety_hook_registry[] = {
 #endif
 };
 
-static int set_hooks_copy(uint16_t mode, uint16_t param) {
+static int32_t set_hooks_copy(uint16_t mode, uint16_t param) {
   // reset state set by safety mode
   safety = (SafetyState){
     .heartbeat_engaged = safety.heartbeat_engaged,
@@ -397,9 +397,9 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
 
   safety_config cfg = {0};
 
-  int set_status = -1;  // not set
-  int hook_config_count = SAFETY_ARRAY_LEN(safety_hook_registry);
-  for (int i = 0; i < hook_config_count; i++) {
+  int32_t set_status = -1;  // not set
+  int32_t hook_config_count = SAFETY_ARRAY_LEN(safety_hook_registry);
+  for (int32_t i = 0; i < hook_config_count; i++) {
     if (safety_hook_registry[i].id == mode) {
       safety_setup.current_hooks = safety_hook_registry[i].hooks;
       safety_setup.current_safety_mode = mode;
@@ -466,11 +466,11 @@ bool safety_tx_hook(const CANPacket_t *msg) {
   return allowed;
 }
 
-int safety_fwd_hook(int bus_num, int addr) {
-  int destination_bus = -1;
+int32_t safety_fwd_hook(int32_t bus_num, int32_t addr) {
+  int32_t destination_bus = -1;
   if (safety_enter()) {
     current_copy = &safety_b;
-    int destination_bus_b = fwd_hook_copy(bus_num, addr);
+    int32_t destination_bus_b = fwd_hook_copy(bus_num, addr);
     current_copy = &safety_a;
     destination_bus = fwd_hook_copy(bus_num, addr);
     (void)safety_redundancy_check(destination_bus == destination_bus_b);
@@ -500,7 +500,7 @@ void safety_heartbeat(bool engaged) {
   }
 }
 
-void safety_alternative_experience(int alt_exp) {
+void safety_alternative_experience(int32_t alt_exp) {
   if (safety_enter()) {
     safety_a.setup.alternative_experience = alt_exp;
     safety_b.setup.alternative_experience = alt_exp;
@@ -518,8 +518,8 @@ void safety_heartbeat_check(void) {
   }
 }
 
-int set_safety_hooks(uint16_t mode, uint16_t param) {
-  int set_status = -1;
+int32_t set_safety_hooks(uint16_t mode, uint16_t param) {
+  int32_t set_status = -1;
   if (safety_enter()) {
     current_copy = &safety_b;
     (void)set_hooks_copy(mode, param);
@@ -531,29 +531,29 @@ int set_safety_hooks(uint16_t mode, uint16_t param) {
 }
 
 // convert a trimmed integer to signed 32 bit int
-static int to_signed(uint32_t d, int bits) {
+static int32_t to_signed(uint32_t d, int32_t bits) {
   const uint32_t sign_bit = (uint32_t)1U << ((uint32_t)bits - 1U);
-  int d_signed = (int)d;
+  int32_t d_signed = (int32_t)d;
   if (d >= sign_bit) {
-    d_signed = (int)d - (2 * (int)sign_bit);
+    d_signed = (int32_t)d - (2 * (int32_t)sign_bit);
   }
   return d_signed;
 }
 
 // convert a magnitude and a separate sign bit to a signed int
-static int sign_magnitude(uint32_t magnitude, bool negative) {
-  const int value = (int)magnitude;
+static int32_t sign_magnitude(uint32_t magnitude, bool negative) {
+  const int32_t value = (int32_t)magnitude;
   return negative ? -value : value;
 }
 
 // convert an offset-encoded raw value to a signed int
-static int from_offset(uint32_t raw, int offset) {
-  return (int)raw - offset;
+static int32_t from_offset(uint32_t raw, int32_t offset) {
+  return (int32_t)raw - offset;
 }
 
 // given a new sample, update the sample_t struct
-static void update_sample(struct sample_t *sample, int sample_new) {
-  for (int i = MAX_SAMPLE_VALS - 1; i > 0; i--) {
+static void update_sample(struct sample_t *sample, int32_t sample_new) {
+  for (int32_t i = MAX_SAMPLE_VALS - 1; i > 0; i--) {
     sample->values[i] = sample->values[i-1];
   }
   sample->values[0] = sample_new;
@@ -561,7 +561,7 @@ static void update_sample(struct sample_t *sample, int sample_new) {
   // get the minimum and maximum measured samples
   sample->min = sample->values[0];
   sample->max = sample->values[0];
-  for (int i = 1; i < MAX_SAMPLE_VALS; i++) {
+  for (int32_t i = 1; i < MAX_SAMPLE_VALS; i++) {
     if (sample->values[i] < sample->min) {
       sample->min = sample->values[i];
     }
@@ -571,9 +571,9 @@ static void update_sample(struct sample_t *sample, int sample_new) {
   }
 }
 
-static int ROUND(float val) {
+static int32_t ROUND(float val) {
   const float rounded = val + ((val > 0.0f) ? 0.5f : -0.5f);
-  return (int)rounded;
+  return (int32_t)rounded;
 }
 
 // add a vehicle speed sample in m/s
@@ -611,8 +611,8 @@ static void speed_mismatch_check(const float speed_2) {
   // Disable controls if speeds from two sources are too far apart.
   // For safety modes that use speed to adjust torque or angle limits
   // compared in vehicle_speed's integer units, so the limit is exact
-  const int MAX_SPEED_DELTA = 2 * (int)VEHICLE_SPEED_FACTOR;  // 2 m/s
-  const int speed_delta = ROUND(speed_2 * VEHICLE_SPEED_FACTOR) - safety.vehicle_speed.values[0];
+  const int32_t MAX_SPEED_DELTA = 2 * (int32_t)VEHICLE_SPEED_FACTOR;  // 2 m/s
+  const int32_t speed_delta = ROUND(speed_2 * VEHICLE_SPEED_FACTOR) - safety.vehicle_speed.values[0];
   if (safety_max_limit_check(speed_delta, MAX_SPEED_DELTA, -MAX_SPEED_DELTA)) {
     exit_controls();
   }

@@ -46,7 +46,7 @@
 #define HYUNDAI_CANFD_SCC_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x1a0, (scc_bus), 32, 50U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
-static unsigned int hyundai_canfd_get_lka_addr(void) {
+static uint32_t hyundai_canfd_get_lka_addr(void) {
   return safety_setup.hyundai_canfd_lka_steer_msg_alt ? 0x110U : 0x50U;
 }
 
@@ -67,16 +67,16 @@ static uint32_t hyundai_canfd_get_checksum(const CANPacket_t *msg) {
 
 static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
   const unsigned pt_bus = safety_setup.hyundai_canfd_lka_steer_msg ? 1U : 0U;
-  const unsigned int scc_bus = safety_setup.hyundai_camera_scc ? 2U : pt_bus;
+  const uint32_t scc_bus = safety_setup.hyundai_camera_scc ? 2U : pt_bus;
 
   // driver torque
   if (msg_matches(msg, 0xeaU, pt_bus)) {
-    int torque_driver_new = from_offset(GET_BYTES_LE(msg, 10, 2) & 0x1FFFU, 4095);
+    int32_t torque_driver_new = from_offset(GET_BYTES_LE(msg, 10, 2) & 0x1FFFU, 4095);
     update_sample(&safety.torque_driver, torque_driver_new);
   }
 
   // cruise buttons
-  const unsigned int button_addr = safety_setup.hyundai_canfd_alt_buttons ? 0x1aaU : 0x1cfU;
+  const uint32_t button_addr = safety_setup.hyundai_canfd_alt_buttons ? 0x1aaU : 0x1cfU;
   if (msg_matches(msg, button_addr, pt_bus)) {
     bool main_button;
     uint8_t cruise_button;
@@ -151,12 +151,12 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
 
   // steering
 #ifdef ALLOW_DEBUG
-  const unsigned int steer_addr = (safety_setup.hyundai_canfd_lka_steer_msg && !safety_setup.hyundai_longitudinal) ? hyundai_canfd_get_lka_addr() : 0x12aU;
+  const uint32_t steer_addr = (safety_setup.hyundai_canfd_lka_steer_msg && !safety_setup.hyundai_longitudinal) ? hyundai_canfd_get_lka_addr() : 0x12aU;
 #else
-  const unsigned int steer_addr = safety_setup.hyundai_canfd_lka_steer_msg ? hyundai_canfd_get_lka_addr() : 0x12aU;
+  const uint32_t steer_addr = safety_setup.hyundai_canfd_lka_steer_msg ? hyundai_canfd_get_lka_addr() : 0x12aU;
 #endif
   if (msg->addr == steer_addr) {
-    int desired_torque = from_offset((GET_BYTES_LE(msg, 5, 2) >> 1U) & 0x7FFU, 1024);
+    int32_t desired_torque = from_offset((GET_BYTES_LE(msg, 5, 2) >> 1U) & 0x7FFU, 1024);
     bool steer_req = GET_BIT(msg, 52U);
 
     if (steer_torque_cmd_checks(desired_torque, steer_req, HYUNDAI_CANFD_STEERING_LIMITS)) {
@@ -187,8 +187,8 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
 
   // ACCEL: safety check
   if (msg->addr == 0x1a0U) {
-    int desired_accel_raw = from_offset(GET_BYTES_LE(msg, 16, 2) & 0x7FFU, 1023);
-    int desired_accel_val = from_offset(GET_BYTES_LE(msg, 17, 2) >> 4, 1023);
+    int32_t desired_accel_raw = from_offset(GET_BYTES_LE(msg, 16, 2) & 0x7FFU, 1023);
+    int32_t desired_accel_val = from_offset(GET_BYTES_LE(msg, 17, 2) >> 4, 1023);
 
     bool violation = false;
 

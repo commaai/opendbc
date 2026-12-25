@@ -178,9 +178,9 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     // Signal: AccBrkPrchg_B_Rq & AccBrkDecel_B_Rq
     bool brake_actuation = GET_BIT(msg, 54U) || GET_BIT(msg, 55U);
 
-    const bool accel_violation = longitudinal_accel_checks((int)accel, FORD_LONG_LIMITS);
-    const bool gas_violation = longitudinal_gas_checks((int)gas, FORD_LONG_LIMITS);
-    const bool gas_pred_violation = longitudinal_gas_checks((int)gas_pred, FORD_LONG_LIMITS);
+    const bool accel_violation = longitudinal_accel_checks((int32_t)accel, FORD_LONG_LIMITS);
+    const bool gas_violation = longitudinal_gas_checks((int32_t)gas, FORD_LONG_LIMITS);
+    const bool gas_pred_violation = longitudinal_gas_checks((int32_t)gas_pred, FORD_LONG_LIMITS);
     const bool brake_violation = !get_longitudinal_allowed() && brake_actuation;
 
     // Safety check for stock AEB: do not prevent stock AEB actuation
@@ -223,7 +223,7 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     // Signal: LatCtl_D_Rq
     bool steer_control_enabled = ((msg->data[4] >> 2) & 0x7U) != 0U;
     uint32_t raw_curvature = GET_BYTES_BE(msg, 0, 2) >> 5;
-    unsigned int raw_curvature_rate = GET_BYTES_BE(msg, 1, 2) & 0x1FFFU;
+    uint32_t raw_curvature_rate = GET_BYTES_BE(msg, 1, 2) & 0x1FFFU;
     uint32_t raw_path_angle = GET_BYTES_BE(msg, 3, 2) >> 5;
     uint32_t raw_path_offset = GET_BYTES_BE(msg, 5, 2) >> 6;
 
@@ -231,7 +231,7 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     bool violation = (raw_curvature_rate != FORD_INACTIVE_CURVATURE_RATE) || (raw_path_angle != FORD_INACTIVE_PATH_ANGLE) || (raw_path_offset != FORD_INACTIVE_PATH_OFFSET);
 
     // Check angle error and steer_control_enabled
-    int desired_curvature = from_offset(raw_curvature, FORD_INACTIVE_CURVATURE);  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
+    int32_t desired_curvature = from_offset(raw_curvature, FORD_INACTIVE_CURVATURE);  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
     const bool curvature_violation = steer_curvature_cmd_checks(desired_curvature, 0, steer_control_enabled, FORD_STEERING_LIMITS);
     violation = violation || curvature_violation;
 
@@ -247,13 +247,13 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
     uint32_t raw_curvature = GET_BYTES_BE(msg, 2, 2) >> 5;
     uint32_t raw_curvature_rate = GET_BYTES_BE(msg, 6, 2) >> 5;
     uint32_t raw_path_angle = (GET_BYTES_BE(msg, 3, 2) >> 2) & 0x7FFU;
-    unsigned int raw_path_offset = GET_BYTES_BE(msg, 4, 2) & 0x3FFU;
+    uint32_t raw_path_offset = GET_BYTES_BE(msg, 4, 2) & 0x3FFU;
 
     // These signals are not yet tested with the current safety limits
     bool violation = (raw_curvature_rate != FORD_CANFD_INACTIVE_CURVATURE_RATE) || (raw_path_angle != FORD_INACTIVE_PATH_ANGLE) || (raw_path_offset != FORD_INACTIVE_PATH_OFFSET);
 
     // Check angle error and steer_control_enabled
-    int desired_curvature = from_offset(raw_curvature, FORD_INACTIVE_CURVATURE);  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
+    int32_t desired_curvature = from_offset(raw_curvature, FORD_INACTIVE_CURVATURE);  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
     const bool curvature_violation = steer_curvature_cmd_checks(desired_curvature, 0, steer_control_enabled, FORD_STEERING_LIMITS);
     violation = violation || curvature_violation;
 

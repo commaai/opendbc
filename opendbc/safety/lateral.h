@@ -12,75 +12,75 @@ static const float EARTH_G = 9.81f;
 static const float AVERAGE_ROAD_ROLL = 0.06f;  // ~3.4 degrees, 6% superelevation
 
 // max messages per MAX_RT_INTERVAL at a frequency, with a 1.2x buffer
-static int rt_max_msgs(const uint32_t frequency) {
+static int32_t rt_max_msgs(const uint32_t frequency) {
   const float max_rt_msgs = ((((float)frequency * (float)MAX_RT_INTERVAL) / 1e6f) * 1.2f) + 1.0f;
-  return (int)max_rt_msgs;
+  return (int32_t)max_rt_msgs;
 }
 
 // check that commanded torque value isn't too far from measured
-static bool dist_to_meas_check(int val, int val_last, const struct sample_t *val_meas,
-                        const int MAX_RATE_UP, const int MAX_RATE_DOWN, const int MAX_ERROR) {
+static bool dist_to_meas_check(int32_t val, int32_t val_last, const struct sample_t *val_meas,
+                        const int32_t MAX_RATE_UP, const int32_t MAX_RATE_DOWN, const int32_t MAX_ERROR) {
 
   // *** val rate limit check ***
-  int highest_allowed_rl = safety_max_int(val_last, 0) + MAX_RATE_UP;
-  int lowest_allowed_rl = safety_min_int(val_last, 0) - MAX_RATE_UP;
+  int32_t highest_allowed_rl = safety_max_int(val_last, 0) + MAX_RATE_UP;
+  int32_t lowest_allowed_rl = safety_min_int(val_last, 0) - MAX_RATE_UP;
 
   // if we've exceeded the meas val, we must start moving toward 0
-  int highest_meas = safety_max_int(val_meas->max, 0) + MAX_ERROR;
-  int lowest_meas = safety_min_int(val_meas->min, 0) - MAX_ERROR;
-  int highest_allowed = safety_min_int(highest_allowed_rl, safety_max_int(val_last - MAX_RATE_DOWN, highest_meas));
-  int lowest_allowed = safety_max_int(lowest_allowed_rl, safety_min_int(val_last + MAX_RATE_DOWN, lowest_meas));
+  int32_t highest_meas = safety_max_int(val_meas->max, 0) + MAX_ERROR;
+  int32_t lowest_meas = safety_min_int(val_meas->min, 0) - MAX_ERROR;
+  int32_t highest_allowed = safety_min_int(highest_allowed_rl, safety_max_int(val_last - MAX_RATE_DOWN, highest_meas));
+  int32_t lowest_allowed = safety_max_int(lowest_allowed_rl, safety_min_int(val_last + MAX_RATE_DOWN, lowest_meas));
 
   // check for violation
   return safety_max_limit_check(val, highest_allowed, lowest_allowed);
 }
 
 // check that commanded value isn't fighting against driver
-static bool driver_limit_check(int val, int val_last, const struct sample_t *val_driver,
-                        const int MAX_VAL, const int MAX_RATE_UP, const int MAX_RATE_DOWN,
-                        const int MAX_ALLOWANCE, const int DRIVER_FACTOR) {
+static bool driver_limit_check(int32_t val, int32_t val_last, const struct sample_t *val_driver,
+                        const int32_t MAX_VAL, const int32_t MAX_RATE_UP, const int32_t MAX_RATE_DOWN,
+                        const int32_t MAX_ALLOWANCE, const int32_t DRIVER_FACTOR) {
 
   // torque delta/rate limits
-  int highest_allowed_rl = safety_max_int(val_last, 0) + MAX_RATE_UP;
-  int lowest_allowed_rl = safety_min_int(val_last, 0) - MAX_RATE_UP;
+  int32_t highest_allowed_rl = safety_max_int(val_last, 0) + MAX_RATE_UP;
+  int32_t lowest_allowed_rl = safety_min_int(val_last, 0) - MAX_RATE_UP;
 
   // driver
-  int driver_max_limit = MAX_VAL + ((MAX_ALLOWANCE + val_driver->max) * DRIVER_FACTOR);
-  int driver_min_limit = -MAX_VAL + ((-MAX_ALLOWANCE + val_driver->min) * DRIVER_FACTOR);
+  int32_t driver_max_limit = MAX_VAL + ((MAX_ALLOWANCE + val_driver->max) * DRIVER_FACTOR);
+  int32_t driver_min_limit = -MAX_VAL + ((-MAX_ALLOWANCE + val_driver->min) * DRIVER_FACTOR);
 
   // if we've exceeded the applied torque, we must start moving toward 0
-  int highest_driver = safety_max_int(driver_max_limit, 0);
-  int lowest_driver = safety_min_int(driver_min_limit, 0);
-  int highest_allowed = safety_min_int(highest_allowed_rl, safety_max_int(val_last - MAX_RATE_DOWN, highest_driver));
-  int lowest_allowed = safety_max_int(lowest_allowed_rl, safety_min_int(val_last + MAX_RATE_DOWN, lowest_driver));
+  int32_t highest_driver = safety_max_int(driver_max_limit, 0);
+  int32_t lowest_driver = safety_min_int(driver_min_limit, 0);
+  int32_t highest_allowed = safety_min_int(highest_allowed_rl, safety_max_int(val_last - MAX_RATE_DOWN, highest_driver));
+  int32_t lowest_allowed = safety_max_int(lowest_allowed_rl, safety_min_int(val_last + MAX_RATE_DOWN, lowest_driver));
 
   // check for violation
   return safety_max_limit_check(val, highest_allowed, lowest_allowed);
 }
 
 // real time check, mainly used for steer torque rate limiter
-static bool rt_torque_rate_limit_check(int val, int val_last, const int MAX_RT_DELTA) {
+static bool rt_torque_rate_limit_check(int32_t val, int32_t val_last, const int32_t MAX_RT_DELTA) {
 
   // *** torque real time rate limit check ***
-  int highest_val = safety_max_int(val_last, 0) + MAX_RT_DELTA;
-  int lowest_val = safety_min_int(val_last, 0) - MAX_RT_DELTA;
+  int32_t highest_val = safety_max_int(val_last, 0) + MAX_RT_DELTA;
+  int32_t lowest_val = safety_min_int(val_last, 0) - MAX_RT_DELTA;
 
   // check for violation
   return safety_max_limit_check(val, highest_val, lowest_val);
 }
 
 // Safety checks for torque-based steering commands
-static bool steer_torque_cmd_checks(int desired_torque, bool steer_req, const TorqueSteeringLimits limits) {
+static bool steer_torque_cmd_checks(int32_t desired_torque, bool steer_req, const TorqueSteeringLimits limits) {
   bool violation = false;
   uint32_t ts = safety_ts;
 
   if (safety.controls_allowed) {
     // Some safety models support variable torque limit based on vehicle speed
-    int max_torque = limits.max_torque;
+    int32_t max_torque = limits.max_torque;
     if (limits.dynamic_max_torque) {
       const float fudged_speed = vehicle_speed_ms(safety.vehicle_speed.min) - 1.0f;
       const float max_torque_speed = safety_interpolate(limits.max_torque_lookup, fudged_speed) + 1.0f;
-      max_torque = (int)max_torque_speed;
+      max_torque = (int32_t)max_torque_speed;
       max_torque = safety_min_int(max_torque, limits.max_torque);  // a negative lookup only makes the limit stricter
     }
 
@@ -168,8 +168,8 @@ static bool rt_angle_rate_limit_check(AngleSteeringLimits limits) {
   uint32_t ts = safety_ts;
 
   // *** angle real time rate limit check ***
-  int max_rt_msgs = rt_max_msgs(limits.frequency);
-  if ((int)safety.rt_angle_msgs > max_rt_msgs) {
+  int32_t max_rt_msgs = rt_max_msgs(limits.frequency);
+  if ((int32_t)safety.rt_angle_msgs > max_rt_msgs) {
     violation = true;
   }
 
@@ -190,9 +190,9 @@ static bool rt_curvature_rate_limit_check(CurvatureSteeringLimits limits) {
   uint32_t ts = safety_ts;
 
   // *** curvature real time rate limit check ***
-  int max_rt_msgs = rt_max_msgs(limits.frequency);
+  int32_t max_rt_msgs = rt_max_msgs(limits.frequency);
   uint32_t rt_msgs = safety.curvature_state.rt_msgs + safety.curvature_state.rt_msgs_prev;
-  if ((int)rt_msgs > max_rt_msgs) {
+  if ((int32_t)rt_msgs > max_rt_msgs) {
     violation = true;
   }
   safety.curvature_state.rt_msgs += 1U;
@@ -207,14 +207,14 @@ static bool rt_curvature_rate_limit_check(CurvatureSteeringLimits limits) {
   return violation;
 }
 
-static bool steer_angle_cmd_inactive_check(int desired_angle, int max_angle) {
-  const int max_inactive_angle = safety_clamp_int(safety.angle_meas.max, -max_angle, max_angle) + 1;
-  const int min_inactive_angle = safety_clamp_int(safety.angle_meas.min, -max_angle, max_angle) - 1;
+static bool steer_angle_cmd_inactive_check(int32_t desired_angle, int32_t max_angle) {
+  const int32_t max_inactive_angle = safety_clamp_int(safety.angle_meas.max, -max_angle, max_angle) + 1;
+  const int32_t min_inactive_angle = safety_clamp_int(safety.angle_meas.min, -max_angle, max_angle) - 1;
   return safety_max_limit_check(desired_angle, max_inactive_angle, min_inactive_angle);
 }
 
 // Shared safety checks for angle-based steering commands, after the limit checks
-static bool steer_angle_cmd_common_checks(bool limit_violation, int desired_angle, bool steer_control_enabled, int max_angle) {
+static bool steer_angle_cmd_common_checks(bool limit_violation, int32_t desired_angle, bool steer_control_enabled, int32_t max_angle) {
   safety.desired_angle_last = desired_angle;
 
   // Angle should be close to current angle while not steering
@@ -233,7 +233,7 @@ static bool steer_angle_cmd_common_checks(bool limit_violation, int desired_angl
 }
 
 // Safety checks for angle-based steering commands
-static bool steer_angle_cmd_checks(int desired_angle, bool steer_control_enabled, const AngleSteeringLimits limits) {
+static bool steer_angle_cmd_checks(int32_t desired_angle, bool steer_control_enabled, const AngleSteeringLimits limits) {
   bool violation = false;
 
   if (safety.controls_allowed && steer_control_enabled) {
@@ -242,13 +242,13 @@ static bool steer_angle_cmd_checks(int desired_angle, bool steer_control_enabled
     // always slightly above openpilot's in case we read an updated speed in between angle commands
     // TODO: this speed fudge can be much lower, look at data to determine the lowest reasonable offset
     const float fudged_speed = vehicle_speed_ms(safety.vehicle_speed.min) - 1.0f;
-    int delta_angle_up = limit_to_can(safety_interpolate(limits.angle_rate_up_lookup, fudged_speed), limits.angle_deg_to_can, 1.0f);
-    int delta_angle_down = limit_to_can(safety_interpolate(limits.angle_rate_down_lookup, fudged_speed), limits.angle_deg_to_can, 1.0f);
+    int32_t delta_angle_up = limit_to_can(safety_interpolate(limits.angle_rate_up_lookup, fudged_speed), limits.angle_deg_to_can, 1.0f);
+    int32_t delta_angle_down = limit_to_can(safety_interpolate(limits.angle_rate_down_lookup, fudged_speed), limits.angle_deg_to_can, 1.0f);
 
     // allow down limits at zero since small floats from openpilot will be rounded to 0
     // TODO: openpilot should be cognizant of this and not send small floats
-    int highest_desired_angle = safety.desired_angle_last + ((safety.desired_angle_last > 0) ? delta_angle_up : delta_angle_down);
-    int lowest_desired_angle = safety.desired_angle_last - ((safety.desired_angle_last >= 0) ? delta_angle_down : delta_angle_up);
+    int32_t highest_desired_angle = safety.desired_angle_last + ((safety.desired_angle_last > 0) ? delta_angle_up : delta_angle_down);
+    int32_t lowest_desired_angle = safety.desired_angle_last - ((safety.desired_angle_last >= 0) ? delta_angle_down : delta_angle_up);
 
     // check for violation;
     violation = safety_max_limit_check(desired_angle, highest_desired_angle, lowest_desired_angle);
@@ -257,7 +257,7 @@ static bool steer_angle_cmd_checks(int desired_angle, bool steer_control_enabled
 }
 
 // Safety checks for curvature-based steering commands
-static bool steer_curvature_cmd_checks(int desired_curvature, int steer_power, bool steer_control_enabled, const CurvatureSteeringLimits limits) {
+static bool steer_curvature_cmd_checks(int32_t desired_curvature, int32_t steer_power, bool steer_control_enabled, const CurvatureSteeringLimits limits) {
   // Highway curves are rolled in the direction of the turn, add tolerance to compensate
   const float MAX_LATERAL_ACCEL = ISO_LATERAL_ACCEL + (EARTH_G * AVERAGE_ROAD_ROLL);  // ~3.6 m/s^2
   // Lower than ISO 11270 lateral jerk limit, which is 5.0 m/s^3
@@ -274,16 +274,16 @@ static bool steer_curvature_cmd_checks(int desired_curvature, int steer_power, b
 
     // *** ISO lateral accel limit ***
     const float max_curvature = MAX_LATERAL_ACCEL / (fudged_speed * fudged_speed);
-    const int max_curvature_can = limit_to_can(max_curvature, limits.curvature_to_can, 1.0f);
+    const int32_t max_curvature_can = limit_to_can(max_curvature, limits.curvature_to_can, 1.0f);
     const bool lateral_accel_violation = safety_max_limit_check(desired_curvature, max_curvature_can, -max_curvature_can);
 
     // *** ISO lateral jerk limit ***
     const float max_curvature_rate_sec = MAX_LATERAL_JERK / (fudged_speed * fudged_speed);
     const float max_curvature_delta = max_curvature_rate_sec / (float)limits.frequency;
-    const int max_curvature_delta_can = limit_to_can(max_curvature_delta, limits.curvature_to_can, 1.0f);
+    const int32_t max_curvature_delta_can = limit_to_can(max_curvature_delta, limits.curvature_to_can, 1.0f);
 
-    int highest_desired_curvature = safety.curvature_state.desired_last + max_curvature_delta_can;
-    int lowest_desired_curvature = safety.curvature_state.desired_last - max_curvature_delta_can;
+    int32_t highest_desired_curvature = safety.curvature_state.desired_last + max_curvature_delta_can;
+    int32_t lowest_desired_curvature = safety.curvature_state.desired_last - max_curvature_delta_can;
 
     // *** curvature error from measured ***
     // ensure we start moving in direction of meas while respecting relaxed rate limits if error is exceeded
@@ -291,29 +291,29 @@ static bool steer_curvature_cmd_checks(int desired_curvature, int steer_power, b
       // flipped fudge to avoid false positives
       const float fudged_speed_error = safety_max_float(vehicle_speed_ms(safety.vehicle_speed.max) + 1.0f, 1.0f);
       const float max_curvature_rate_sec_relaxed = MAX_LATERAL_JERK / (fudged_speed_error * fudged_speed_error);
-      const int max_curvature_delta_relaxed_can = limit_to_can(max_curvature_rate_sec_relaxed / (float)limits.frequency, limits.curvature_to_can, -1.0f);
+      const int32_t max_curvature_delta_relaxed_can = limit_to_can(max_curvature_rate_sec_relaxed / (float)limits.frequency, limits.curvature_to_can, -1.0f);
 
       // openpilot clips its command to the lateral accel limit and to what the EPS accepts,
       // so requiring more curvature than either can never be met
-      const int max_curvature_accel_can = limit_to_can(MAX_LATERAL_ACCEL / (fudged_speed_error * fudged_speed_error), limits.curvature_to_can, -1.0f);
-      const int max_curvature_relaxed_can = safety_min_int(max_curvature_accel_can, limits.max_curvature);
+      const int32_t max_curvature_accel_can = limit_to_can(MAX_LATERAL_ACCEL / (fudged_speed_error * fudged_speed_error), limits.curvature_to_can, -1.0f);
+      const int32_t max_curvature_relaxed_can = safety_min_int(max_curvature_accel_can, limits.max_curvature);
 
       // the minimum and maximum curvature allowed based on the measured curvature
-      const int lowest_desired_curvature_error = safety.curvature_state.meas.min - limits.max_curvature_error - 1;
-      const int highest_desired_curvature_error = safety.curvature_state.meas.max + limits.max_curvature_error + 1;
+      const int32_t lowest_desired_curvature_error = safety.curvature_state.meas.min - limits.max_curvature_error - 1;
+      const int32_t highest_desired_curvature_error = safety.curvature_state.meas.max + limits.max_curvature_error + 1;
 
       if (safety.curvature_state.desired_last < lowest_desired_curvature_error) {
         // demand winding up: never require more than the relaxed step, never past the error band edge,
         // and never past what openpilot can reach (lat accel or max_curvature).
-        const int relaxed_step = safety_min_int(safety.curvature_state.desired_last + max_curvature_delta_relaxed_can,
+        const int32_t relaxed_step = safety_min_int(safety.curvature_state.desired_last + max_curvature_delta_relaxed_can,
                                                 lowest_desired_curvature_error);
-        const int required = safety_min_int(relaxed_step, max_curvature_relaxed_can);
+        const int32_t required = safety_min_int(relaxed_step, max_curvature_relaxed_can);
         lowest_desired_curvature = safety_max_int(lowest_desired_curvature, required);  // can't widen the rate limit window
 
       } else if (safety.curvature_state.desired_last > highest_desired_curvature_error) {
-        const int relaxed_step = safety_max_int(safety.curvature_state.desired_last - max_curvature_delta_relaxed_can,
+        const int32_t relaxed_step = safety_max_int(safety.curvature_state.desired_last - max_curvature_delta_relaxed_can,
                                                 highest_desired_curvature_error);
-        const int required = safety_max_int(relaxed_step, -max_curvature_relaxed_can);
+        const int32_t required = safety_max_int(relaxed_step, -max_curvature_relaxed_can);
         highest_desired_curvature = safety_min_int(highest_desired_curvature, required);
 
       } else {
@@ -365,7 +365,7 @@ static float get_angle_from_curvature(const float curvature, const float curvatu
   return curvature * params.steer_ratio / curvature_factor * RAD_TO_DEG;
 }
 
-static bool steer_angle_cmd_checks_vm(int desired_angle, bool steer_control_enabled, const AngleSteeringLimits limits,
+static bool steer_angle_cmd_checks_vm(int32_t desired_angle, bool steer_control_enabled, const AngleSteeringLimits limits,
                                const AngleSteeringParams params) {
   // This check uses a simple vehicle model to allow for constant lateral acceleration and jerk limits across all speeds.
   // TODO: remove the inaccurate breakpoint angle limiting function above and always use this one
@@ -388,18 +388,18 @@ static bool steer_angle_cmd_checks_vm(int desired_angle, bool steer_control_enab
 
     // finally get max angle delta per frame
     const float max_angle_delta = max_angle_rate_sec / (float)limits.frequency;
-    const int max_angle_delta_can = limit_to_can(max_angle_delta, limits.angle_deg_to_can, 1.0f);
+    const int32_t max_angle_delta_can = limit_to_can(max_angle_delta, limits.angle_deg_to_can, 1.0f);
 
     // NOTE: symmetric up and down limits
-    const int highest_desired_angle = safety.desired_angle_last + max_angle_delta_can;
-    const int lowest_desired_angle = safety.desired_angle_last - max_angle_delta_can;
+    const int32_t highest_desired_angle = safety.desired_angle_last + max_angle_delta_can;
+    const int32_t lowest_desired_angle = safety.desired_angle_last - max_angle_delta_can;
 
     const bool rate_violation = safety_max_limit_check(desired_angle, highest_desired_angle, lowest_desired_angle);
 
     // *** ISO lateral accel limit ***
     const float max_curvature = MAX_LATERAL_ACCEL / (fudged_speed * fudged_speed);
     const float max_angle = get_angle_from_curvature(max_curvature, curvature_factor, params);
-    const int max_angle_can = limit_to_can(max_angle, limits.angle_deg_to_can, 1.0f);
+    const int32_t max_angle_can = limit_to_can(max_angle, limits.angle_deg_to_can, 1.0f);
 
     const bool lateral_accel_violation = safety_max_limit_check(desired_angle, max_angle_can, -max_angle_can);
 

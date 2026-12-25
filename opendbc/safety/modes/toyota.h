@@ -68,7 +68,7 @@
 
 static uint32_t toyota_compute_checksum(const CANPacket_t *msg) {
   uint32_t len = GET_LEN(msg);
-  uint8_t checksum = (uint8_t)(msg->addr) + (uint8_t)((unsigned int)(msg->addr) >> 8U) + (uint8_t)(len);
+  uint8_t checksum = (uint8_t)(msg->addr) + (uint8_t)((uint32_t)(msg->addr) >> 8U) + (uint8_t)(len);
   for (uint32_t i = 0U; (i + 1U) < len; i++) {
     checksum += (uint8_t)msg->data[i];
   }
@@ -100,7 +100,7 @@ static bool toyota_get_quality_flag_valid(const CANPacket_t *msg) {
 static void toyota_rx_hook(const CANPacket_t *msg) {
   // get eps motor torque (0.66 factor in dbc)
   if (msg_matches(msg, 0x260U, 0U)) {
-    int torque_meas_new = to_signed(GET_BYTES_BE(msg, 5, 2), 16);
+    int32_t torque_meas_new = to_signed(GET_BYTES_BE(msg, 5, 2), 16);
 
     // scale by dbc_factor
     torque_meas_new = (torque_meas_new * safety_setup.toyota_dbc_eps_torque_factor) / 100;
@@ -113,14 +113,14 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
     safety.torque_meas.max++;
 
     // driver torque for angle limiting
-    int torque_driver_new = to_signed(GET_BYTES_BE(msg, 1, 2), 16);
+    int32_t torque_driver_new = to_signed(GET_BYTES_BE(msg, 1, 2), 16);
     update_sample(&safety.torque_driver, torque_driver_new);
 
     // LTA request angle should match current angle while inactive, clipped to max accepted angle.
     // note that angle can be relative to init angle on some TSS2 platforms, LTA has the same offset
     bool steer_angle_initializing = GET_BIT(msg, 3U);
     if (!steer_angle_initializing) {
-      int angle_meas_new = to_signed(GET_BYTES_BE(msg, 3, 2), 16);
+      int32_t angle_meas_new = to_signed(GET_BYTES_BE(msg, 3, 2), 16);
       update_sample(&safety.angle_meas, angle_meas_new);
     }
   }
@@ -159,12 +159,12 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
 
   // sample speed
   if (msg_matches(msg, 0xaaU, 0U)) {
-    int speed = 0;
+    int32_t speed = 0;
     bool moving = false;
     // sum 4 wheel speeds. conversion: raw * 0.01 - 67.67
-    for (int i = 0; i < 8; i += 2) {
+    for (int32_t i = 0; i < 8; i += 2) {
       uint32_t wheel_speed_raw = GET_BYTES_BE(msg, i, 2) & 0x7FFFU;
-      int wheel_speed = (int)wheel_speed_raw - 6767;
+      int32_t wheel_speed = (int32_t)wheel_speed_raw - 6767;
       speed += wheel_speed;
       // moving if any wheel turns, either way, even when the speeds sum to zero
       moving = moving || (wheel_speed != 0);
@@ -176,7 +176,7 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
 }
 
 // true if both the smallest and largest recent samples are beyond +/-limit
-static bool toyota_torque_over_limit(const struct sample_t *sample, const int limit) {
+static bool toyota_torque_over_limit(const struct sample_t *sample, const int32_t limit) {
   return safety_max_limit_check(sample->min, limit, -limit) && safety_max_limit_check(sample->max, limit, -limit);
 }
 
@@ -212,8 +212,8 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
     },
   };
 
-  const int TOYOTA_LTA_MAX_MEAS_TORQUE = 1500;
-  const int TOYOTA_LTA_MAX_DRIVER_TORQUE = 150;
+  const int32_t TOYOTA_LTA_MAX_MEAS_TORQUE = 1500;
+  const int32_t TOYOTA_LTA_MAX_DRIVER_TORQUE = 150;
 
   // longitudinal limits
   const LongitudinalLimits TOYOTA_LONG_LIMITS = {
@@ -226,7 +226,7 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
   // Check if msg is sent on BUS 0
   // ACCEL: safety check on byte 1-2
   if (msg_matches(msg, 0x343U, 0U)) {
-    int desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
+    int32_t desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
 
     bool violation = longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
 #ifdef ALLOW_DEBUG
@@ -254,7 +254,7 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
 
 #ifdef ALLOW_DEBUG
   if (msg_matches(msg, 0x183U, 0U)) {
-    int desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
+    int32_t desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
 
     tx = !longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
   }
@@ -275,7 +275,7 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
     bool lta_request = GET_BIT(msg, 0U);
     bool lta_request2 = GET_BIT(msg, 25U);
     uint8_t torque_wind_down = msg->data[5];
-    int lta_angle = to_signed(GET_BYTES_BE(msg, 1, 2), 16);
+    int32_t lta_angle = to_signed(GET_BYTES_BE(msg, 1, 2), 16);
 
     bool steer_control_enabled = lta_request || lta_request2;
     if (!safety_setup.toyota_lta) {
@@ -332,7 +332,7 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
 
   // STEER: safety check on bytes 2-3
   if (msg_matches(msg, 0x2E4U, 0U)) {
-    int desired_torque = to_signed(GET_BYTES_BE(msg, 1, 2), 16);
+    int32_t desired_torque = to_signed(GET_BYTES_BE(msg, 1, 2), 16);
     bool steer_req = GET_BIT(msg, 0U);
     // When using LTA (angle control), assert no actuation on LKA message
     if (!safety_setup.toyota_lta) {
@@ -394,7 +394,7 @@ static safety_config toyota_init(uint16_t param) {
   safety_setup.toyota_stock_longitudinal = GET_FLAG(param, TOYOTA_PARAM_STOCK_LONGITUDINAL);
   safety_setup.toyota_lta = GET_FLAG(param, TOYOTA_PARAM_LTA);
   uint32_t eps_factor = param & TOYOTA_EPS_FACTOR;
-  safety_setup.toyota_dbc_eps_torque_factor = (int)eps_factor;
+  safety_setup.toyota_dbc_eps_torque_factor = (int32_t)eps_factor;
 
   safety_config ret;
 #ifdef ALLOW_DEBUG

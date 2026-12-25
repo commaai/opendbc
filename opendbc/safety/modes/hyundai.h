@@ -110,18 +110,18 @@ static uint32_t hyundai_compute_checksum(const CANPacket_t *msg) {
   uint8_t chksum = 0;
   if (msg->addr == 0x386U) {
     // count the bits
-    for (int i = 0; i < 8; i++) {
+    for (int32_t i = 0; i < 8; i++) {
       uint8_t b = msg->data[i];
       // exclude checksum and counter, the top two bits of odd bytes
-      const int bit_count = ((i % 2) == 0) ? 8 : 6;
-      for (int j = 0; j < bit_count; j++) {
+      const int32_t bit_count = ((i % 2) == 0) ? 8 : 6;
+      for (int32_t j = 0; j < bit_count; j++) {
         chksum += (b >> (uint8_t)j) & 1U;
       }
     }
     chksum = (chksum ^ 9U) & 15U;
   } else {
     // sum of nibbles
-    for (int i = 0; i < 8; i++) {
+    for (int32_t i = 0; i < 8; i++) {
       if ((msg->addr == 0x394U) && (i == 7)) {
         continue;  // exclude
       }
@@ -150,7 +150,7 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
   }
 
   if (msg_matches(msg, 0x251U, 0U)) {
-    int torque_driver_new = from_offset(GET_BYTES_LE(msg, 0, 2) & 0x7ffU, 1024);
+    int32_t torque_driver_new = from_offset(GET_BYTES_LE(msg, 0, 2) & 0x7ffU, 1024);
     // update array of samples
     update_sample(&safety.torque_driver, torque_driver_new);
   }
@@ -209,8 +209,8 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 
   // ACCEL: safety check
   if (msg->addr == 0x421U) {
-    int desired_accel_raw = from_offset(GET_BYTES_LE(msg, 3, 2) & 0x7FFU, 1023);
-    int desired_accel_val = from_offset(GET_BYTES_LE(msg, 4, 2) >> 5, 1023);
+    int32_t desired_accel_raw = from_offset(GET_BYTES_LE(msg, 3, 2) & 0x7FFU, 1023);
+    int32_t desired_accel_val = from_offset(GET_BYTES_LE(msg, 4, 2) >> 5, 1023);
 
     uint8_t aeb_decel_cmd = msg->data[2];
     bool aeb_req = GET_BIT(msg, 54U);
@@ -231,7 +231,7 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 
   // LKA STEER: safety check
   if (msg->addr == 0x340U) {
-    int desired_torque = from_offset((GET_BYTES_LE(msg, 0, 4) >> 16) & 0x7ffU, 1024);
+    int32_t desired_torque = from_offset((GET_BYTES_LE(msg, 0, 4) >> 16) & 0x7ffU, 1024);
     bool steer_req = GET_BIT(msg, 27U);
 
     const TorqueSteeringLimits limits = safety_setup.hyundai_alt_limits_2 ? HYUNDAI_STEERING_LIMITS_ALT_2 :

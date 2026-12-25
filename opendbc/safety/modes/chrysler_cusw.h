@@ -26,7 +26,7 @@ static safety_config chrysler_cusw_init(uint16_t param) {
 static void chrysler_cusw_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x1ECU, 0U)) {
     // Signal: EPS_STATUS.TORQUE_MOTOR
-    int torque_meas_new = from_offset(GET_BYTES_BE(msg, 3, 2) & 0xFFFU, 2048);
+    int32_t torque_meas_new = from_offset(GET_BYTES_BE(msg, 3, 2) & 0xFFFU, 2048);
     update_sample(&safety.torque_meas, torque_meas_new);
   }
 
@@ -66,7 +66,7 @@ static bool chrysler_cusw_tx_hook(const CANPacket_t *msg) {
 
   if (msg->addr == 0x1F6U) {
     // Signal: LKAS_COMMAND.STEERING_TORQUE
-    int desired_torque = from_offset(GET_BYTES_BE(msg, 0, 2) >> 5, 1024);
+    int32_t desired_torque = from_offset(GET_BYTES_BE(msg, 0, 2) >> 5, 1024);
 
     // Signal: LKAS_COMMAND.LKAS_CONTROL_BIT
     const bool steer_req = GET_BIT(msg, 12U);

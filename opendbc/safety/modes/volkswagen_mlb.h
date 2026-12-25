@@ -92,7 +92,7 @@ static bool volkswagen_mlb_tx_hook(const CANPacket_t *msg) {
 
   // Safety check for HCA_01 Heading Control Assist torque
   if (msg->addr == MSG_HCA_01) {
-    int desired_torque = volkswagen_mlb_mqb_steering_control_torque(msg);
+    int32_t desired_torque = volkswagen_mlb_mqb_steering_control_torque(msg);
 
     bool steer_req = (msg->data[4] & 0xFU) == 7U;  // HCA_01_Status_HCA, openpilot only sends 7 when steering
 

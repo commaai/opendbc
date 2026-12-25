@@ -5,7 +5,7 @@
 #include "opendbc/safety/modes/defaults.h"
 
 static bool elm327_tx_hook(const CANPacket_t *msg) {
-  const unsigned int GM_CAMERA_DIAG_ADDR = 0x24BU;
+  const uint32_t GM_CAMERA_DIAG_ADDR = 0x24BU;
 
   bool tx = true;
   uint32_t len = GET_LEN(msg);

@@ -74,7 +74,7 @@ static bool psa_get_quality_flag_valid(const CANPacket_t *msg) {
 
 static void psa_rx_hook(const CANPacket_t *msg) {
   if (msg->addr == PSA_STEERING_ALT) {
-    int angle_meas_new = to_signed(GET_BYTES_BE(msg, 0, 2), 16);  // ANGLE
+    int32_t angle_meas_new = to_signed(GET_BYTES_BE(msg, 0, 2), 16);  // ANGLE
     update_sample(&safety.angle_meas, angle_meas_new);
   }
   if (msg_matches(msg, PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS)) {
@@ -111,7 +111,7 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
 
   // The TX list dispatches only PSA_LANE_KEEP_ASSIST on PSA_MAIN_BUS to this hook.
   // SET_ANGLE
-  int desired_angle = to_signed(GET_BYTES_BE(msg, 6, 2) >> 2, 14);
+  int32_t desired_angle = to_signed(GET_BYTES_BE(msg, 6, 2) >> 2, 14);
   // TORQUE_FACTOR
   bool lka_active = (msg->data[5] >> 1) != 0U;
 

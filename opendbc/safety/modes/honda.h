@@ -25,7 +25,7 @@
 #define HONDA_BTN_RESUME 4U
 #endif
 
-static unsigned int honda_get_pt_bus(void) {
+static uint32_t honda_get_pt_bus(void) {
   return ((safety_setup.honda_hw == HONDA_BOSCH) && !safety_setup.honda_bosch_radarless && !safety_setup.honda_bosch_canfd) ? 1U : 0U;
 }
 
@@ -34,13 +34,13 @@ static uint32_t honda_get_checksum(const CANPacket_t *msg) {
 }
 
 static uint32_t honda_compute_checksum(const CANPacket_t *msg) {
-  int len = (int)GET_LEN(msg);
+  int32_t len = (int32_t)GET_LEN(msg);
   uint8_t checksum = 0U;
-  unsigned int addr = msg->addr;
+  uint32_t addr = msg->addr;
   while (addr > 0U) {
     checksum += (uint8_t)(addr & 0xFU); addr >>= 4;
   }
-  for (int j = 0; j < len; j++) {
+  for (int32_t j = 0; j < len; j++) {
     uint8_t byte = msg->data[j];
     checksum += (uint8_t)(byte & 0xFU) + (byte >> 4U);
     if (j == (len - 1)) {
@@ -58,7 +58,7 @@ static void honda_rx_hook(const CANPacket_t *msg) {
 #ifdef ALLOW_DEBUG
   const bool pcm_cruise = ((safety_setup.honda_hw == HONDA_BOSCH) && !safety_setup.honda_bosch_long) || (safety_setup.honda_hw == HONDA_NIDEC);
 #endif
-  unsigned int pt_bus = honda_get_pt_bus();
+  uint32_t pt_bus = honda_get_pt_bus();
 
   // sample speed
   if (msg->addr == 0x158U) {
@@ -168,15 +168,15 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
-  unsigned int bus_pt = honda_get_pt_bus();
-  unsigned int bus_buttons = (safety_setup.honda_bosch_radarless) ? 2U : bus_pt;  // the camera controls ACC on radarless Bosch cars
+  uint32_t bus_pt = honda_get_pt_bus();
+  uint32_t bus_buttons = (safety_setup.honda_bosch_radarless) ? 2U : bus_pt;  // the camera controls ACC on radarless Bosch cars
 
   // ACC_HUD: safety check (nidec w/o pedal)
   if (msg_matches(msg, 0x30CU, bus_pt)) {
     uint32_t pcm_speed = GET_BYTES_BE(msg, 0, 2);
-    int pcm_gas = (int)msg->data[2];
+    int32_t pcm_gas = (int32_t)msg->data[2];
 
-    const bool speed_violation = longitudinal_speed_checks((int)pcm_speed, HONDA_NIDEC_LONG_LIMITS);
+    const bool speed_violation = longitudinal_speed_checks((int32_t)pcm_speed, HONDA_NIDEC_LONG_LIMITS);
     const bool gas_violation = longitudinal_gas_checks(pcm_gas, HONDA_NIDEC_LONG_LIMITS);
     bool violation = speed_violation || gas_violation;
     if (violation) {
@@ -187,7 +187,7 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
   // BRAKE: safety check (nidec)
   if (msg_matches(msg, 0x1FAU, bus_pt)) {
     safety.honda_brake = GET_BYTES_BE(msg, 0, 2) >> 6;
-    if (longitudinal_brake_checks((int)safety.honda_brake, HONDA_NIDEC_LONG_LIMITS)) {
+    if (longitudinal_brake_checks((int32_t)safety.honda_brake, HONDA_NIDEC_LONG_LIMITS)) {
       tx = false;
     }
     if (safety.honda_fwd_brake) {
@@ -206,9 +206,9 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
 #ifdef ALLOW_DEBUG
   // BRAKE/GAS: safety check (bosch)
   if (msg_matches(msg, 0x1DFU, bus_pt)) {
-    int accel = to_signed(GET_BYTES_BE(msg, 3, 2) >> 5, 11);
+    int32_t accel = to_signed(GET_BYTES_BE(msg, 3, 2) >> 5, 11);
 
-    int gas = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
+    int32_t gas = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
 
     const bool accel_violation = longitudinal_accel_checks(accel, HONDA_BOSCH_LONG_LIMITS);
     const bool gas_violation = longitudinal_gas_checks(gas, HONDA_BOSCH_LONG_LIMITS);
@@ -225,7 +225,7 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
 
   // ACCEL: safety check (radarless)
   if (msg_matches(msg, 0x1C8U, bus_pt)) {
-    int accel = to_signed(GET_BYTES_BE(msg, 0, 2) >> 4, 12);
+    int32_t accel = to_signed(GET_BYTES_BE(msg, 0, 2) >> 4, 12);
 
     const bool accel_violation = longitudinal_accel_checks(accel, HONDA_BOSCH_LONG_LIMITS);
 
@@ -450,7 +450,7 @@ static safety_config honda_bosch_init(uint16_t param) {
   return ret;
 }
 
-static bool honda_nidec_fwd_hook(int bus_num, int addr) {
+static bool honda_nidec_fwd_hook(int32_t bus_num, int32_t addr) {
   bool block_msg = false;
 
   if (bus_num == 2) {

@@ -69,7 +69,7 @@ static void volkswagen_mqb_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, MSG_TSK_06, 0U)) {
     uint8_t tsk_status = msg->data[3] & 0x7U;
-    volkswagen_tsk_status_check((int)tsk_status, !safety_setup.volkswagen_longitudinal);
+    volkswagen_tsk_status_check((int32_t)tsk_status, !safety_setup.volkswagen_longitudinal);
   }
 
   if (msg_matches(msg, MSG_GRA_ACC_01, 0U)) {
@@ -132,7 +132,7 @@ static bool volkswagen_mqb_tx_hook(const CANPacket_t *msg) {
 
   // Safety check for HCA_01 Heading Control Assist torque
   if (msg->addr == MSG_HCA_01) {
-    int desired_torque = volkswagen_mlb_mqb_steering_control_torque(msg);
+    int32_t desired_torque = volkswagen_mlb_mqb_steering_control_torque(msg);
     bool steer_req = GET_BIT(msg, 30U);
 
     if (steer_torque_cmd_checks(desired_torque, steer_req, VOLKSWAGEN_MQB_STEERING_LIMITS)) {
@@ -145,14 +145,14 @@ static bool volkswagen_mqb_tx_hook(const CANPacket_t *msg) {
   // To avoid floating point math, scale upward and compare to pre-scaled safety m/s2 boundaries
   if ((msg->addr == MSG_ACC_06) || (msg->addr == MSG_ACC_07)) {
     bool violation = false;
-    int desired_accel;
+    int32_t desired_accel;
 
     if (msg->addr == MSG_ACC_06) {
       // Signal: ACC_06.ACC_Sollbeschleunigung_02 (acceleration in m/s2, scale 0.005, offset -7.22)
       desired_accel = from_offset((GET_BYTES_LE(msg, 3, 2) & 0x7FFU) * 5U, 7220);
     } else {
       // Signal: ACC_07.ACC_Folgebeschl (acceleration in m/s2, scale 0.03, offset -4.6)
-      int secondary_accel = ((int)msg->data[4] * 30) - 4600;
+      int32_t secondary_accel = ((int32_t)msg->data[4] * 30) - 4600;
       violation = (secondary_accel != 3020);  // enforce always inactive (one increment above max range) at this time
       // Signal: ACC_07.ACC_Sollbeschleunigung_02 (acceleration in m/s2, scale 0.005, offset -7.22)
       desired_accel = from_offset(((GET_BYTES_LE(msg, 6, 2) >> 5) & 0x7FFU) * 5U, 7220);

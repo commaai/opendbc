@@ -76,7 +76,7 @@ static void rivian_rx_hook(const CANPacket_t *msg) {
 
   // Driver torque
   if (msg_matches(msg, 0x380U, 0U)) {
-    int torque_driver_new = from_offset(GET_BYTES_BE(msg, 2, 2) >> 4, 2050);
+    int32_t torque_driver_new = from_offset(GET_BYTES_BE(msg, 2, 2) >> 4, 2050);
     update_sample(&safety.torque_driver, torque_driver_new);
   }
 
@@ -121,7 +121,7 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
 
   // Steering control
   if (msg_matches(msg, 0x120U, 0U)) {
-    int desired_torque = from_offset(GET_BYTES_BE(msg, 2, 2) >> 5U, 1024);
+    int32_t desired_torque = from_offset(GET_BYTES_BE(msg, 2, 2) >> 5U, 1024);
     bool steer_req = GET_BIT(msg, 28U);
 
     if (steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_STEERING_LIMITS)) {
@@ -132,7 +132,7 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
 #ifdef ALLOW_DEBUG
   // Longitudinal control
   if (msg_matches(msg, 0x160U, 0U)) {
-    int raw_accel = from_offset(GET_BYTES_BE(msg, 2, 2) >> 5U, 1024);
+    int32_t raw_accel = from_offset(GET_BYTES_BE(msg, 2, 2) >> 5U, 1024);
     if (longitudinal_accel_checks(raw_accel, RIVIAN_LONG_LIMITS)) {
       tx = false;
     }

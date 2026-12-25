@@ -24,7 +24,7 @@ static void mazda_rx_hook(const CANPacket_t *msg) {
   }
 
   if (msg_matches(msg, MAZDA_STEER_TORQUE, MAZDA_MAIN)) {
-    int torque_driver_new = (int)msg->data[0] - 127;
+    int32_t torque_driver_new = (int32_t)msg->data[0] - 127;
     // update array of samples
     update_sample(&safety.torque_driver, torque_driver_new);
   }
@@ -59,7 +59,7 @@ static bool mazda_tx_hook(const CANPacket_t *msg) {
   // Check if msg is sent on the main BUS
   // steer cmd checks
   if (msg_matches(msg, MAZDA_LKAS, MAZDA_MAIN)) {
-    int desired_torque = from_offset(GET_BYTES_BE(msg, 0, 2) & 0xFFFU, 2048);
+    int32_t desired_torque = from_offset(GET_BYTES_BE(msg, 0, 2) & 0xFFFU, 2048);
 
     if (steer_torque_cmd_checks(desired_torque, true, MAZDA_STEERING_LIMITS)) {
       tx = false;

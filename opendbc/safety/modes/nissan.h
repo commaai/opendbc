@@ -17,9 +17,9 @@ static const AngleSteeringLimits NISSAN_STEERING_LIMITS = {
 };
 
 // Nissan's angle signal is inverted around 1310 degrees
-static int nissan_flip_angle(uint32_t angle) {
+static int32_t nissan_flip_angle(uint32_t angle) {
   const float flipped = (1310.0f * NISSAN_STEERING_LIMITS.angle_deg_to_can) - (float)angle;
-  return (int)flipped;
+  return (int32_t)flipped;
 }
 
 static void nissan_rx_hook(const CANPacket_t *msg) {
@@ -27,7 +27,7 @@ static void nissan_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x185U, 0U)) {
     // Current steering angle
     // Factor is -0.01, offset is 1310. Flip to correct sign, but keep units in CAN scale
-    int angle_meas_new = nissan_flip_angle(GET_BYTES_BE(msg, 2, 3) >> 6);
+    int32_t angle_meas_new = nissan_flip_angle(GET_BYTES_BE(msg, 2, 3) >> 6);
 
     // update array of samples
     update_sample(&safety.angle_meas, angle_meas_new);
@@ -74,7 +74,7 @@ static bool nissan_tx_hook(const CANPacket_t *msg) {
   // steer cmd checks
   if (msg->addr == 0x169U) {
     // Factor is -0.01, offset is 1310. Flip to correct sign, but keep units in CAN scale
-    int desired_angle = nissan_flip_angle(GET_BYTES_BE(msg, 0, 3) >> 6);
+    int32_t desired_angle = nissan_flip_angle(GET_BYTES_BE(msg, 0, 3) >> 6);
     bool lka_active = GET_BIT(msg, 52U);
 
     if (steer_angle_cmd_checks(desired_angle, lka_active, NISSAN_STEERING_LIMITS)) {

@@ -31,7 +31,7 @@ void ignition_can_reset(void) {
   prev_counter_rivian = IGNITION_NO_COUNTER;
   prev_counter_tesla = IGNITION_NO_COUNTER;
   prev_counter_vw_meb = IGNITION_NO_COUNTER;
-  for (int i = 0; i < 3; i++) {
+  for (int32_t i = 0; i < 3; i++) {
     prev_counter_psa[i] = IGNITION_NO_COUNTER;
   }
 }

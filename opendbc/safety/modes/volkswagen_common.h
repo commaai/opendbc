@@ -89,7 +89,7 @@ static uint32_t volkswagen_mxb_compute_crc(const CANPacket_t *msg) {
 }
 
 // Signal: TSK_06.TSK_Status (MQB), Motor_51.TSK_Status (MEB)
-static void volkswagen_tsk_status_check(int acc_status, bool stock_acc) {
+static void volkswagen_tsk_status_check(int32_t acc_status, bool stock_acc) {
   bool cruise_engaged = (acc_status == 3) || (acc_status == 4) || (acc_status == 5);
   safety.acc_main_on = cruise_engaged || (acc_status == 2);
 
@@ -115,13 +115,13 @@ static void volkswagen_set_resume_check(bool set_button, bool resume_button) {
   safety.volkswagen_resume_button_prev = resume_button;
 }
 
-static int volkswagen_mlb_mqb_driver_input_torque(const CANPacket_t *msg) {
+static int32_t volkswagen_mlb_mqb_driver_input_torque(const CANPacket_t *msg) {
   // Signal: LH_EPS_03.EPS_Lenkmoment (absolute torque)
   // Signal: LH_EPS_03.EPS_VZ_Lenkmoment (direction)
   return sign_magnitude(GET_BYTES_LE(msg, 5, 2) & 0x3FFU, GET_BIT(msg, 55U));
 }
 
-static int volkswagen_mlb_mqb_steering_control_torque(const CANPacket_t *msg) {
+static int32_t volkswagen_mlb_mqb_steering_control_torque(const CANPacket_t *msg) {
   // Signal: HCA_01.HCA_01_LM_Offset (absolute torque)
   // Signal: HCA_01.HCA_01_LM_OffSign (direction)
   return sign_magnitude(GET_BYTES_LE(msg, 2, 2) & 0x1FFU, GET_BIT(msg, 31U));

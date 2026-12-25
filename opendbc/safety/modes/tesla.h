@@ -84,7 +84,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
   // Steering angle: (0.1 * val) - 819.2 in deg.
   if (msg_matches(msg, 0x370U, 0U)) {
     // Store it 1/10 deg to match steering request
-    const int angle_meas_new = from_offset(GET_BYTES_BE(msg, 4, 2) & 0x3FFFU, 8192);
+    const int32_t angle_meas_new = from_offset(GET_BYTES_BE(msg, 4, 2) & 0x3FFFU, 8192);
     update_sample(&safety.angle_meas, angle_meas_new);
 
     const uint8_t hands_on_level = msg->data[4] >> 6;  // EPAS3S_handsOnLevel
@@ -193,7 +193,7 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
   // Steering control: (0.1 * val) - 1638.35 in deg.
   if (msg->addr == 0x488U) {
     // We use 1/10 deg as a unit here
-    int desired_angle = from_offset(GET_BYTES_BE(msg, 0, 2) & 0x7FFFU, 16384);
+    int32_t desired_angle = from_offset(GET_BYTES_BE(msg, 0, 2) & 0x7FFFU, 16384);
     uint8_t steer_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
     bool steer_control_enabled = steer_control_type == 1U;  // ANGLE_CONTROL
 
@@ -239,8 +239,8 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
       }
 
       // Don't allow any acceleration limits above the safety limits
-      const bool max_accel_violation = longitudinal_accel_checks((int)raw_accel_max, TESLA_LONG_LIMITS);
-      const bool min_accel_violation = longitudinal_accel_checks((int)raw_accel_min, TESLA_LONG_LIMITS);
+      const bool max_accel_violation = longitudinal_accel_checks((int32_t)raw_accel_max, TESLA_LONG_LIMITS);
+      const bool min_accel_violation = longitudinal_accel_checks((int32_t)raw_accel_min, TESLA_LONG_LIMITS);
       violation = violation || max_accel_violation || min_accel_violation;
     } else {
 #else
@@ -265,7 +265,7 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
   return tx;
 }
 
-static bool tesla_fwd_hook(int bus_num, int addr) {
+static bool tesla_fwd_hook(int32_t bus_num, int32_t addr) {
   bool block_msg = false;
 
   if (bus_num == 2) {

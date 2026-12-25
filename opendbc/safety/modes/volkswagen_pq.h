@@ -89,7 +89,7 @@ static void volkswagen_pq_rx_hook(const CANPacket_t *msg) {
   // Signal: Lenkhilfe_3.LH3_LM (absolute torque)
   // Signal: Lenkhilfe_3.LH3_LMSign (direction)
   if (msg_matches(msg, MSG_LENKHILFE_3, 0U)) {
-    int torque_driver_new = sign_magnitude(GET_BYTES_LE(msg, 2, 2) & 0x3FFU, GET_BIT(msg, 26U));
+    int32_t torque_driver_new = sign_magnitude(GET_BYTES_LE(msg, 2, 2) & 0x3FFU, GET_BIT(msg, 26U));
     update_sample(&safety.torque_driver, torque_driver_new);
   }
 
@@ -163,7 +163,7 @@ static bool volkswagen_pq_tx_hook(const CANPacket_t *msg) {
   // Signal: HCA_1.LM_Offsign (direction)
   if (msg->addr == MSG_HCA_1) {
     // DBC scale from PQ network to centi-Nm
-    int desired_torque = sign_magnitude((GET_BYTES_LE(msg, 2, 2) & 0x7FFFU) / 32U, GET_BIT(msg, 31U));
+    int32_t desired_torque = sign_magnitude((GET_BYTES_LE(msg, 2, 2) & 0x7FFFU) / 32U, GET_BIT(msg, 31U));
 
     uint8_t hca_status = msg->data[1] >> 4;
     bool steer_req = ((hca_status == 5U) || (hca_status == 7U));
@@ -177,7 +177,7 @@ static bool volkswagen_pq_tx_hook(const CANPacket_t *msg) {
   // To avoid floating point math, scale upward and compare to pre-scaled safety m/s2 boundaries
   if (msg->addr == MSG_ACC_SYSTEM) {
     // Signal: ACC_System.ACS_Sollbeschl (acceleration in m/s2, scale 0.005, offset -7.22)
-    int desired_accel = from_offset((GET_BYTES_LE(msg, 3, 2) & 0x7FFU) * 5U, 7220);
+    int32_t desired_accel = from_offset((GET_BYTES_LE(msg, 3, 2) & 0x7FFU) * 5U, 7220);
 
     if (longitudinal_accel_checks(desired_accel, VOLKSWAGEN_PQ_LONG_LIMITS)) {
       tx = false;

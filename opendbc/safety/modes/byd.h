@@ -14,7 +14,7 @@ static uint32_t byd_get_checksum(const CANPacket_t *msg) {
 
 static uint32_t byd_compute_checksum(const CANPacket_t *msg) {
   uint8_t sum = 0;
-  for (int i = 0; i < 7; i++) {
+  for (int32_t i = 0; i < 7; i++) {
     sum += msg->data[i];
   }
   return 0xFFU - (uint32_t)sum;
@@ -23,7 +23,7 @@ static uint32_t byd_compute_checksum(const CANPacket_t *msg) {
 static void byd_rx_hook(const CANPacket_t *msg) {
   // Steering angle: 0.1 deg/LSB, signed
   if (msg_matches(msg, 0x11FU, 0U)) {
-    int angle_meas_new = to_signed(GET_BYTES_LE(msg, 0, 2), 16);  // STEER_ANGLE_2
+    int32_t angle_meas_new = to_signed(GET_BYTES_LE(msg, 0, 2), 16);  // STEER_ANGLE_2
     update_sample(&safety.angle_meas, angle_meas_new);
   }
 
@@ -67,7 +67,7 @@ static bool byd_tx_hook(const CANPacket_t *msg) {
 
   // Steering control: 0.1 deg/LSB, signed
   if (msg->addr == 0x1E2U) {
-    int desired_angle = to_signed(GET_BYTES_LE(msg, 3, 2), 16);  // STEER_ANGLE
+    int32_t desired_angle = to_signed(GET_BYTES_LE(msg, 3, 2), 16);  // STEER_ANGLE
     bool steer_req = GET_BIT(msg, 21U);  // STEER_REQ
 
     if (steer_angle_cmd_checks_vm(desired_angle, steer_req, BYD_STEERING_LIMITS, BYD_STEERING_PARAMS)) {

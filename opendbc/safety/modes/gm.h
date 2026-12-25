@@ -22,7 +22,7 @@ static void gm_rx_hook(const CANPacket_t *msg) {
   const uint32_t GM_STANDSTILL_THRSLD = 10U;  // 0.311kph
 
   if (msg_matches(msg, 0x184U, 0U)) {
-    int torque_driver_new = to_signed(GET_BYTES_BE(msg, 6, 2) & 0x7FFU, 11);
+    int32_t torque_driver_new = to_signed(GET_BYTES_BE(msg, 6, 2) & 0x7FFU, 11);
     // update array of samples
     update_sample(&safety.torque_driver, torque_driver_new);
   }
@@ -95,14 +95,14 @@ static bool gm_tx_hook(const CANPacket_t *msg) {
   if (msg->addr == 0x315U) {
     uint32_t brake = GET_BYTES_BE(msg, 0, 2) & 0xFFFU;
     brake = (0x1000U - brake) & 0xFFFU;
-    if (longitudinal_brake_checks((int)brake, *safety_setup.gm_long_limits)) {
+    if (longitudinal_brake_checks((int32_t)brake, *safety_setup.gm_long_limits)) {
       tx = false;
     }
   }
 
   // LKA STEER: safety check
   if (msg->addr == 0x180U) {
-    int desired_torque = to_signed(GET_BYTES_BE(msg, 0, 2) & 0x7FFU, 11);
+    int32_t desired_torque = to_signed(GET_BYTES_BE(msg, 0, 2) & 0x7FFU, 11);
 
     bool steer_req = GET_BIT(msg, 3U);
 
@@ -115,7 +115,7 @@ static bool gm_tx_hook(const CANPacket_t *msg) {
   if (msg->addr == 0x2CBU) {
     bool apply = GET_BIT(msg, 0U);
     // convert float CAN signal to an int for gas checks: 22534 / 0.125 = 180272
-    int gas_regen = from_offset(GET_BYTES_BE(msg, 1, 3) & 0x7FFFFU, 180272);
+    int32_t gas_regen = from_offset(GET_BYTES_BE(msg, 1, 3) & 0x7FFFFU, 180272);
 
     // Allow apply bit in pre-enabled and overriding states
     const bool apply_violation = !safety.controls_allowed && apply;

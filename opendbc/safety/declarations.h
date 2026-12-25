@@ -46,8 +46,8 @@
 
 // length of an RX check array; fails to compile if it has more checks than rx_status can track:
 // the array size is then negative ("size of unnamed array is negative"), which every compiler must diagnose
-#define RX_CHECKS_LEN(rx) (((int)sizeof((rx)) / (int)sizeof((rx)[0])) + \
-                           (0 * (int)sizeof(char[(2 * ((int)MAX_RX_CHECKS - ((int)sizeof((rx)) / (int)sizeof((rx)[0])))) + 1])))
+#define RX_CHECKS_LEN(rx) (((int32_t)sizeof((rx)) / (int32_t)sizeof((rx)[0])) + \
+                           (0 * (int32_t)sizeof(char[(2 * ((int32_t)MAX_RX_CHECKS - ((int32_t)sizeof((rx)) / (int32_t)sizeof((rx)[0])))) + 1])))
 #define BUILD_SAFETY_CFG(rx, tx) ((safety_config){(rx), RX_CHECKS_LEN(rx), \
                                                   (tx), SAFETY_ARRAY_LEN(tx), \
                                                   false})
@@ -78,9 +78,9 @@
 
 // sample struct that keeps 6 samples in memory
 struct sample_t {
-  int values[MAX_SAMPLE_VALS];
-  int min;
-  int max;
+  int32_t values[MAX_SAMPLE_VALS];
+  int32_t min;
+  int32_t max;
 };
 
 // safety code requires floats
@@ -104,33 +104,33 @@ typedef enum {
 
 typedef struct {
   // torque cmd limits
-  const int max_torque;  // this upper limit is always enforced
+  const int32_t max_torque;  // this upper limit is always enforced
   const bool dynamic_max_torque;  // use max_torque_lookup to apply torque limit based on speed
   const struct lookup_t max_torque_lookup;
 
-  const int max_rate_up;
-  const int max_rate_down;
-  const int max_rt_delta;  // max change in torque per 250ms interval (MAX_RT_INTERVAL)
+  const int32_t max_rate_up;
+  const int32_t max_rate_down;
+  const int32_t max_rt_delta;  // max change in torque per 250ms interval (MAX_RT_INTERVAL)
 
   const SteeringControlType type;
 
   // driver torque limits
-  const int driver_torque_allowance;
-  const int driver_torque_multiplier;
+  const int32_t driver_torque_allowance;
+  const int32_t driver_torque_multiplier;
 
   // motor torque limits
-  const int max_torque_error;
+  const int32_t max_torque_error;
 
   // safety around steer req bit
-  const int min_valid_request_frames;
-  const int max_invalid_request_frames;
+  const int32_t min_valid_request_frames;
+  const int32_t max_invalid_request_frames;
   const uint32_t min_valid_request_rt_interval;
   const bool has_steer_req_tolerance;
 } TorqueSteeringLimits;
 
 typedef struct {
   // angle cmd limits
-  const int max_angle;
+  const int32_t max_angle;
 
   const float angle_deg_to_can;
   const struct lookup_t angle_rate_up_lookup;
@@ -140,12 +140,12 @@ typedef struct {
 
 typedef struct {
   // curvature cmd limits
-  const int max_curvature;               // rad/m * curvature_to_can
+  const int32_t max_curvature;               // rad/m * curvature_to_can
   const float curvature_to_can;          // CAN units per rad/m
   const uint32_t frequency;              // Hz
-  const int max_curvature_error;         // rad/m * curvature_to_can, max deviation from measured curvature (0 disables)
+  const int32_t max_curvature_error;         // rad/m * curvature_to_can, max deviation from measured curvature (0 disables)
   const float curvature_error_min_speed; // min speed for the curvature error check [m/s]
-  const int max_steer_power;             // max steer power if EPS supports it (0 disables)
+  const int32_t max_steer_power;             // max steer power if EPS supports it (0 disables)
 } CurvatureSteeringLimits;
 
 // parameters for lateral accel/jerk angle limiting using a simple vehicle model
@@ -157,24 +157,24 @@ typedef struct {
 
 typedef struct {
   // acceleration cmd limits
-  const int max_accel;
-  const int min_accel;
-  const int inactive_accel;
+  const int32_t max_accel;
+  const int32_t min_accel;
+  const int32_t inactive_accel;
 
   // gas & brake cmd limits
   // inactive and min gas are 0 on most safety modes
-  const int max_gas;
-  const int min_gas;
-  const int inactive_gas;
-  const int max_brake;
+  const int32_t max_gas;
+  const int32_t min_gas;
+  const int32_t inactive_gas;
+  const int32_t max_brake;
 
   // transmission rpm limits
-  const int max_transmission_rpm;
-  const int min_transmission_rpm;
-  const int inactive_transmission_rpm;
+  const int32_t max_transmission_rpm;
+  const int32_t min_transmission_rpm;
+  const int32_t inactive_transmission_rpm;
 
   // speed cmd limits
-  const int inactive_speed;
+  const int32_t inactive_speed;
 } LongitudinalLimits;
 
 typedef struct {
@@ -191,7 +191,7 @@ typedef struct {
 // dynamic state of an RX check, reset on safety mode init
 typedef struct {
   uint32_t last_timestamp;           // micro-s
-  int wrong_counters;                // counter of wrong counters, saturated between 0 and MAX_WRONG_COUNTERS
+  int32_t wrong_counters;                // counter of wrong counters, saturated between 0 and MAX_WRONG_COUNTERS
   uint8_t index;                     // if multiple messages are allowed to be checked, this stores the index of the first one seen. only msg[msg_index] will be used
   uint8_t last_counter;              // last counter value
   bool msg_seen;
@@ -208,9 +208,9 @@ typedef struct {
 
 typedef struct {
   const RxCheck *rx_checks;
-  int rx_checks_len;
+  int32_t rx_checks_len;
   const CanMsg *tx_msgs;
-  int tx_msgs_len;
+  int32_t tx_msgs_len;
   bool disable_forwarding;
 } safety_config;
 
@@ -222,7 +222,7 @@ typedef bool (*get_quality_flag_valid_t)(const CANPacket_t *msg);
 typedef safety_config (*safety_hook_init)(uint16_t param);
 typedef void (*rx_hook)(const CANPacket_t *msg);
 typedef bool (*tx_hook)(const CANPacket_t *msg);  // returns true if the message is allowed
-typedef bool (*fwd_hook)(int bus_num, int addr);      // returns true if the message should be blocked from forwarding
+typedef bool (*fwd_hook)(int32_t bus_num, int32_t addr);      // returns true if the message should be blocked from forwarding
 
 typedef struct {
   safety_hook_init init;
@@ -250,7 +250,7 @@ uint32_t microsecond_timer_get(void);
 void safety_tick(void);
 void safety_heartbeat(bool engaged);
 void safety_heartbeat_check(void);
-void safety_alternative_experience(int alt_exp);
+void safety_alternative_experience(int32_t alt_exp);
 
 typedef enum {
   CHRYSLER_RAM_DT,
@@ -267,11 +267,11 @@ typedef enum {HONDA_NIDEC, HONDA_BOSCH} HondaHw;
 
 // for safety modes with curvature steering control
 typedef struct {
-  int desired_last;
+  int32_t desired_last;
   uint32_t rt_msgs;
   uint32_t rt_msgs_prev;
   uint32_t ts_check_last;
-  int steer_power_last;
+  int32_t steer_power_last;
   struct sample_t meas;          // last 6 steer curvatures
 } CurvatureSteeringState;
 
@@ -296,10 +296,10 @@ typedef struct {
   bool safety_rx_checks_invalid;
 
   // for safety modes with torque steering control
-  int desired_torque_last;       // last desired steer torque
-  int rt_torque_last;            // last desired torque for real time check
-  int valid_steer_req_count;     // counter for steer request bit matching non-zero torque
-  int invalid_steer_req_count;   // counter to allow multiple frames of mismatching torque request bit
+  int32_t desired_torque_last;       // last desired steer torque
+  int32_t rt_torque_last;            // last desired torque for real time check
+  int32_t valid_steer_req_count;     // counter for steer request bit matching non-zero torque
+  int32_t invalid_steer_req_count;   // counter to allow multiple frames of mismatching torque request bit
   struct sample_t torque_meas;       // last 6 motor torques produced by the eps
   struct sample_t torque_driver;     // last 6 driver torques measured
   uint32_t ts_torque_check_last;
@@ -312,7 +312,7 @@ typedef struct {
   // for safety modes with angle steering control
   uint32_t rt_angle_msgs;
   uint32_t ts_angle_check_last;
-  int desired_angle_last;
+  int32_t desired_angle_last;
   struct sample_t angle_meas;         // last 6 steer angles
 
   CurvatureSteeringState curvature_state;
@@ -348,7 +348,7 @@ typedef struct {
   uint16_t current_safety_param;
   const safety_hooks *current_hooks;
   safety_config current_safety_config;
-  int alternative_experience;
+  int32_t alternative_experience;
 
   ChryslerPlatform chrysler_platform;
 
@@ -385,7 +385,7 @@ typedef struct {
   bool toyota_alt_brake;
   bool toyota_stock_longitudinal;
   bool toyota_lta;
-  int toyota_dbc_eps_torque_factor;   // conversion factor for STEER_TORQUE_EPS in %: see dbc file
+  int32_t toyota_dbc_eps_torque_factor;   // conversion factor for STEER_TORQUE_EPS in %: see dbc file
 
   bool volkswagen_longitudinal;
   bool volkswagen_meb_alt_crc;
@@ -409,7 +409,7 @@ typedef struct {
   const safety_hooks *hooks;
 } safety_hook_config;
 
-int safety_fwd_hook(int bus_num, int addr);
-int set_safety_hooks(uint16_t mode, uint16_t param);
+int32_t safety_fwd_hook(int32_t bus_num, int32_t addr);
+int32_t set_safety_hooks(uint16_t mode, uint16_t param);
 
 #endif  // SAFETY_DECLARATIONS_H
