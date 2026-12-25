@@ -60,14 +60,47 @@ BO_ 868 RADAR_TRACK_364: 8 XXX
  SG_ ANG_OBJ : 11|12@0- (1,0) [-2047|2047] "" XXX
  SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
 
-BO_ 869 RADAR_TRACK_365: 8 XXX
- SG_ DIST_OBJ : 7|12@0+ (1,0) [0|4095] "" XXX
- SG_ ANG_OBJ : 11|12@0- (1,0) [-2047|2047] "" XXX
- SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
+BO_ 869 RADAR_STATIONARY_365: 8 XXX
+ SG_ DIST_A : 7|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_A : 11|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ FLAG_A : 31|1@0+ (1,0) [0|1] "" XXX
+ SG_ DIST_B : 30|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_B : 34|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ FLAG_B : 54|1@0+ (1,0) [0|1] "" XXX
+ SG_ ID_A : 53|4@0+ (1,0) [0|15] "" XXX
+ SG_ ID_B : 49|4@0+ (1,0) [0|15] "" XXX
+ SG_ CTR : 59|4@0+ (1,0) [0|15] "" XXX
 
-BO_ 870 RADAR_TRACK_366: 8 XXX
- SG_ DIST_OBJ : 7|12@0+ (1,0) [0|4095] "" XXX
- SG_ ANG_OBJ : 11|12@0- (1,0) [-2047|2047] "" XXX
- SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
+BO_ 870 RADAR_STATIONARY_366: 8 XXX
+ SG_ DIST_C : 7|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_C : 11|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ FLAG_C : 31|1@0+ (1,0) [0|1] "" XXX
+ SG_ DIST_D : 30|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_D : 34|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ FLAG_D : 54|1@0+ (1,0) [0|1] "" XXX
+ SG_ ID_C : 53|4@0+ (1,0) [0|15] "" XXX
+ SG_ ID_D : 49|4@0+ (1,0) [0|15] "" XXX
+ SG_ CTR : 59|4@0+ (1,0) [0|15] "" XXX
 
 BO_ 1177 RADAR_499: 8 XXX
+
+CM_ BO_ 869 "Stationary object slots A and B of four (A and B in 0x365, C and D in 0x366), each a distance and an angle like the track slots, no range rate. The objects close in at the own speed, while 0x361-0x364 hold the moving ones. The radar fills free slots in order A to D; an object keeps its slot while it is sent each cycle and may come back in another one after a gap, so follow objects by ID, not by slot. An empty slot reads DIST 255.9375 and ANG 31.96875";
+CM_ SG_ 869 DIST_A "Distance to the object in slot A";
+CM_ SG_ 869 ANG_A "Angle to the object in slot A, positive to the right";
+CM_ SG_ 869 FLAG_A "Could be a low-confidence flag: 1 more often for new objects, toward the edge of the field of view, and in the last ~4 frames before an object passing at the side is dropped. 0 with slot A empty";
+CM_ SG_ 869 ID_A "ID of the object in slot A, 0-14: kept for the object's life, unique among the objects of one cycle and reused after. Almost always 15 with slot A empty";
+CM_ SG_ 869 DIST_B "Distance to the object in slot B";
+CM_ SG_ 869 ANG_B "Angle to the object in slot B, positive to the right";
+CM_ SG_ 869 FLAG_B "Could be a low-confidence flag: 1 more often for new objects, toward the edge of the field of view, and in the last ~4 frames before an object passing at the side is dropped. 0 with slot B empty";
+CM_ SG_ 869 ID_B "ID of the object in slot B, 0-14: kept for the object's life, unique among the objects of one cycle and reused after. Almost always 15 with slot B empty";
+CM_ SG_ 869 CTR "The radar cycle counter, equal to bits 59|4 of 0x361-0x364 in the same cycle";
+CM_ BO_ 870 "Stationary object slots C and D of four (A and B in 0x365, C and D in 0x366), each a distance and an angle like the track slots, no range rate. The objects close in at the own speed, while 0x361-0x364 hold the moving ones. The radar fills free slots in order A to D; an object keeps its slot while it is sent each cycle and may come back in another one after a gap, so follow objects by ID, not by slot. An empty slot reads DIST 255.9375 and ANG 31.96875";
+CM_ SG_ 870 DIST_C "Distance to the object in slot C";
+CM_ SG_ 870 ANG_C "Angle to the object in slot C, positive to the right";
+CM_ SG_ 870 FLAG_C "Could be a low-confidence flag: 1 more often for new objects, toward the edge of the field of view, and in the last ~4 frames before an object passing at the side is dropped. 0 with slot C empty";
+CM_ SG_ 870 ID_C "ID of the object in slot C, 0-14: kept for the object's life, unique among the objects of one cycle and reused after. Almost always 15 with slot C empty";
+CM_ SG_ 870 DIST_D "Distance to the object in slot D";
+CM_ SG_ 870 ANG_D "Angle to the object in slot D, positive to the right";
+CM_ SG_ 870 FLAG_D "Could be a low-confidence flag: 1 more often for new objects, toward the edge of the field of view, and in the last ~4 frames before an object passing at the side is dropped. 0 with slot D empty";
+CM_ SG_ 870 ID_D "ID of the object in slot D, 0-14: kept for the object's life, unique among the objects of one cycle and reused after. Almost always 15 with slot D empty";
+CM_ SG_ 870 CTR "The radar cycle counter, equal to bits 59|4 of 0x361-0x364 in the same cycle";
