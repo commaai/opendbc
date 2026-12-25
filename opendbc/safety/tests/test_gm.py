@@ -139,6 +139,21 @@ class TestGmSafetyBase(common.CarSafetyTest, common.DriverTorqueSteeringSafetyTe
     values = {"ACCButtons": buttons}
     return self.packer.make_can_msg_safety("ASCMSteeringButton", self.BUTTONS_BUS, values)
 
+  def test_ecm_engine_status_dlc6(self):
+    # Some Volt and Acadia models send 6-byte ECMEngineStatus (0xC9)
+    for brake in (False, True):
+      self._reset_safety_hooks()
+      dat = bytes([0, 0, 0, 0, 0, 1 if brake else 0])
+      self.assertTrue(self._rx(libsafety_py.make_CANPacket(0xC9, 0, dat)))
+      self.assertTrue(any(self.safety.safety_a.state.rx_status[i].msg_seen for i in range(self.safety.get_rx_checks_len())))
+      expected_brake = brake if (self.SAFETY_PARAM & GMSafetyFlags.HW_CAM) else False
+      self.assertEqual(expected_brake, self.safety.get_brake_pressed_prev())
+
+    for bad_len in (5, 7):
+      self._reset_safety_hooks()
+      self.assertTrue(self._rx(libsafety_py.make_CANPacket(0xC9, 0, bytes(bad_len))))
+      self.assertFalse(any(self.safety.safety_a.state.rx_status[i].msg_seen for i in range(self.safety.get_rx_checks_len())))
+
 
 class TestGmEVSafetyBase(TestGmSafetyBase):
   EXTRA_SAFETY_PARAM = GMSafetyFlags.EV
