@@ -31,6 +31,7 @@ class CarController(CarControllerBase):
     self.lat_active = False
 
     self.cruise_button_prev = 0
+    self.dashlights_counter_last = 0
     self.steer_rate_counter = 0
 
     self.p = CarControllerParams(CP)
@@ -164,9 +165,14 @@ class CarController(CarControllerBase):
           can_sends.append(subarucan.create_es_distance(self.packer, self.frame // 5, CS.es_distance_msg, 0, pcm_cancel_cmd,
                                                         self.CP.openpilotLongitudinalControl, cruise_brake > 0, cruise_throttle))
       else:
-        if pcm_cancel_cmd:
-          # TODO: find a way to cancel with angle LKAS, EyeSight keeps cruise on and can fault
-          if not (self.CP.flags & (SubaruFlags.HYBRID | SubaruFlags.LKAS_ANGLE)):
+        if self.CP.flags & SubaruFlags.LKAS_ANGLE:
+          # EyeSight owns cruise and can fault on ES_Distance cancel. it cancels by itself when the driver brakes or unbuckles
+          if CS.dashlights_msg["COUNTER"] != self.dashlights_counter_last:
+            can_sends.append(subarucan.create_dashlights(self.packer, CS.dashlights_msg, pcm_cancel_cmd and not CS.out.brakePressed))
+          self.dashlights_counter_last = CS.dashlights_msg["COUNTER"]
+
+        elif pcm_cancel_cmd:
+          if not (self.CP.flags & SubaruFlags.HYBRID):
             bus = CanBus.alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else CanBus.main
             can_sends.append(subarucan.create_es_distance(self.packer, CS.es_distance_msg["COUNTER"] + 1, CS.es_distance_msg, bus, pcm_cancel_cmd))
 
