@@ -22,6 +22,8 @@ typedef struct {
   // cppcheck-suppress misra-c2012-1.2
 } __attribute__((packed, aligned(4))) CANPacket_t;
 
-#define GET_LEN(msg) ((unsigned int)dlc_to_len[(msg)->data_len_code])
+static inline unsigned int GET_LEN(const CANPacket_t *msg) {
+  return dlc_to_len[msg->data_len_code];
+}
 
 #endif

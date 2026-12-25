@@ -44,8 +44,6 @@
 #define SAFETY_MG 38U
 #endif
 
-#define GET_FLAG(value, mask) (((value) & (mask)) == (mask))
-
 // length of an RX check array; fails to compile if it has more checks than rx_status can track:
 // the array size is then negative ("size of unnamed array is negative"), which every compiler must diagnose
 #define RX_CHECKS_LEN(rx) (((int)sizeof((rx)) / (int)sizeof((rx)[0])) + \
@@ -66,9 +64,6 @@
     (config).tx_msgs = (tx); \
     (config).tx_msgs_len = SAFETY_ARRAY_LEN(tx); \
   } while (false);
-
-#define UPDATE_VEHICLE_SPEED(val_ms) (update_sample(&safety.vehicle_speed, ROUND((val_ms) * VEHICLE_SPEED_FACTOR)))
-#define UPDATE_VEHICLE_SPEED_2(val_ms) (update_sample(&safety.vehicle_speed_2, ROUND((val_ms) * VEHICLE_SPEED_FACTOR)))
 
 #define MAX_ADDR_CHECK_MSGS 3U
 // max number of RX checks in a safety config; their dynamic state is shared by all safety modes

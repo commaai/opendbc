@@ -13,6 +13,8 @@ static int sign_magnitude(uint32_t magnitude, bool negative);
 static int from_offset(uint32_t raw, int offset);
 static void update_sample(struct sample_t *sample, int sample_new);
 static int ROUND(float val);
+static void UPDATE_VEHICLE_SPEED(float speed);
+static void UPDATE_VEHICLE_SPEED_2(float speed);
 static void enter_controls(void);
 static void exit_controls(void);
 static void pcm_cruise_check(bool cruise_engaged);
@@ -41,6 +43,11 @@ static inline int safety_clamp_int(int x, int low, int high) {
 #define SAFETY_ARRAY_LEN(a) ((int)sizeof(a) / (int)sizeof((a)[0]))
 
 #define SAFETY_UNUSED(x) ((void)(x))
+
+// true if every bit of mask is set
+static inline bool GET_FLAG(uint32_t value, uint32_t mask) {
+  return (value & mask) == mask;
+}
 
 // Update an MSB-first CRC8 with one byte; callers choose the initial value and final XOR.
 static uint8_t crc8_update(uint8_t initial_crc, uint8_t data, uint8_t poly) {

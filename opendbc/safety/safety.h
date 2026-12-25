@@ -576,6 +576,15 @@ static int ROUND(float val) {
   return (int)rounded;
 }
 
+// add a vehicle speed sample in m/s
+static void UPDATE_VEHICLE_SPEED(float speed) {
+  update_sample(&safety.vehicle_speed, ROUND(speed * VEHICLE_SPEED_FACTOR));
+}
+
+static void UPDATE_VEHICLE_SPEED_2(float speed) {
+  update_sample(&safety.vehicle_speed_2, ROUND(speed * VEHICLE_SPEED_FACTOR));
+}
+
 // the only writers of controls_allowed (see test_globals.py)
 // every engagement resets the heartbeat mismatches, even if controls are already allowed from one openpilot refused
 static void enter_controls(void) {
