@@ -426,10 +426,58 @@ BO_ 1571 CERTIFICATION_ECU: 8 CGW
  SG_ KEYFOB_LOCKING_FEEDBACK_LIGHT : 61|1@0+ (1,0) [0|0] "" XXX
  SG_ KEYFOB_UNLOCKING_FEEDBACK_LIGHT : 62|1@0+ (1,0) [0|0] "" XXX
 
+BO_ 1588 IDT1S03: 8 CGW
+ SG_ IDT03_ID : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ IDT03_IF : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CO_IDT : 23|16@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ UACK : 39|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ WRT : 38|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RSTP : 37|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1589 IDT1S04: 8 CGW
+ SG_ IDT04_ID : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ IDT04_IF : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ OSID : 47|16@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 1592 DOOR_LOCKS: 8 XXX
  SG_ LOCK_STATUS_CHANGED : 15|1@0+ (1,0) [0|1] "" XXX
  SG_ LOCK_STATUS : 20|1@0+ (1,0) [0|1] "" XXX
  SG_ LOCKED_VIA_KEYFOB : 23|1@0+ (1,0) [0|1] "" XXX
+
+BO_ 1666 YGW1S01: 8 CGW
+ SG_ YGW01_ID : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YGW01_IF : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YR_STSW : 22|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YR_EGST : 20|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YR_DRLK : 18|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YR_KLEG : 16|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YR_HZRD : 26|3@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1667 YGW1S02: 8 CGW
+ SG_ YGW02_ID : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YGW02_IF : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YR_DEFOG : 19|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YR_ARCON : 17|2@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1670 YGW1S05: 8 CGW
+ SG_ YGW05_ID : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YGW05_IF : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YI_IMO_E : 23|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YI_UREQ : 16|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ YI_RE : 47|16@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1728 PMN1F03: 8 CGW
+ SG_ PMNF03ID : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PMNF03IF : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PSSW_PMN : 17|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PSW_PMN : 31|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ KCC_PMN : 29|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PMOD_PMN : 27|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MOD_EIG : 39|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ SWBZ_EIG : 36|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1745 DMS1S02: 8 CGW
+ SG_ SS_MODE : 25|2@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 1779 ADAS_TOGGLE_STATE: 8 XXX
  SG_ OK_BUTTON_PRESSED : 15|1@0+ (1,0) [0|1] "" BCM
@@ -525,6 +573,10 @@ CM_ SG_ 1553 ODOMETER "Unit is dependent upon units signal";
 CM_ SG_ 1592 LOCK_STATUS_CHANGED "1 on rising edge of lock/unlocking";
 CM_ SG_ 1592 LOCK_STATUS "The next 3 bits always seem to follow this signal.";
 CM_ SG_ 1592 LOCKED_VIA_KEYFOB "1 for as long as car is locked with key fob or door handle touch";
+CM_ SG_ 1728 PMNF03IF "128 in the first message with new values, 0 otherwise";
+CM_ SG_ 1728 PSSW_PMN "1 as the car turns on, so it looks like the start button. only seen on the RAV4 Hybrid and Sienna so far";
+CM_ SG_ 1728 PSW_PMN "2 in park, 1 out of park";
+CM_ SG_ 1728 MOD_EIG "4 when ENGINE_RUNNING is 1 on the gas Alphard, Highlander, IS, NX, and RC. only seen at 0 on hybrids and the other models so far";
 
 VAL_ 295 GEAR 0 "P" 1 "R" 2 "N" 3 "D" 4 "B";
 VAL_ 467 LOW_SPEED_LOCKOUT 2 "low speed locked" 1 "ok";
