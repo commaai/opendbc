@@ -12,9 +12,22 @@ BO_ 610 EPS_STATUS: 5 EPS
  SG_ TYPE : 24|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 39|8@0+ (1,0) [0|255] "" XXX
 
+BO_ 1178 BRAKE_RELATED: 8 XXX
+ SG_ DRENG21 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG22 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG23 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG24 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG25 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG26 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG27 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG28 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
 CM_ SG_ 550 BRAKE_PRESSURE "seems prop to pedal force";
 CM_ SG_ 550 BRAKE_POSITION "seems proportional to pedal displacement, unclear the max value of 0x1c8";
 CM_ SG_ 610 TYPE "seems 1 on Corolla, 0 on all others";
+CM_ SG_ 1178 DRENG21 "Speed of the generator (MG1) on hybrids, signed and in steps of about 0.625 rpm, with DRENG22 as the low byte";
+CM_ SG_ 1178 DRENG26 "Same as GAS_PEDAL->GAS_PEDAL on most gas cars, in steps of about 0.8%";
+CM_ SG_ 1178 DRENG27 "The lowest bit is 1 when the brake is pressed on most gas cars, and stays 0 on hybrids";
 
 VAL_ 610 IPAS_STATE 5 "override" 3 "enabled" 1 "disabled";
 VAL_ 610 LKA_STATE 25 "temporary_fault" 9 "temporary_fault2" 5 "active" 1 "standby";

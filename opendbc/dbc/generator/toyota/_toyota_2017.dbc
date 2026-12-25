@@ -362,6 +362,206 @@ BO_ 1163 RSA3: 8 FCM
  SG_ OVSPVALH : 27|4@0+ (1,-5) [0|0] "" XXX
  SG_ TSRSPU : 33|2@0+ (1,0) [0|0] "" XXX
 
+BO_ 1176 ENG1D50: 8 CGW
+ SG_ DRENG01 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG02 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG03 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG04 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG05 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG06 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG07 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG08 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1177 ENG1D51: 8 CGW
+ SG_ DRENG11 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG12 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG13 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG14 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG15 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG16 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG17 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG18 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1179 ENG1D53: 8 CGW
+ SG_ DRENG31 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG32 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG33 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG34 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG35 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG36 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG37 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG38 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1180 ENG1D54: 8 CGW
+ SG_ DRENG41 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG42 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG43 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG44 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG45 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG46 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG47 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG48 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1181 ENG1D55: 8 CGW
+ SG_ DRENG51 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG52 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG53 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG54 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG55 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG56 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG57 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG58 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1182 ECT1D50: 8 CGW
+ SG_ DRECT01 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT02 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT03 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT04 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT05 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT06 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT07 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT08 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1183 ECT1D51: 8 CGW
+ SG_ DRECT11 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT12 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT13 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT14 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT15 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT16 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT17 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT18 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1191 ENG1D57: 8 CGW
+ SG_ DRENG71 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG72 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG73 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG74 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG75 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG76 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG77 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG78 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1192 ENG1D56: 8 CGW
+ SG_ DRENG61 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG62 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG63 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG64 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG65 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG66 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG67 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG68 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1193 SCS1D50: 8 SCS
+ SG_ DRSCS01 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRSCS02 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRSCS03 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRSCS04 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRSCS05 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRSCS06 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRSCS07 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRSCS08 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1196 ABG1D50: 8 CGW
+ SG_ DRABG01 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG02 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG03 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG04 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG05 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG06 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG07 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG08 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1197 ENG1D58: 8 CGW
+ SG_ DRENG81 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG82 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG83 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG84 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG85 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG86 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG87 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG88 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1198 ENG1D59: 8 CGW
+ SG_ DRENG91 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG92 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG93 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG94 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG95 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG96 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG97 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG98 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1199 ENG1D60: 8 CGW
+ SG_ DRENG101 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG102 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG103 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG104 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG105 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG106 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG107 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRENG108 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1200 ECT1D52: 8 CGW
+ SG_ DRECT21 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT22 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT23 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT24 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT25 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT26 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT27 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT28 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1201 ECT1D53: 8 CGW
+ SG_ DRECT31 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT32 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT33 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT34 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT35 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT36 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT37 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT38 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1202 ECT1D54: 8 CGW
+ SG_ DRECT41 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT42 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT43 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT44 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT45 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT46 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT47 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT48 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1203 ECT1D55: 8 CGW
+ SG_ DRECT51 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT52 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT53 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT54 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT55 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT56 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT57 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECT58 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1207 ECO1D50: 8 CGW
+ SG_ DRECO01 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECO02 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECO03 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECO04 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECO05 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECO06 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECO07 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRECO08 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1212 ABG1D51: 8 CGW
+ SG_ DRABG09 : 7|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG10 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG11 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG12 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG13 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG14 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG15 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRABG16 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 1408 VIN_PART_1: 8 CGW
  SG_ VIN_1 : 7|8@0+ (1,0) [0|0] "" XXX
  SG_ VIN_2 : 15|8@0+ (1,0) [0|0] "" XXX
@@ -517,6 +717,19 @@ CM_ SG_ 1163 OVSPVALL "-5 at start then 2 after 2 seconds";
 CM_ SG_ 1163 OVSPVALM "-5 at start then 5 after 2 seconds";
 CM_ SG_ 1163 OVSPVALH "-5 at start then 10 after 2 seconds";
 CM_ SG_ 1163 TSRSPU "always 1";
+CM_ SG_ 1176 DRENG02 "Engine speed, same as ENGINE_RPM->RPM, with DRENG03 as the low byte";
+CM_ SG_ 1176 DRENG05 "Engine coolant temperature on most gas cars, in steps of 1.25 C";
+CM_ SG_ 1176 DRENG06 "Vehicle speed in km/h";
+CM_ SG_ 1177 DRENG11 "Engine load on gas cars";
+CM_ SG_ 1177 DRENG15 "Target idle speed on most gas cars, in steps of 12.5 rpm";
+CM_ SG_ 1177 DRENG17 "Intake air temperature on most gas cars, in steps of 1.25 C";
+CM_ SG_ 1181 DRENG58 "Air flow into the engine on most gas cars, about 1 g/s per step. Not on the 2016-18 Avalons seen so far";
+CM_ SG_ 1183 DRECT13 "Same as GAS_PEDAL->ETQLVSC on most of the Lexus IS and NX seen, signed and in steps of 1/128 Nm, with DRECT14 as the low byte. Wraps past 256 Nm";
+CM_ BO_ 1201 "Always 0 on the 2018-20 Siennas seen so far";
+CM_ SG_ 1201 DRECT31 "The low 3 bits are the gear, with 0 for first, and the top 4 are how many gears there are. The whole byte is 0 in park, and 240 in reverse on the NX";
+CM_ SG_ 1201 DRECT33 "Transmission input speed in steps of 0.390625 rpm, with DRECT34 as the low byte";
+CM_ SG_ 1201 DRECT35 "Transmission output speed, with DRECT36 as the low byte. In steps of 0.390625 rpm on the Lexus IS and RC";
+CM_ SG_ 1202 DRECT44 "Transmission fluid temperature on most of the Lexus IS, NX, and RC seen, in steps of 2 C";
 CM_ SG_ 1552 UI_SPEED "Does not appear to match dash";
 CM_ SG_ 1552 METER_SLIDER_BRIGHTNESS_PCT "Combination display brightness setting, scales from 12 per cent to 100 per cent, reflects combination meter settings only, not linked with headlight state";
 CM_ SG_ 1552 METER_SLIDER_LOW_BRIGHTNESS "Combination display low brightness mode, also controls footwell lighting";
