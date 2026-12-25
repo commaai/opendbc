@@ -76,8 +76,15 @@ BO_ 170 WHEEL_SPEEDS: 8 XXX
 
 BO_ 180 SPEED: 8 XXX
  SG_ ENCODER : 39|8@0+ (1,0) [0|255] "" XXX
+ SG_ SP1P : 39|6@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ SP1S : 33|1@0+ (1,0) [0|0] "" BSR,DS1,FCM,MAV
  SG_ SPEED : 47|16@0+ (0.01,0) [0|250] "km/h" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
+
+BO_ 186 VSC1S12: 4 CGW
+ SG_ HAC2ESRQ : 21|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ FHACHOLD : 20|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VSC12SUM : 31|8@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 295 GEAR_PACKET_HYBRID: 8 XXX
  SG_ FDRVREAL : 26|11@0- (25,0) [-25600|25575] "N" XXX
@@ -115,6 +122,28 @@ BO_ 467 PCM_CRUISE_2: 8 XXX
  SG_ SET_SPEED : 23|8@0+ (1,0) [0|255] "km/h" XXX
  SG_ ACC_FAULTED : 47|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
+
+BO_ 544 VSC2F07: 4 CGW
+ SG_ FSROT : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BRK2 : 4|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BRK1 : 3|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ FCNG : 1|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TSLP : 0|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TRCACT : 15|1@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ ABSSLP : 14|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VDMACT : 13|1@0+ (1,0) [0|0] "" FCM
+ SG_ DAC_CND : 9|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VSC2F07S : 31|8@0+ (1,0) [0|0] "" DS1,FCM
+
+BO_ 545 VSC2F05: 5 CGW
+ SG_ TQER : 7|16@0- (0.03125,0) [0|0] "Nm" Vector__XXX
+ SG_ REQC : 23|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ REQ2 : 22|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ REQ1 : 21|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AIDWI : 20|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RTD : 19|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LOMUSFT : 31|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VSC2F05S : 39|8@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 552 VSC1S29: 4 CGW
  SG_ ICBACT : 7|1@0+ (1,0) [0|0] "" DS1
@@ -222,11 +251,27 @@ BO_ 944 AIR_CONDITIONER_2: 8 XXX
  SG_ WINDSCREEN_DEFOG : 43|1@0+ (1,0) [0|1] "" XXX
 
 BO_ 951 ESP_CONTROL: 8 ESP
+ SG_ B_BRKW : 7|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_ABS : 5|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_BRLV : 14|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ TC_DISABLED : 13|1@0+ (1,0) [0|1] "" XXX
  SG_ VSC_DISABLED : 12|2@0+ (1,0) [0|1] "" XXX
+ SG_ SLP_WL : 10|3@0+ (1,0) [0|0] "" MAV
+ SG_ B_MCST : 19|2@0+ (1,0) [0|0] "" Vector__XXX
  SG_ BRAKE_LIGHTS_ACC : 18|1@0+ (1,0) [0|1] "" XXX
+ SG_ B_BUZZER : 31|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_ALSD : 27|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_DACIND : 25|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ OGENVSC : 37|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ BRAKE_HOLD_ENABLED : 33|1@1+ (1,0) [0|1] "" XXX
  SG_ BRAKE_HOLD_ACTIVE : 36|1@0+ (1,0) [0|1] "" XXX
+ SG_ B_ATRC : 47|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_STRC : 46|3@0+ (1,0) [0|0] "" MAV
+ SG_ B_HZD : 43|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VSCSWIH : 51|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ STRCDISP : 50|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ STRCDSP2 : 60|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VSCEXIST : 59|1@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 956 GEAR_PACKET: 8 XXX
  SG_ SPORT_ON : 2|1@0+ (1,0) [0|1] "" XXX
@@ -317,6 +362,14 @@ BO_ 1056 VSC1S08: 8 CGW
  SG_ YRZKS : 48|1@0+ (1,0) [0|0] "" DS1,FCM,MAV
  SG_ VSC08SUM : 63|8@0+ (1,0) [0|0] "" DS1,FCM,MAV
 
+BO_ 1063 VSC1S96: 8 CGW
+ SG_ MTS_DISP : 5|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_MTS : 1|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TRCCONRL : 11|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TRCCONRR : 10|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TRCCONFL : 9|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TRCCONFR : 8|1@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 1083 AUTOPARK_STATUS: 8 IPAS
  SG_ STATE : 7|4@0+ (1,0) [0|15] "" XXX
 
@@ -361,6 +414,11 @@ BO_ 1163 RSA3: 8 FCM
  SG_ OVSPVALM : 19|4@0+ (1,-5) [0|0] "" XXX
  SG_ OVSPVALH : 27|4@0+ (1,-5) [0|0] "" XXX
  SG_ TSRSPU : 33|2@0+ (1,0) [0|0] "" XXX
+
+BO_ 1168 VSC1S92: 1 CGW
+ SG_ C_DCMOD1 : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ C_DCMOD2 : 6|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ C_DCMOD3 : 3|4@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 1408 VIN_PART_1: 8 CGW
  SG_ VIN_1 : 7|8@0+ (1,0) [0|0] "" XXX
@@ -451,10 +509,14 @@ CM_ SG_ 37 STEER_FRACTION "1/15th of the signal STEER_ANGLE, which is 1.5 deg; n
 CM_ SG_ 37 STEER_RATE "factor is tbd";
 CM_ SG_ 119 FDRVREAL "ICE only: force applied by wheels from the engine. includes creeping force, regen, and engine braking";
 CM_ SG_ 166 BRAKE_FORCE "hybrid only: force applied by friction brakes from user or ACC command";
+CM_ SG_ 180 SP1P "Goes up 5.1 times per meter driven, back to 0 after 63";
+CM_ SG_ 186 FHACHOLD "1 when hill start assist holds the car";
 CM_ SG_ 295 FDRVREAL "hybrid only: force applied by wheels from the engine and/or electric motors. includes creeping force, regen, and engine braking";
 CM_ SG_ 467 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement";
 CM_ SG_ 467 SET_SPEED "43 km/h are shown as 28 mph, so conversion isn't perfect";
 CM_ SG_ 467 LOW_SPEED_LOCKOUT "in low speed lockout, system would always disengage below 28mph";
+CM_ SG_ 544 TSLP "1 when a drive wheel slips";
+CM_ SG_ 544 TRCACT "1 when traction control is acting";
 CM_ SG_ 560 BRAKE_PRESSED "another brake pressed?";
 CM_ SG_ 581 GAS_PEDAL "it seems slightly filtered";
 CM_ SG_ 608 STEER_TORQUE_DRIVER "driver torque";
@@ -477,6 +539,7 @@ CM_ SG_ 865 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement.
 CM_ SG_ 898 AIR_CONDITIONER_STATE "very difficult to parse with some air register motors operating without user-inputs";
 CM_ SG_ 921 UI_SET_SPEED "set speed shown in the vehicle's UI with the vehicle's unit";
 CM_ SG_ 921 TEMP_ACC_FAULTED "1 when the UI is displaying or playing fault-related alerts or sounds. Also 1 when pressing main on.";
+CM_ BO_ 951 "B_BRKW, B_ABS, and SLP_WL are all on for a few seconds when the car starts";
 CM_ SG_ 951 BRAKE_LIGHTS_ACC "brake lights when ACC commands decel";
 CM_ SG_ 956 GEAR "on 6MT, only R shows.";
 CM_ SG_ 1009 UI_SET_SPEED "units seem to be whatever the car is set to";
