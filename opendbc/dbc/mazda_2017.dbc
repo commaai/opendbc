@@ -179,7 +179,7 @@ BO_ 863 CAM_TRAFFIC_SIGNS: 8 XXX
 
 BO_ 1157 CAM_SETTINGS: 8 XXX
  SG_ SBS_WARNING_DISTANCE : 25|2@0+ (1,0) [0|127] "" XXX
- SG_ SBS_SCBC : 28|2@0+ (1,0) [0|7] "" XXX
+ SG_ SBS_SCBS_SETTING : 28|2@0+ (1,0) [0|7] "" XXX
  SG_ LKAS_ASSIT_TIMING : 13|1@0+ (1,0) [0|1] "" XXX
  SG_ LKAS_SENSETIVITY : 10|1@0+ (1,0) [0|1] "" XXX
  SG_ ILKAS_NTERVENTION_ON2 : 17|1@0+ (1,0) [0|255] "" XXX
@@ -253,6 +253,7 @@ BO_ 1085 MSG_12: 8 XXX
  SG_ NEW_SIGNAL_6 : 40|3@1+ (1,0) [0|7] "" XXX
 
 BO_ 159 MSG_11: 8 XXX
+ SG_ SBS_SCBS_ENABLED : 54|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_1 : 50|4@1+ (1,0) [0|15] "" XXX
  SG_ INCREASEING : 39|8@0+ (1,0) [0|255] "" XXX
 
@@ -555,6 +556,7 @@ BO_ 535 CURVE_CTRS: 8 XXX
  SG_ NEW_SIGNAL_4 : 9|1@0+ (1,0) [0|1] "" XXX
 
 BO_ 540 CRZ_CTRL: 8 XXX
+ SG_ SBS_SCBS_WARNING_LAMP_ON : 7|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_6 : 10|1@0+ (1,0) [0|1] "" XXX
  SG_ NEW_SIGNAL_9 : 31|1@0+ (1,0) [0|255] "" XXX
  SG_ ACC_GAS_MAYBE2 : 29|1@0+ (1,0) [0|1] "" XXX
@@ -766,7 +768,7 @@ CM_ SG_ 863 SPEED_SIGN "speed limit in MPH";
 CM_ SG_ 863 SPEED_SIGN_CAM "1: The speed limit is recognized by the camera. 0: speed limit is map based or is not available";
 CM_ SG_ 863 STOP_SIGN "value 9 when stop sign is active";
 CM_ SG_ 1157 SBS_WARNING_DISTANCE "1 far, 2 mid, 3 near";
-CM_ SG_ 1157 SBS_SCBC "1 off, 2 on";
+CM_ SG_ 1157 SBS_SCBS_SETTING "The driver's SBS setting in the car's menu: 1 off, 2 on";
 CM_ SG_ 1157 LKAS_ASSIT_TIMING "1 at, 0 before";
 CM_ SG_ 1157 LKAS_SENSETIVITY "0 low, 1 high";
 CM_ SG_ 1157 LANEE_DEPARTURE_ALERT "1 off, 2 on";
@@ -782,9 +784,12 @@ CM_ SG_ 552 MORE_GEAR "";
 CM_ SG_ 552 GEAR "0 Shifting, 1 P, 2 R, 3 N, 4 D";
 CM_ SG_ 552 GEAR_BOX "0 P, 14 R, 1 though 6 D for speeds, 15 Shift";
 CM_ SG_ 540 HANDS_ON_STEER_WARN "0 no warning, b warning";
+CM_ SG_ 540 SBS_SCBS_WARNING_LAMP_ON "1 lights the cluster's SBS/SCBS OFF lamp. The radar sets it when the driver switches SBS off (CAM_SETTINGS SBS_SCBS_SETTING 1), and by itself for about 5 s at some power-ons, with the setting on";
+CM_ SG_ 159 SBS_SCBS_ENABLED "The driver's SBS setting: 1 on, 0 off. A copy of CAM_SETTINGS SBS_SCBS_SETTING";
 CM_ SG_ 540 DISTANCE_SETTING "Radar distance 0: disabled, 1: 4 bars, 2: 3 bars, 3: 2 bars, 4: 1 bar";
 CM_ SG_ 1143 REAR_CT_ALERT "Rear Cross Traffic Alert";
 VAL_ 552 GEAR 1 "P" 2 "R" 3 "N" 4 "D" ;
+VAL_ 1157 SBS_SCBS_SETTING 1 "OFF" 2 "ON" ;
 VAL_ 540 RADAR_HAS_LEAD 0 "NO LEAD" 1 "HAS LEAD" ;
 VAL_ 540 RADAR_LEAD_RELATIVE_DISTANCE 0 "NO LEAD" 1 "FARTHEST" 2 "4" 3 "3" 4 "2" 5 "NEAREST" ;
 VAL_ 1143 LEFT_BS_STATUS 0 "No object detected" 1 "Object detected in left blindspot" 2 "Object detected in left blindspot with blinker - warning"
