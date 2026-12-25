@@ -127,7 +127,7 @@ static int get_addr_check_index(const CANPacket_t *msg, const RxCheck addr_list[
     // if multiple msgs are allowed, determine which one is present on the bus
     if (!status->msg_seen) {
       for (uint8_t j = 0U; (j < MAX_ADDR_CHECK_MSGS) && (addr_list[i].msg[j].addr != 0U); j++) {
-        if (msg_matches(msg, addr_list[i].msg[j].addr, addr_list[i].msg[j].bus, addr_list[i].msg[j].len)) {
+        if (msg_matches_len(msg, addr_list[i].msg[j].addr, addr_list[i].msg[j].bus, addr_list[i].msg[j].len)) {
           status->index = j;
           status->msg_seen = true;
           break;
@@ -137,7 +137,7 @@ static int get_addr_check_index(const CANPacket_t *msg, const RxCheck addr_list[
 
     if (status->msg_seen) {
       const CanMsgCheck *m = &addr_list[i].msg[status->index];
-      if (msg_matches(msg, m->addr, m->bus, m->len)) {
+      if (msg_matches_len(msg, m->addr, m->bus, m->len)) {
         index = i;
         break;
       }
@@ -229,7 +229,7 @@ static bool rx_hook_copy(const CANPacket_t *msg) {
 static bool tx_msg_safety_check(const CANPacket_t *msg, const CanMsg msg_list[], int len) {
   bool whitelisted = false;
   for (int i = 0; i < len; i++) {
-    if (msg_matches(msg, msg_list[i].addr, msg_list[i].bus, msg_list[i].len)) {
+    if (msg_matches_len(msg, msg_list[i].addr, msg_list[i].bus, msg_list[i].len)) {
       whitelisted = true;
       break;
     }

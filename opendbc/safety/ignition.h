@@ -38,14 +38,14 @@ void ignition_can_reset(void) {
 
 void ignition_can_hook(const CANPacket_t *msg) {
   // GM exception
-  if (msg_matches(msg, 0x1F1U, 0U, 8U)) {
+  if (msg_matches_len(msg, 0x1F1U, 0U, 8U)) {
     // SystemPowerMode (2=Run, 3=Crank Request)
     ignition_can = GET_BIT(msg, 1U);
     ignition_can_cnt = 0U;
   }
 
   // Rivian R1S/T GEN1 exception
-  if (msg_matches(msg, 0x152U, 0U, 8U)) {
+  if (msg_matches_len(msg, 0x152U, 0U, 8U)) {
     // 0x152 overlaps with Subaru pre-global which has this bit as the high beam
     uint8_t counter = msg->data[1] & 0xFU;  // max is only 14
 
@@ -58,7 +58,7 @@ void ignition_can_hook(const CANPacket_t *msg) {
   }
 
   // Tesla Model 3/Y exception
-  if (msg_matches(msg, 0x221U, 0U, 8U)) {
+  if (msg_matches_len(msg, 0x221U, 0U, 8U)) {
     // 0x221 overlaps with Rivian which has random data on byte 0
     uint8_t counter = msg->data[6] >> 4;
 
@@ -72,13 +72,13 @@ void ignition_can_hook(const CANPacket_t *msg) {
   }
 
   // Mazda exception
-  if (msg_matches(msg, 0x9EU, 0U, 8U)) {
+  if (msg_matches_len(msg, 0x9EU, 0U, 8U)) {
     ignition_can = (msg->data[0] >> 5) == 0x6U;
     ignition_can_cnt = 0U;
   }
 
   // Volkswagen MEB exception
-  if (msg_matches(msg, 0x3C0U, 0U, 4U)) {
+  if (msg_matches_len(msg, 0x3C0U, 0U, 4U)) {
     uint8_t counter = msg->data[1] & 0xFU;
 
     if ((prev_counter_vw_meb != IGNITION_NO_COUNTER) && (counter == ((prev_counter_vw_meb + 1U) % 16U))) {
@@ -90,7 +90,7 @@ void ignition_can_hook(const CANPacket_t *msg) {
   }
 
   // PSA exception, the BSI is on bus 2 and only reaches bus 0 while the relay is open
-  if (msg_matches(msg, 0x432U, 0U, 8U) || msg_matches(msg, 0x432U, 2U, 8U)) {
+  if (msg_matches_len(msg, 0x432U, 0U, 8U) || msg_matches_len(msg, 0x432U, 2U, 8U)) {
     uint8_t counter = msg->data[1] & 0xFU;
 
     if ((prev_counter_psa[msg->bus] != IGNITION_NO_COUNTER) && (counter == ((prev_counter_psa[msg->bus] + 1U) % 16U))) {

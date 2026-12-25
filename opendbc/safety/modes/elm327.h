@@ -36,8 +36,8 @@ static bool elm327_tx_hook(const CANPacket_t *msg) {
 
 // If safety_param == 0, bus 1 is multiplexed to the OBD-II port
 static const safety_hooks elm327_hooks = {
-  .init = nooutput_init,
-  .tx = elm327_tx_hook,
+  .init = &nooutput_init,
+  .tx = &elm327_tx_hook,
 };
 
 #endif  // SAFETY_MODES_ELM327_H

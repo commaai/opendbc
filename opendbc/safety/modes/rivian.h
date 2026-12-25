@@ -182,13 +182,13 @@ static safety_config rivian_init(uint16_t param) {
 }
 
 static const safety_hooks rivian_hooks = {
-  .init = rivian_init,
-  .rx = rivian_rx_hook,
-  .tx = rivian_tx_hook,
-  .get_counter = rivian_get_counter,
-  .get_checksum = rivian_get_checksum,
-  .compute_checksum = rivian_compute_checksum,
-  .get_quality_flag_valid = rivian_get_quality_flag_valid,
+  .init = &rivian_init,
+  .rx = &rivian_rx_hook,
+  .tx = &rivian_tx_hook,
+  .get_counter = &rivian_get_counter,
+  .get_checksum = &rivian_get_checksum,
+  .compute_checksum = &rivian_compute_checksum,
+  .get_quality_flag_valid = &rivian_get_quality_flag_valid,
 };
 
 #endif  // SAFETY_MODES_RIVIAN_H

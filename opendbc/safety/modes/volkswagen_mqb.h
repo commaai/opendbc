@@ -180,12 +180,12 @@ static bool volkswagen_mqb_tx_hook(const CANPacket_t *msg) {
 }
 
 static const safety_hooks volkswagen_mqb_hooks = {
-  .init = volkswagen_mqb_init,
-  .rx = volkswagen_mqb_rx_hook,
-  .tx = volkswagen_mqb_tx_hook,
-  .get_counter = volkswagen_mxb_get_counter,
-  .get_checksum = volkswagen_mxb_get_checksum,
-  .compute_checksum = volkswagen_mxb_compute_crc,
+  .init = &volkswagen_mqb_init,
+  .rx = &volkswagen_mqb_rx_hook,
+  .tx = &volkswagen_mqb_tx_hook,
+  .get_counter = &volkswagen_mxb_get_counter,
+  .get_checksum = &volkswagen_mxb_get_checksum,
+  .compute_checksum = &volkswagen_mxb_compute_crc,
 };
 
 #endif  // SAFETY_MODES_VOLKSWAGEN_MQB_H

@@ -138,12 +138,12 @@ static safety_config mg_init(uint16_t param) {
 }
 
 static const safety_hooks mg_hooks = {
-  .init = mg_init,
-  .rx = mg_rx_hook,
-  .tx = mg_tx_hook,
-  .get_checksum = mg_get_checksum,
-  .compute_checksum = mg_compute_checksum,
-  .get_counter = mg_get_counter,
+  .init = &mg_init,
+  .rx = &mg_rx_hook,
+  .tx = &mg_tx_hook,
+  .get_checksum = &mg_get_checksum,
+  .compute_checksum = &mg_compute_checksum,
+  .get_counter = &mg_get_counter,
 };
 
 #endif  // SAFETY_MODES_MG_H

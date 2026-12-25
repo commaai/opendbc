@@ -96,12 +96,12 @@ static uint8_t chrysler_cusw_get_counter(const CANPacket_t *msg) {
 }
 
 static const safety_hooks chrysler_cusw_hooks = {
-  .init = chrysler_cusw_init,
-  .rx = chrysler_cusw_rx_hook,
-  .tx = chrysler_cusw_tx_hook,
-  .get_counter = chrysler_cusw_get_counter,
-  .get_checksum = chrysler_get_checksum,
-  .compute_checksum = chrysler_compute_checksum,
+  .init = &chrysler_cusw_init,
+  .rx = &chrysler_cusw_rx_hook,
+  .tx = &chrysler_cusw_tx_hook,
+  .get_counter = &chrysler_cusw_get_counter,
+  .get_checksum = &chrysler_get_checksum,
+  .compute_checksum = &chrysler_compute_checksum,
 };
 
 #endif  // SAFETY_MODES_CHRYSLER_CUSW_H

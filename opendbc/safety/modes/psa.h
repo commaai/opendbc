@@ -138,13 +138,13 @@ static safety_config psa_init(uint16_t param) {
 }
 
 static const safety_hooks psa_hooks = {
-  .init = psa_init,
-  .rx = psa_rx_hook,
-  .tx = psa_tx_hook,
-  .get_counter = psa_get_counter,
-  .get_checksum = psa_get_checksum,
-  .compute_checksum = psa_compute_checksum,
-  .get_quality_flag_valid = psa_get_quality_flag_valid,
+  .init = &psa_init,
+  .rx = &psa_rx_hook,
+  .tx = &psa_tx_hook,
+  .get_counter = &psa_get_counter,
+  .get_checksum = &psa_get_checksum,
+  .compute_checksum = &psa_compute_checksum,
+  .get_quality_flag_valid = &psa_get_quality_flag_valid,
 };
 
 #endif  // SAFETY_MODES_PSA_H

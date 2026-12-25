@@ -109,12 +109,12 @@ static safety_config byd_init(uint16_t param) {
 }
 
 static const safety_hooks byd_hooks = {
-  .init = byd_init,
-  .rx = byd_rx_hook,
-  .tx = byd_tx_hook,
-  .get_counter = byd_get_counter,
-  .get_checksum = byd_get_checksum,
-  .compute_checksum = byd_compute_checksum,
+  .init = &byd_init,
+  .rx = &byd_rx_hook,
+  .tx = &byd_tx_hook,
+  .get_counter = &byd_get_counter,
+  .get_checksum = &byd_get_checksum,
+  .compute_checksum = &byd_compute_checksum,
 };
 
 #endif  // SAFETY_MODES_BYD_H

@@ -93,9 +93,9 @@ static safety_config subaru_preglobal_init(uint16_t param) {
 }
 
 static const safety_hooks subaru_preglobal_hooks = {
-  .init = subaru_preglobal_init,
-  .rx = subaru_preglobal_rx_hook,
-  .tx = subaru_preglobal_tx_hook,
+  .init = &subaru_preglobal_init,
+  .rx = &subaru_preglobal_rx_hook,
+  .tx = &subaru_preglobal_tx_hook,
 };
 
 #endif  // SAFETY_MODES_SUBARU_PREGLOBAL_H

@@ -198,12 +198,12 @@ static bool volkswagen_pq_tx_hook(const CANPacket_t *msg) {
 }
 
 static const safety_hooks volkswagen_pq_hooks = {
-  .init = volkswagen_pq_init,
-  .rx = volkswagen_pq_rx_hook,
-  .tx = volkswagen_pq_tx_hook,
-  .get_counter = volkswagen_pq_get_counter,
-  .get_checksum = volkswagen_pq_get_checksum,
-  .compute_checksum = volkswagen_pq_compute_checksum,
+  .init = &volkswagen_pq_init,
+  .rx = &volkswagen_pq_rx_hook,
+  .tx = &volkswagen_pq_tx_hook,
+  .get_counter = &volkswagen_pq_get_counter,
+  .get_checksum = &volkswagen_pq_get_checksum,
+  .compute_checksum = &volkswagen_pq_compute_checksum,
 };
 
 #endif  // SAFETY_MODES_VOLKSWAGEN_PQ_H

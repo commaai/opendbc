@@ -451,12 +451,12 @@ static safety_config toyota_init(uint16_t param) {
 }
 
 static const safety_hooks toyota_hooks = {
-  .init = toyota_init,
-  .rx = toyota_rx_hook,
-  .tx = toyota_tx_hook,
-  .get_checksum = toyota_get_checksum,
-  .compute_checksum = toyota_compute_checksum,
-  .get_quality_flag_valid = toyota_get_quality_flag_valid,
+  .init = &toyota_init,
+  .rx = &toyota_rx_hook,
+  .tx = &toyota_tx_hook,
+  .get_checksum = &toyota_get_checksum,
+  .compute_checksum = &toyota_compute_checksum,
+  .get_quality_flag_valid = &toyota_get_quality_flag_valid,
 };
 
 #endif  // SAFETY_MODES_TOYOTA_H

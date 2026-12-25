@@ -339,14 +339,14 @@ static safety_config tesla_init(uint16_t param) {
 }
 
 static const safety_hooks tesla_hooks = {
-  .init = tesla_init,
-  .rx = tesla_rx_hook,
-  .tx = tesla_tx_hook,
-  .fwd = tesla_fwd_hook,
-  .get_counter = tesla_get_counter,
-  .get_checksum = tesla_get_checksum,
-  .compute_checksum = tesla_compute_checksum,
-  .get_quality_flag_valid = tesla_get_quality_flag_valid,
+  .init = &tesla_init,
+  .rx = &tesla_rx_hook,
+  .tx = &tesla_tx_hook,
+  .fwd = &tesla_fwd_hook,
+  .get_counter = &tesla_get_counter,
+  .get_checksum = &tesla_get_checksum,
+  .compute_checksum = &tesla_compute_checksum,
+  .get_quality_flag_valid = &tesla_get_quality_flag_valid,
 };
 
 #endif  // SAFETY_MODES_TESLA_H

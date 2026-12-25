@@ -326,13 +326,13 @@ static safety_config ford_init(uint16_t param) {
 }
 
 static const safety_hooks ford_hooks = {
-  .init = ford_init,
-  .rx = ford_rx_hook,
-  .tx = ford_tx_hook,
-  .get_counter = ford_get_counter,
-  .get_checksum = ford_get_checksum,
-  .compute_checksum = ford_compute_checksum,
-  .get_quality_flag_valid = ford_get_quality_flag_valid,
+  .init = &ford_init,
+  .rx = &ford_rx_hook,
+  .tx = &ford_tx_hook,
+  .get_counter = &ford_get_counter,
+  .get_checksum = &ford_get_checksum,
+  .compute_checksum = &ford_compute_checksum,
+  .get_quality_flag_valid = &ford_get_quality_flag_valid,
 };
 
 #endif  // SAFETY_MODES_FORD_H

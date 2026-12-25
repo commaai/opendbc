@@ -99,9 +99,9 @@ static safety_config mazda_init(uint16_t param) {
 }
 
 static const safety_hooks mazda_hooks = {
-  .init = mazda_init,
-  .rx = mazda_rx_hook,
-  .tx = mazda_tx_hook,
+  .init = &mazda_init,
+  .rx = &mazda_rx_hook,
+  .tx = &mazda_tx_hook,
 };
 
 #endif  // SAFETY_MODES_MAZDA_H

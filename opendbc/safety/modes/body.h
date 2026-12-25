@@ -62,12 +62,12 @@ static safety_config body_init(uint16_t param) {
 }
 
 static const safety_hooks body_hooks = {
-  .init = body_init,
-  .rx = body_rx_hook,
-  .tx = body_tx_hook,
-  .get_counter = body_get_counter,
-  .get_checksum = body_get_checksum,
-  .compute_checksum = body_compute_checksum,
+  .init = &body_init,
+  .rx = &body_rx_hook,
+  .tx = &body_tx_hook,
+  .get_counter = &body_get_counter,
+  .get_checksum = &body_get_checksum,
+  .compute_checksum = &body_compute_checksum,
 };
 
 #endif  // SAFETY_MODES_BODY_H

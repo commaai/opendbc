@@ -381,12 +381,12 @@ static safety_config hyundai_canfd_init(uint16_t param) {
 }
 
 static const safety_hooks hyundai_canfd_hooks = {
-  .init = hyundai_canfd_init,
-  .rx = hyundai_canfd_rx_hook,
-  .tx = hyundai_canfd_tx_hook,
-  .get_counter = hyundai_canfd_get_counter,
-  .get_checksum = hyundai_canfd_get_checksum,
-  .compute_checksum = hyundai_common_canfd_compute_checksum,
+  .init = &hyundai_canfd_init,
+  .rx = &hyundai_canfd_rx_hook,
+  .tx = &hyundai_canfd_tx_hook,
+  .get_counter = &hyundai_canfd_get_counter,
+  .get_checksum = &hyundai_canfd_get_checksum,
+  .compute_checksum = &hyundai_common_canfd_compute_checksum,
 };
 
 #endif  // SAFETY_MODES_HYUNDAI_CANFD_H

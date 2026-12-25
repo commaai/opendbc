@@ -135,9 +135,9 @@ static safety_config nissan_init(uint16_t param) {
 }
 
 static const safety_hooks nissan_hooks = {
-  .init = nissan_init,
-  .rx = nissan_rx_hook,
-  .tx = nissan_tx_hook,
+  .init = &nissan_init,
+  .rx = &nissan_rx_hook,
+  .tx = &nissan_tx_hook,
 };
 
 #endif  // SAFETY_MODES_NISSAN_H

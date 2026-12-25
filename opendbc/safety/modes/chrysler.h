@@ -255,12 +255,12 @@ static safety_config chrysler_init(uint16_t param) {
 }
 
 static const safety_hooks chrysler_hooks = {
-  .init = chrysler_init,
-  .rx = chrysler_rx_hook,
-  .tx = chrysler_tx_hook,
-  .get_counter = chrysler_get_counter,
-  .get_checksum = chrysler_get_checksum,
-  .compute_checksum = chrysler_compute_checksum,
+  .init = &chrysler_init,
+  .rx = &chrysler_rx_hook,
+  .tx = &chrysler_tx_hook,
+  .get_counter = &chrysler_get_counter,
+  .get_checksum = &chrysler_get_checksum,
+  .compute_checksum = &chrysler_compute_checksum,
 };
 
 #endif  // SAFETY_MODES_CHRYSLER_H

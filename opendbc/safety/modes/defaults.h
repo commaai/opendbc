@@ -13,7 +13,7 @@ static safety_config nooutput_init(uint16_t param) {
 
 // no RX checks or TX msgs, so the RX and TX hooks are never called
 static const safety_hooks nooutput_hooks = {
-  .init = nooutput_init,
+  .init = &nooutput_init,
 };
 
 #ifdef ALLOW_DEBUG
@@ -33,8 +33,8 @@ static bool alloutput_tx_hook(const CANPacket_t *msg) {
 
 // no RX checks, so the RX hook is never called
 static const safety_hooks alloutput_hooks = {
-  .init = alloutput_init,
-  .tx = alloutput_tx_hook,
+  .init = &alloutput_init,
+  .tx = &alloutput_tx_hook,
 };
 #endif
 

@@ -368,21 +368,21 @@ static safety_config hyundai_legacy_init(uint16_t param) {
 }
 
 static const safety_hooks hyundai_hooks = {
-  .init = hyundai_init,
-  .rx = hyundai_rx_hook,
-  .tx = hyundai_tx_hook,
-  .get_counter = hyundai_get_counter,
-  .get_checksum = hyundai_get_checksum,
-  .compute_checksum = hyundai_compute_checksum,
+  .init = &hyundai_init,
+  .rx = &hyundai_rx_hook,
+  .tx = &hyundai_tx_hook,
+  .get_counter = &hyundai_get_counter,
+  .get_checksum = &hyundai_get_checksum,
+  .compute_checksum = &hyundai_compute_checksum,
 };
 
 static const safety_hooks hyundai_legacy_hooks = {
-  .init = hyundai_legacy_init,
-  .rx = hyundai_rx_hook,
-  .tx = hyundai_tx_hook,
-  .get_counter = hyundai_get_counter,
-  .get_checksum = hyundai_get_checksum,
-  .compute_checksum = hyundai_compute_checksum,
+  .init = &hyundai_legacy_init,
+  .rx = &hyundai_rx_hook,
+  .tx = &hyundai_tx_hook,
+  .get_counter = &hyundai_get_counter,
+  .get_checksum = &hyundai_get_checksum,
+  .compute_checksum = &hyundai_compute_checksum,
 };
 
 #endif  // SAFETY_MODES_HYUNDAI_H
