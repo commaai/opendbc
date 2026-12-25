@@ -66,7 +66,7 @@ static uint32_t hyundai_canfd_get_checksum(const CANPacket_t *msg) {
 }
 
 static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
-  const unsigned pt_bus = safety_setup.hyundai_canfd_lka_steer_msg ? 1U : 0U;
+  const uint32_t pt_bus = safety_setup.hyundai_canfd_lka_steer_msg ? 1U : 0U;
   const uint32_t scc_bus = safety_setup.hyundai_camera_scc ? 2U : pt_bus;
 
   // driver torque
