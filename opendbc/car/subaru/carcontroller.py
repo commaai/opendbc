@@ -1,7 +1,7 @@
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, make_tester_present_msg, rate_limit
-from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm
+from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags
@@ -27,6 +27,7 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.apply_torque_last = 0
     self.apply_angle_last = 0
+    self.lat_active = False
 
     self.cruise_button_prev = 0
     self.steer_rate_counter = 0
@@ -41,17 +42,22 @@ class CarController(CarControllerBase):
     if (self.frame % self.p.STEER_STEP) != 0:
       return []
 
-    lat_active = CC.latActive
+    # don't take over a curve beyond the lateral accel limit, safety would block the unwind and the EPS faults after ~0.3s
+    max_angle = get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, self.p)
+    within_limits = self.lat_active or max(abs(self.apply_angle_last), abs(CS.out.steeringAngleDeg)) < max_angle
+    # the EPS also faults if we keep steering while the driver turns past the max angle
+    self.lat_active = CC.latActive and within_limits and abs(CS.out.steeringAngleDeg) < self.p.ANGLE_LIMITS.STEER_ANGLE_MAX
+
     apply_angle = apply_steer_angle_limits_vm(CC.actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
-                                              CS.out.steeringAngleDeg, lat_active, self.p, self.VM)
+                                              CS.out.steeringAngleDeg, self.lat_active, self.p, self.VM)
 
     # the lateral accel limit moves with speed, it can't step the angle faster than the jerk limit or panda blocks it
-    if lat_active:
+    if self.lat_active:
       max_angle_delta = get_max_angle_delta_vm(max(CS.out.vEgoRaw, 1), self.VM, self.p)
       apply_angle = rate_limit(apply_angle, self.apply_angle_last, -max_angle_delta, max_angle_delta)
 
     self.apply_angle_last = apply_angle
-    return [subarucan.create_steering_control_angle(self.packer, apply_angle, lat_active)]
+    return [subarucan.create_steering_control_angle(self.packer, apply_angle, self.lat_active)]
 
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators

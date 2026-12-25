@@ -1,6 +1,12 @@
 import unittest
+from types import SimpleNamespace
 
+from opendbc.car import structs
+from opendbc.car.lateral import get_max_angle_vm
+from opendbc.car.subaru.carcontroller import CarController
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
+from opendbc.car.subaru.interface import CarInterface
+from opendbc.car.subaru.values import CAR, DBC
 
 
 class TestSubaruFingerprint(unittest.TestCase):
@@ -10,3 +16,31 @@ class TestSubaruFingerprint(unittest.TestCase):
         fw_size = len(fws[0])
         for fw in fws:
           assert len(fw) == fw_size, f"{platform} {ecu}: {len(fw)} {fw_size}"
+
+
+class TestSubaruAngleControl(unittest.TestCase):
+  def setUp(self):
+    CP = CarInterface.get_non_essential_params(CAR.SUBARU_CROSSTREK_2025)
+    self.CC = CarController(DBC[CP.carFingerprint], CP)
+
+  def _steering(self, v_ego, angle):
+    CS = structs.CarState(vEgo=v_ego, vEgoRaw=v_ego, steeringAngleDeg=angle)
+    self.CC.update_angle_steering(structs.CarControl(latActive=True), SimpleNamespace(out=CS))
+    return self.CC.lat_active
+
+  def test_engage_within_lateral_accel_limit(self):
+    max_angle = get_max_angle_vm(25, self.CC.VM, self.CC.p)
+    for sign in (-1, 1):
+      self.setUp()
+      self.assertFalse(self._steering(25, sign * (max_angle + 1)))
+      self._steering(25, sign * (max_angle - 1))
+      self.assertTrue(self._steering(25, sign * (max_angle - 1)))
+      # keep steering once active
+      self.assertTrue(self._steering(25, sign * (max_angle + 1)))
+
+  def test_release_past_max_angle(self):
+    max_angle = self.CC.p.ANGLE_LIMITS.STEER_ANGLE_MAX
+    for sign in (-1, 1):
+      self.setUp()
+      self.assertTrue(self._steering(2, sign * (max_angle - 1)))
+      self.assertFalse(self._steering(2, sign * (max_angle + 1)))
