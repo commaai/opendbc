@@ -1,11 +1,22 @@
 BO_ 466 PCM_CRUISE: 8 XXX
+ SG_ XLDR : 7|1@0+ (1,0) [0|0] "" DS1
+ SG_ XACCACTV : 6|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ GAS_RELEASED : 4|1@0+ (1,0) [0|1] "" XXX
  SG_ CRUISE_ACTIVE : 5|1@0+ (1,0) [0|1] "" XXX
+ SG_ XPAIDL : 3|1@0+ (1,0) [0|0] "" DS1
+ SG_ BHOK : 2|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RQBH : 1|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ACCSTAT : 15|3@0+ (1,0) [0|0] "" DS1
  SG_ ACC_BRAKING : 12|1@0+ (1,0) [0|1] "" XXX
+ SG_ ACCSTBK : 12|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ STPBZ : 9|1@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ PLOCKF : 8|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ ACCEL_NET : 23|16@0- (0.0009765625,0) [-20|20] "m/s^2" XXX
  SG_ NEUTRAL_FORCE : 39|16@0- (2,0) [-65536|65534] "N" XXX
  SG_ CRUISE_STATE : 55|4@0+ (1,0) [0|15] "" XXX
+ SG_ SSTOK : 51|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ CANCEL_REQ : 49|1@1+ (1,0) [0|1] "" XXX
+ SG_ FCACT : 48|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
 
 BO_ 643 PRE_COLLISION: 7 DSU
@@ -20,7 +31,14 @@ BO_ 643 PRE_COLLISION: 7 DSU
  SG_ CHECKSUM : 55|8@0+ (1,0) [0|255] "" XXX
 
 BO_ 705 GAS_PEDAL: 8 XXX
+ SG_ ETCSFB : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ETCSF : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VSCTH : 5|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ THF : 4|1@0+ (1,0) [0|0] "" DS1
  SG_ GAS_RELEASED : 3|1@0+ (1,0) [0|1] "" XXX
+ SG_ XCCACT2 : 2|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ STPSWF : 1|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ WTC : 0|1@0+ (1,0) [0|0] "" KSS,SCS
  SG_ ETQLVSC : 15|16@0- (0.03125,0) [0|0] "Nm" XXX
  SG_ ETQREAL : 31|16@0- (0.03125,0) [0|0] "Nm" SCS
  SG_ ETQISC : 47|8@0+ (1,-192) [0|0] "Nm" XXX
@@ -48,6 +66,7 @@ CM_ SG_ 466 NEUTRAL_FORCE "force in newtons the engine/electric motors are apply
 CM_ SG_ 466 ACC_BRAKING "whether brakes are being actuated from ACC command";
 CM_ SG_ 466 ACCEL_NET "net negative acceleration (braking) applied by the system if on flat ground";
 CM_ SG_ 466 CRUISE_STATE "Active state is 8, if standstill is requested will switch to state 11(3 sec timer), after timer is elapsed will switch into state 7(standstill). If plus button was pressed - status 9, minus button pressed - status 10";
+CM_ SG_ 466 FCACT "1 while fuel is cut, only seen on the 2017-19 Lexus IS and 2018-20 RC so far";
 CM_ SG_ 643 _COUNTER "only used on cars that use this msg for cruise control";
 CM_ SG_ 643 BRAKE_STATUS "only used on cars that use this msg for cruise control";
 CM_ SG_ 643 PRECOLLISION_ACTIVE "set 0.5s before any braking";
