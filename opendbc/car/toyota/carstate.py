@@ -5,7 +5,8 @@ from opendbc.car import Bus, DT_CTRL, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.toyota.values import ToyotaFlags, CAR, DBC, STEER_THRESHOLD, EPS_SCALE
+from opendbc.car.toyota.tss3 import TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS
+from opendbc.car.toyota.values import ToyotaFlags, CAR, DBC, STEER_THRESHOLD, EPS_SCALE, TSS3_STEER_DRIVER_TORQUE_THRESHOLD
 
 ButtonType = structs.CarState.ButtonEvent.Type
 SteerControlType = structs.CarParams.SteerControlType
@@ -30,7 +31,7 @@ class CarState(CarStateBase):
     self.cluster_speed_hyst_gap = CV.KPH_TO_MS / 2.
     self.cluster_min_speed = CV.KPH_TO_MS / 2.
 
-    if CP.flags & ToyotaFlags.SECOC.value:
+    if CP.flags & (ToyotaFlags.SECOC | ToyotaFlags.TSS3):
       self.shifter_values = can_define.dv["GEAR_PACKET_HYBRID"]["GEAR"]
     else:
       self.shifter_values = can_define.dv["GEAR_PACKET"]["GEAR"]
@@ -43,13 +44,130 @@ class CarState(CarStateBase):
 
     self.lkas_button = 0
     self.distance_button = 0
+    self.tss3_cruise_button = 0
+    self.tss3_lta_switch_state = None
 
     self.pcm_follow_distance = 0
 
     self.acc_type = 1
+    self.is_metric = False
     self.lkas_hud = {}
     self.gvc = 0.0
     self.secoc_synchronization = None
+    self.tss3_brake_module = {}
+    self.tss3_lkas_hud = {}
+    self.tss3_stock_control_request = None
+    self.tss3_stock_pcs = False
+    self.tss3_signer_responses = []
+    self.tss3_signer_available = False
+    self.tss3_signer_request_rejected = False
+    self.tss3_control_request_rejected = False
+    self.tss3_request_loss_frames = 0
+    self.tss3_acc_faulted = False
+
+  def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
+    # TSS3 openpilot longitudinal: panda safety also toggles engagement on the rising edge of MAIN
+    if self.CP.flags & ToyotaFlags.TSS3 and not self.CP.pcmCruise:
+      if any(b.type == ButtonType.mainCruise and b.pressed for b in buttonEvents):
+        return True
+    return super().update_button_enable(buttonEvents)
+
+  def _update_angle_offset(self, ret, cp, angle):
+    # Offset seems to be invalid for large steering angles and high angle rates
+    if abs(ret.steeringAngleDeg) < 90 and abs(ret.steeringRateDeg) < 100 and cp.can_valid:
+      self.angle_offset.update(angle - ret.steeringAngleDeg)
+
+    if self.angle_offset.initialized:
+      ret.steeringAngleOffsetDeg = self.angle_offset.x
+      ret.steeringAngleDeg = angle - self.angle_offset.x
+
+  def _update_tss3(self, ret, cp, cp_cam, cp_rejected) -> structs.CarState:
+    # SecOC signer
+    ret.signerUnavailable = not self.tss3_signer_available
+    responses = cp.vl_all["SIGNER_RESPONSE"]
+    self.tss3_signer_responses = [{sig: vals[i] for sig, vals in responses.items()} for i in range(len(responses["SIGNER_SEQUENCE"]))]
+    self.tss3_stock_control_request = copy.copy(cp_cam.vl["CONTROL_REQUEST"])
+    # panda checks the request on the last fragment
+    self.tss3_signer_request_rejected = any(int(header) >> 4 == 0xB for header in cp_rejected.vl_all["SIGNER_REQUEST"]["HEADER"])
+    self.tss3_control_request_rejected = len(cp_rejected.vl_all["CONTROL_REQUEST"]["REQUEST_SEQUENCE"]) > 0
+
+    self.tss3_brake_module = copy.copy(cp.vl["BRAKE_MODULE"])
+    if cp_cam.vl_all["LKAS_HUD"]["LTA_MODE"]:
+      self.tss3_lkas_hud = copy.copy(cp_cam.vl["LKAS_HUD"])
+    ret.vEgoCluster = cp.vl["BODY_CONTROL_STATE_2"]["UI_SPEED"] * CV.KPH_TO_MS
+    ret.seatbeltUnlatched = cp.vl["SEATBELT_STATUS"]["SEATBELT_DRIVER_UNLATCHED"] != 0
+    ret.carNotReady = cp.vl["READY_STATUS"]["READY_STATUS"] == 0
+
+    steer_angle_valid = cp.vl["EPS_STATUS"]["STEER_ANGLE_STATUS"] == 1
+    if steer_angle_valid:
+      self._update_angle_offset(ret, cp, cp.vl["EPS_STATUS"]["STEER_ANGLE"])
+    ret.vehicleSensorsInvalid |= not steer_angle_valid
+
+    driver_torque_invalid = cp.vl["EPS_STATUS"]["DRIVER_TORQUE_INVALID"] != 0
+    ret.vehicleSensorsInvalid |= driver_torque_invalid
+    ret.steeringTorque = (cp.vl["EPS_STATUS"]["STEERING_WHEEL_TORQUE_COARSE"] +
+                          cp.vl["EPS_STATUS"]["STEERING_WHEEL_TORQUE_FINE"]) if not driver_torque_invalid else 0.0
+    ret.steeringPressed = abs(ret.steeringTorque) >= TSS3_STEER_DRIVER_TORQUE_THRESHOLD
+    ret.steerFaultTemporary = any(cp.vl["EPS_STATUS"][sig] for sig in ("EPS_FAULT_INHIBIT", "COOPERATIVE_COMMAND_INHIBIT", "COOPERATIVE_ANGLE_INHIBIT"))
+
+    # REQUEST_LOSS also pulses on disengagement, the VMC latches a cruise fault until restart if it persists for ~1 s
+    self.tss3_request_loss_frames = self.tss3_request_loss_frames + 1 if cp.vl["CONTROL_RESULT"]["REQUEST_LOSS"] else 0
+    self.tss3_acc_faulted |= self.tss3_request_loss_frames * DT_CTRL >= 1.0
+    ret.accFaulted = self.tss3_acc_faulted
+
+    switch = cp.vl["CRUISE_BUTTONS"]
+    previous_button = self.tss3_cruise_button
+    if switch["CANCEL_BUTTON"] and not switch["CANCEL_BUTTON_MIRROR_N"]:
+      self.tss3_cruise_button = 1
+    elif switch["SET_BUTTON"] and not switch["SET_BUTTON_MIRROR_N"]:
+      self.tss3_cruise_button = 2
+    elif switch["RES_BUTTON"] and not switch["RES_BUTTON_MIRROR_N"]:
+      self.tss3_cruise_button = 3
+    elif switch["MAIN_BUTTON"]:
+      self.tss3_cruise_button = 4
+    else:
+      self.tss3_cruise_button = 0
+    button_events = create_button_events(self.tss3_cruise_button, previous_button, {
+      1: ButtonType.cancel,
+      2: ButtonType.decelCruise,
+      3: ButtonType.accelCruise,
+      4: ButtonType.mainCruise,
+    })
+
+    prev_distance = self.pcm_follow_distance
+    self.pcm_follow_distance = cp_cam.vl["CRUISE_DISPLAY"]["SET_VEHICLE_INTERVAL_TIME"]
+    if 1 <= prev_distance <= 4 and 1 <= self.pcm_follow_distance <= 4 and prev_distance != self.pcm_follow_distance:
+      button_events.extend(create_button_events(1, 0, {1: ButtonType.gapAdjustCruise}) +
+                           create_button_events(0, 1, {1: ButtonType.gapAdjustCruise}))
+
+    # LTA toggle: HUD mode 0x10 is off, 0x12/0x14 are available/active
+    hud_mode = self.tss3_lkas_hud.get("LTA_MODE", 0)
+    lta_switch_state = hud_mode in (0x12, 0x14) if hud_mode in (0x10, 0x12, 0x14) else None
+    if (self.tss3_lta_switch_state is not None and lta_switch_state is not None and
+        lta_switch_state != self.tss3_lta_switch_state):
+      button_events.extend(create_button_events(1, 0, {1: ButtonType.lkas}) +
+                           create_button_events(0, 1, {1: ButtonType.lkas}))
+    if lta_switch_state is not None:
+      self.tss3_lta_switch_state = lta_switch_state
+    ret.buttonEvents = button_events
+
+    request = cp_cam.vl["CONTROL_REQUEST"]
+    ret.cruiseState.enabled = bool(request["CRUISE_OPERATING_LATCH"])
+    # with openpilot longitudinal, the VMC never receives the FRC's hold request
+    ret.cruiseState.standstill = not self.CP.openpilotLongitudinalControl and ret.cruiseState.enabled and bool(request["DELAYED_HOLD_STATE"])
+    ret.cruiseState.available = self.CP.openpilotLongitudinalControl or bool(cp_cam.vl["CRUISE_DISPLAY"]["CRUISE_MAIN_STATE"])
+    ret.cruiseState.nonAdaptive = cp_cam.vl["CRUISE_STATUS"]["CRUISE_MODE"] == 2
+    ret.cruiseState.speed = request["SET_SPEED"] * CV.KPH_TO_MS
+    cluster_set_speed = cp_cam.vl["CRUISE_DISPLAY"]["UI_SET_SPEED"]
+    if ret.cruiseState.speed != 0 and cluster_set_speed > 0:
+      ret.cruiseState.speedCluster = cluster_set_speed * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS)
+
+    # PCS braking is requested in the FRC's CONTROL_REQUEST, panda forwards it to the VMC untouched. its warning is on PCS_HUD
+    self.tss3_stock_pcs = bool(request["PCS_BRAKE_REQUEST"])
+    ret.stockAeb = self.tss3_stock_pcs and request["LONGITUDINAL_REQUEST_ACCEL_LOWER"] < 0
+    ret.stockFcw = bool(cp_cam.vl["PCS_HUD"]["FCW"])
+
+    return ret
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -58,39 +176,53 @@ class CarState(CarStateBase):
     ret = structs.CarState()
     cp_acc = cp_cam if (self.CP.flags & ToyotaFlags.TSS2) and not (self.CP.flags & ToyotaFlags.RADAR_ACC) else cp
 
-    if not self.CP.flags & ToyotaFlags.SECOC.value:
-      self.gvc = cp.vl["VSC1S07"]["GVC"]
-
     ret.doorOpen = any([cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FR"],
                         cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RR"]])
-    ret.seatbeltUnlatched = cp.vl["BODY_CONTROL_STATE"]["SEATBELT_DRIVER_UNLATCHED"] != 0
     ret.parkingBrake = cp.vl["BODY_CONTROL_STATE"]["PARKING_BRAKE"] == 1
-
     ret.brakePressed = cp.vl["BRAKE_MODULE"]["BRAKE_PRESSED"] != 0
     ret.brakeHoldActive = cp.vl["ESP_CONTROL"]["BRAKE_HOLD_ACTIVE"] == 1
-
-    if self.CP.flags & ToyotaFlags.SECOC.value:
-      self.secoc_synchronization = copy.copy(cp.vl["SECOC_SYNCHRONIZATION"])
-      ret.gasPressed = cp.vl["GAS_PEDAL"]["GAS_PEDAL_USER"] > 0
-      can_gear = int(cp.vl["GEAR_PACKET_HYBRID"]["GEAR"])
-    else:
-      ret.gasPressed = cp.vl["PCM_CRUISE"]["GAS_RELEASED"] == 0
-      can_gear = int(cp.vl["GEAR_PACKET"]["GEAR"])
-      if not self.CP.flags & ToyotaFlags.DISABLE_RADAR.value:
-        ret.stockAeb = bool(cp_acc.vl["PRE_COLLISION"]["PRECOLLISION_ACTIVE"] and cp_acc.vl["PRE_COLLISION"]["FORCE"] < -1e-5)
+    ret.genericToggle = bool(cp.vl["LIGHT_STALK"]["AUTO_HIGH_BEAM"])
+    ret.espDisabled = cp.vl["ESP_CONTROL"]["TC_DISABLED"] != 0
+    self.is_metric = cp.vl["BODY_CONTROL_STATE_2"]["UNITS"] in (1, 2)
 
     wheel_speeds = [cp.vl["WHEEL_SPEEDS"][f"WHEEL_SPEED_{whl}"] for whl in ("FL", "FR", "RL", "RR")]
     self.parse_wheel_speeds(ret, *wheel_speeds)
-    ret.vEgoCluster = ret.vEgo * 1.015  # minimum of all the cars
-
     # moving if any wheel turns, either way, like the safety
     ret.standstill = all(abs(speed) < 1e-3 for speed in wheel_speeds)
-
     ret.vehicleSensorsInvalid = any(cp.vl["WHEEL_SPEEDS"][f"WHEEL_SPEED_{whl}_FAULT"]
                                     for whl in ("FL", "FR", "RL", "RR"))
 
     ret.steeringAngleDeg = cp.vl["STEER_ANGLE_SENSOR"]["STEER_ANGLE"] + cp.vl["STEER_ANGLE_SENSOR"]["STEER_FRACTION"]
     ret.steeringRateDeg = cp.vl["STEER_ANGLE_SENSOR"]["STEER_RATE"]
+    ret.leftBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 1
+    ret.rightBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 2
+
+    if self.CP.flags & (ToyotaFlags.SECOC | ToyotaFlags.TSS3):
+      ret.gasPressed = cp.vl["GAS_PEDAL"]["GAS_PEDAL_USER"] > 0
+      can_gear = int(cp.vl["GEAR_PACKET_HYBRID"]["GEAR"])
+    else:
+      ret.gasPressed = cp.vl["PCM_CRUISE"]["GAS_RELEASED"] == 0
+      can_gear = int(cp.vl["GEAR_PACKET"]["GEAR"])
+    ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(can_gear, None))
+
+    if self.CP.flags & ToyotaFlags.HAS_BSM:
+      cp_bsm = cp_cam if self.CP.flags & ToyotaFlags.TSS3 else cp
+      ret.leftBlindspot = (cp_bsm.vl["BSM"]["L_ADJACENT"] == 1) or (cp_bsm.vl["BSM"]["L_APPROACHING"] == 1)
+      ret.rightBlindspot = (cp_bsm.vl["BSM"]["R_ADJACENT"] == 1) or (cp_bsm.vl["BSM"]["R_APPROACHING"] == 1)
+
+    if self.CP.flags & ToyotaFlags.TSS3:
+      return self._update_tss3(ret, cp, cp_cam, can_parsers[Bus.loopback])
+
+    if not self.CP.flags & ToyotaFlags.SECOC.value:
+      self.gvc = cp.vl["VSC1S07"]["GVC"]
+
+    ret.seatbeltUnlatched = cp.vl["BODY_CONTROL_STATE"]["SEATBELT_DRIVER_UNLATCHED"] != 0
+    if self.CP.flags & ToyotaFlags.SECOC.value:
+      self.secoc_synchronization = copy.copy(cp.vl["SECOC_SYNCHRONIZATION"])
+    elif not self.CP.flags & ToyotaFlags.DISABLE_RADAR.value:
+      ret.stockAeb = bool(cp_acc.vl["PRE_COLLISION"]["PRECOLLISION_ACTIVE"] and cp_acc.vl["PRE_COLLISION"]["FORCE"] < -1e-5)
+
+    ret.vEgoCluster = ret.vEgo * 1.015  # minimum of all the cars
     torque_sensor_angle_deg = cp.vl["STEER_TORQUE_SENSOR"]["STEER_ANGLE"]
 
     # On some cars, the angle measurement is non-zero while initializing
@@ -98,17 +230,7 @@ class CarState(CarStateBase):
       self.accurate_steer_angle_seen = True
 
     if self.accurate_steer_angle_seen:
-      # Offset seems to be invalid for large steering angles and high angle rates
-      if abs(ret.steeringAngleDeg) < 90 and abs(ret.steeringRateDeg) < 100 and cp.can_valid:
-        self.angle_offset.update(torque_sensor_angle_deg - ret.steeringAngleDeg)
-
-      if self.angle_offset.initialized:
-        ret.steeringAngleOffsetDeg = self.angle_offset.x
-        ret.steeringAngleDeg = torque_sensor_angle_deg - self.angle_offset.x
-
-    ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(can_gear, None))
-    ret.leftBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 1
-    ret.rightBlinker = cp.vl["BLINKERS_STATE"]["TURN_SIGNALS"] == 2
+      self._update_angle_offset(ret, cp, torque_sensor_angle_deg)
 
     ret.steeringTorque = cp.vl["STEER_TORQUE_SENSOR"]["STEER_TORQUE_DRIVER"]
     ret.steeringTorqueEps = cp.vl["STEER_TORQUE_SENSOR"]["STEER_TORQUE_EPS"] * self.eps_torque_scale
@@ -141,9 +263,8 @@ class CarState(CarStateBase):
       cluster_set_speed = cp.vl["PCM_CRUISE_SM"]["UI_SET_SPEED"]
 
     # UI_SET_SPEED is always non-zero when main is on, hide until first enable
-    is_metric = cp.vl["BODY_CONTROL_STATE_2"]["UNITS"] in (1, 2)
     if ret.cruiseState.speed != 0:
-      conversion_factor = CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS
+      conversion_factor = CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS
       ret.cruiseState.speedCluster = cluster_set_speed * conversion_factor
 
     if self.CP.flags & ToyotaFlags.TSS2 and not self.CP.flags & ToyotaFlags.DISABLE_RADAR.value:
@@ -163,13 +284,6 @@ class CarState(CarStateBase):
     ret.cruiseState.standstill = pcm_acc_status == 7
     ret.cruiseState.enabled = bool(cp.vl["PCM_CRUISE"]["CRUISE_ACTIVE"])
     ret.cruiseState.nonAdaptive = pcm_acc_status in (1, 2, 3, 4, 5, 6)
-
-    ret.genericToggle = bool(cp.vl["LIGHT_STALK"]["AUTO_HIGH_BEAM"])
-    ret.espDisabled = cp.vl["ESP_CONTROL"]["TC_DISABLED"] != 0
-
-    if self.CP.flags & ToyotaFlags.HAS_BSM:
-      ret.leftBlindspot = (cp.vl["BSM"]["L_ADJACENT"] == 1) or (cp.vl["BSM"]["L_APPROACHING"] == 1)
-      ret.rightBlindspot = (cp.vl["BSM"]["R_ADJACENT"] == 1) or (cp.vl["BSM"]["R_APPROACHING"] == 1)
 
     if self.CP.carFingerprint != CAR.TOYOTA_PRIUS_V:
       self.lkas_hud = copy.copy(cp_cam.vl["LKAS_HUD"])
@@ -203,6 +317,19 @@ class CarState(CarStateBase):
     pt_messages = [
       ("BLINKERS_STATE", float('nan')),
     ]
+    if CP.flags & ToyotaFlags.TSS3:
+      pt_messages.append(("SIGNER_RESPONSE", float('nan')))
+      cam_messages = [("LKAS_HUD", 1)]
+      rejected_messages = [
+        ("CONTROL_REQUEST", float('nan')),
+        ("SIGNER_REQUEST", float('nan')),
+      ]
+      return {
+        Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, TSS3_CHASSIS_BUS),
+        Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_messages, TSS3_SOURCE_BUS),
+        # frames panda rejected are echoed back on bus + 192
+        Bus.loopback: CANParser(DBC[CP.carFingerprint][Bus.pt], rejected_messages, TSS3_CHASSIS_BUS + 192),
+      }
 
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),
