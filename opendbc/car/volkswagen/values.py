@@ -588,20 +588,23 @@ class CAR(Platforms):
 
 
 def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str]:
-  candidates = set()
-
-  # Compile all FW versions for each ECU
-  all_ecu_versions: dict[EcuAddrSubAddr, set[str]] = defaultdict(set)
-  for ecus in offline_fw_versions.values():
-    for ecu, versions in ecus.items():
-      all_ecu_versions[ecu] |= set(versions)
-
   # Check the WMI and chassis code to determine the platform
   # https://www.clubvw.org.au/vwreference/vwvin
   vin_obj = Vin(vin)
   chassis_code = vin_obj.vds[3:5]
+  matching_platforms = [p for p in CAR if vin_obj.wmi in p.config.wmis and chassis_code in p.config.chassis_codes]
+  if not matching_platforms:
+    return set()
 
-  for platform in CAR:
+  # Compile all FW versions for each fuzzy-checked ECU
+  all_ecu_versions: dict[EcuAddrSubAddr, set[bytes]] = defaultdict(set)
+  for ecus in offline_fw_versions.values():
+    for ecu, versions in ecus.items():
+      if ecu[0] in CHECK_FUZZY_ECUS:
+        all_ecu_versions[ecu].update(versions)
+
+  candidates = set()
+  for platform in matching_platforms:
     valid_ecus = set()
     for ecu in offline_fw_versions[platform]:
       addr = ecu[1:]
@@ -609,17 +612,14 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
         continue
 
       # Sanity check that live FW is in the superset of all FW, Volkswagen ECU part numbers are commonly shared
-      found_versions = live_fw_versions.get(addr, [])
+      found_versions = live_fw_versions.get(addr, ())
       expected_versions = all_ecu_versions[ecu]
       if not any(found_version in expected_versions for found_version in found_versions):
         break
 
       valid_ecus.add(ecu[0])
 
-    if valid_ecus != CHECK_FUZZY_ECUS:
-      continue
-
-    if vin_obj.wmi in platform.config.wmis and chassis_code in platform.config.chassis_codes:
+    if valid_ecus == CHECK_FUZZY_ECUS:
       candidates.add(platform)
 
   return {str(c) for c in candidates}
