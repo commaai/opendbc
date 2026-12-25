@@ -17,6 +17,7 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.apply_angle_last = 0.0
+    self.lat_active_last = False
 
     # Vehicle model used for lateral limiting
     self.VM = VehicleModel(get_safety_CP())
@@ -27,11 +28,15 @@ class CarController(CarControllerBase):
     hud_control = CC.hudControl
 
     if self.frame % 2:
+      # safety resets to its measured angle until controls are allowed, so send one more inactive command to start in sync
+      lat_active = CC.latActive and self.lat_active_last
+      self.lat_active_last = CC.latActive
+
       self.apply_angle_last = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
-                                                          CS.out.steeringAngleDeg, CC.latActive, CarControllerParams, self.VM)
+                                                          CS.out.steeringAngleDeg, lat_active, CarControllerParams, self.VM)
 
       cntr = (self.frame // 2) % 16
-      can_sends.append(bydcan.create_steering_control(self.packer, self.apply_angle_last, CC.latActive, cntr))
+      can_sends.append(bydcan.create_steering_control(self.packer, self.apply_angle_last, lat_active, cntr))
       can_sends.append(bydcan.create_lkas_hud(self.packer, CC.latActive, cntr, CS.lkas_hud, hud_control))
 
     if CC.cruiseControl.cancel and self.frame % 10 == 0:
