@@ -91,7 +91,8 @@ class CarInterface(CarInterfaceBase):
     ret.radarUnavailable = Bus.radar not in DBC[candidate]
 
     # since we don't yet parse radar on TSS2 radar-based ACC cars, gate longitudinal behind alpha toggle
-    if ret.flags & ToyotaFlags.RADAR_ACC:
+    # the safety blocks the message that keeps a SecOC car's radar disabled
+    if ret.flags & ToyotaFlags.RADAR_ACC and not ret.flags & ToyotaFlags.SECOC:
       ret.alphaLongitudinalAvailable = True
 
       if alpha_long:
@@ -100,7 +101,7 @@ class CarInterface(CarInterfaceBase):
     # openpilot longitudinal enabled by default:
     #  - TSS2 cars with camera sending ACC_CONTROL where we can block it
     # openpilot longitudinal behind alpha long toggle:
-    #  - TSS2 radar ACC cars (disables radar)
+    #  - TSS2 radar ACC cars without SecOC (disables radar)
 
     ret.openpilotLongitudinalControl = ((bool(ret.flags & ToyotaFlags.TSS2) and not (ret.flags & ToyotaFlags.RADAR_ACC)) or
                                         bool(ret.flags & ToyotaFlags.DISABLE_RADAR.value))
