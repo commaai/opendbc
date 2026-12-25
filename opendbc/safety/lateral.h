@@ -3,7 +3,7 @@
 
 #include "opendbc/safety/declarations.h"
 
-static uint32_t safety_ts;
+static uint32_t safety_ts = 0U;
 
 // ISO 11270
 static const float ISO_LATERAL_ACCEL = 3.0f;  // m/s^2
