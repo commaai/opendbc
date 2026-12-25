@@ -3,6 +3,7 @@ import numbers
 from collections import defaultdict, deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import cache
 
 from opendbc.car.carlog import carlog
 from opendbc.can.dbc import DBC, Signal
@@ -95,7 +96,7 @@ class MessageState:
     self.counter = cur_count
     return self.counter_fail < MAX_BAD_COUNTER
 
-  def valid(self, current_nanos: int, bus_timeout: bool) -> bool:
+  def valid(self, current_nanos: int) -> bool:
     if self.ignore_alive:
       return True
     if not self.timestamps:
@@ -110,10 +111,11 @@ class VLDict(dict):
     super().__init__()
     self.parser = parser
 
-  def __getitem__(self, key):
+  def __missing__(self, key):
+    self.parser._add_message(key)
     if key not in self:
-      self.parser._add_message(key)
-    return super().__getitem__(key)
+      raise KeyError(key)
+    return dict.__getitem__(self, key)
 
 
 class CANParser:
@@ -183,24 +185,25 @@ class CANParser:
 
   @property
   def bus_timeout(self) -> bool:
-    ignore_alive = all(s.ignore_alive for s in self.message_states.values())
+    ignore_alive = True
     bus_timeout_threshold = 500 * 1_000_000
     for st in self.message_states.values():
-      if st.timeout_threshold > 0:
-        bus_timeout_threshold = min(bus_timeout_threshold, st.timeout_threshold)
+      if not st.ignore_alive:
+        ignore_alive = False
+      if st.timeout_threshold > 0 and st.timeout_threshold < bus_timeout_threshold:
+        bus_timeout_threshold = st.timeout_threshold
     return ((self._last_update_nanos - self.last_nonempty_nanos) > bus_timeout_threshold) and not ignore_alive
 
   @property
   def can_valid(self) -> bool:
     valid = True
     counters_valid = True
-    bus_timeout = self.bus_timeout
     invalid_messages = set()
     for state in self.message_states.values():
       if state.counter_fail >= MAX_BAD_COUNTER:
         counters_valid = False
         state.rate_limited_log(self._last_update_nanos, f"counter invalid, {state.counter_fail=} {MAX_BAD_COUNTER=}")
-      if not state.valid(self._last_update_nanos, bus_timeout):
+      if not state.valid(self._last_update_nanos):
         valid = False
         invalid_messages.add(state.address)
 
@@ -254,11 +257,19 @@ class CANParser:
     return updated_addrs
 
 
+@cache
+def _parse_val_def(def_val: str) -> tuple[tuple[int, str], ...]:
+  parts = def_val.split()
+  values = [int(v) for v in parts[::2]]
+  defs = parts[1::2]
+  return tuple(zip(values, defs, strict=True))
+
+
 class CANDefine:
   def __init__(self, dbc_name: str):
     dbc = DBC(dbc_name)
 
-    dv = defaultdict(dict)
+    dv: defaultdict = defaultdict(dict)
     for val in dbc.vals:
       sgname = val.name
       address = val.address
@@ -266,10 +277,8 @@ class CANDefine:
       if msg is None:
         raise KeyError(address)
       msgname = msg.name
-      parts = val.def_val.split()
-      values = [int(v) for v in parts[::2]]
-      defs = parts[1::2]
-      dv[address][sgname] = dict(zip(values, defs, strict=True))
-      dv[msgname][sgname] = dv[address][sgname]
+      sig_defs = dict(_parse_val_def(val.def_val))
+      dv[address][sgname] = sig_defs
+      dv[msgname][sgname] = sig_defs
 
     self.dv = dict(dv)

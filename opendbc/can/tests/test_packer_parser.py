@@ -380,3 +380,39 @@ class TestCanParserPacker(unittest.TestCase):
     assert packer.make_can_msg("ACC_CONTROL", 0, {"UNKNOWN_SIGNAL": 0}) == (835, b'\x00\x00\x00\x00\x00\x00\x00N', 0)
     assert packer.make_can_msg("UNKNOWN_MESSAGE", 0, {"UNKNOWN_SIGNAL": 0}) == (0, b'', 0)
     assert packer.make_can_msg(0, 0, {"UNKNOWN_SIGNAL": 0}) == (0, b'', 0)
+
+  def test_mutable_signal_metadata(self):
+    from opendbc.can.dbc import Signal
+    from opendbc.can.packer import set_value
+
+    sig = Signal(name="S", start_bit=0, msb=7, lsb=0, size=8, is_signed=False, factor=1.0, offset=0.0, is_little_endian=True)
+    buf = bytearray(4)
+    set_value(buf, sig, 0xAB)
+    assert sig.get_raw_value(buf) == 0xAB
+    assert buf == bytearray(b'\xab\x00\x00\x00')
+
+    # Mutating bit layout must not reuse stale bit ops
+    sig.lsb = 8
+    sig.msb = 15
+    buf = bytearray(4)
+    set_value(buf, sig, 0xCD)
+    assert sig.get_raw_value(buf) == 0xCD
+    assert buf == bytearray(b'\x00\xcd\x00\x00')
+
+    # Disabling calc_checksum allows packing an explicit checksum value
+    packer = CANPacker("honda_civic_touring_2016_can_generated")
+    msg = packer.dbc.name_to_msg["STEERING_CONTROL"]
+    orig_calc = msg.sigs["CHECKSUM"].calc_checksum
+    try:
+      msg.sigs["CHECKSUM"].calc_checksum = None
+      _, dat, _ = packer.make_can_msg("STEERING_CONTROL", 0, {"CHECKSUM": 7})
+      assert msg.sigs["CHECKSUM"].get_raw_value(dat) == 7
+    finally:
+      msg.sigs["CHECKSUM"].calc_checksum = orig_calc
+
+  def test_vl_copy_missing_no_reentry(self):
+    import copy
+    parser = CANParser("toyota_nodsu_pt_generated", [], 0)
+    vl_copy = copy.copy(parser.vl)
+    with self.assertRaises(KeyError):
+      _ = vl_copy[835]
