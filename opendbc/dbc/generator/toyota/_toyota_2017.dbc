@@ -211,12 +211,38 @@ BO_ 898 AIR_CONDITIONER: 8 XXX
  SG_ CLIMATE_SET_POINT : 5|6@0+ (1,0) [5|33] "" XXX
  SG_ AIR_CONDITIONER_STATE : 48|7@1+ (1,0) [0|127] "" XXX
 
+BO_ 918 CSR1S01: 7 CSR
+ SG_ CSV : 7|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CSSR : 4|2@0+ (1,0) [0|0] "" MAV
+ SG_ CSD : 2|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CSME : 1|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CSIN : 0|1@0+ (1,0) [0|0] "" MAV
+ SG_ FL_INFO : 15|4@0+ (1,0) [0|0] "" MAV
+ SG_ FR_INFO : 11|4@0+ (1,0) [0|0] "" MAV
+ SG_ RB_INFO : 23|4@0+ (1,0) [0|0] "" MAV
+ SG_ FC_INFO : 19|4@0+ (1,0) [0|0] "" MAV
+ SG_ RL_INFO : 31|4@0+ (1,0) [0|0] "" MAV
+ SG_ RR_INFO : 27|4@0+ (1,0) [0|0] "" MAV
+ SG_ CZV : 39|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VOT : 47|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ FCZD : 43|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RCZD : 42|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ FCDD : 41|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RCDD : 40|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VOL : 55|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CDG : 52|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MUTE : 49|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BZ_OFF : 48|1@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 921 PCM_CRUISE_SM: 8 XXX
  SG_ MAIN_ON : 4|1@0+ (1,0) [0|1] "" XXX
  SG_ CRUISE_CONTROL_STATE : 11|4@0+ (1,0) [0|15] "" XXX
  SG_ DISTANCE_LINES : 14|2@0+ (1,0) [0|3] "" XXX
  SG_ TEMP_ACC_FAULTED : 15|1@0+ (1,0) [0|1] "" XXX
  SG_ UI_SET_SPEED : 31|8@0+ (1,0) [0|255] "" XXX
+
+BO_ 927 KSS1S90: 1 KSS
+ SG_ LKSS0 : 1|2@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 944 AIR_CONDITIONER_2: 8 XXX
  SG_ WINDSCREEN_DEFOG : 43|1@0+ (1,0) [0|1] "" XXX
@@ -238,6 +264,9 @@ BO_ 956 GEAR_PACKET: 8 XXX
  SG_ DRIVE_ENGAGED : 47|1@0+ (1,0) [0|1] "" XXX
 
 BO_ 1005 REVERSE_CAMERA_STATE: 2 BGM
+ SG_ WCAA : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ R_DISP : 1|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BGM_BEEP : 11|2@0+ (1,0) [0|0] "" Vector__XXX
  SG_ REVERSE_CAMERA_GUIDELINES : 9|2@0+ (1,0) [1|3] "" XXX
 
 BO_ 1009 PCM_CRUISE_ALT: 8 XXX
@@ -475,6 +504,8 @@ CM_ SG_ 865 CLUTCH_RELEASED "boolean of clutch for 6MT.";
 CM_ SG_ 865 ACCEL_NET "net positive acceleration (gas) applied by the system if on flat ground, may not include creeping force";
 CM_ SG_ 865 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement. Also describes a lockout when the ACC_CONTROL->ACC_MALFUNCTION bit is set.";
 CM_ SG_ 898 AIR_CONDITIONER_STATE "very difficult to parse with some air register motors operating without user-inputs";
+CM_ BO_ 918 "Parking sensors. RB seems to be the rear center one. The rear ones are only used in reverse, apart from some 2023-25 RAV4s that set FL, FR, RB, and FC to 1 with the rest of the message at 0";
+CM_ SG_ 918 CSD "1 at low speed on the 2016-19 RX and 2021-22 Prius, on below about 9 km/h and off above about 13 km/h. Only out of park and while CSIN is 1";
 CM_ SG_ 921 UI_SET_SPEED "set speed shown in the vehicle's UI with the vehicle's unit";
 CM_ SG_ 921 TEMP_ACC_FAULTED "1 when the UI is displaying or playing fault-related alerts or sounds. Also 1 when pressing main on.";
 CM_ SG_ 951 BRAKE_LIGHTS_ACC "brake lights when ACC commands decel";
