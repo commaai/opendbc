@@ -67,6 +67,74 @@ class TestSafetyFramework(common.SafetyTestBase):
     self.assertFalse(self.safety.get_controls_allowed())
     self.assertFalse(self.safety.safety_tx_hook(common.make_msg(0, 0x123)))
 
+  def test_reply_hook(self):
+    # a safety mode with no reply hook never replies, the reply is the received frame
+    self.safety.set_safety_hooks(CarParams.SafetyModel.allOutput, 0)
+    msg = common.make_msg(1, 0x130, 8, bytes(range(8)))
+    msg[0].fd = 1
+    msg[0].extended = 1
+    reply = ffi.new("CANPacket_t *")
+    reply[0].rejected = 1
+    reply[0].returned = 1
+    reply[0].checksum = 0xAA
+    self.assertFalse(self.safety.safety_reply_hook(msg, reply))
+    self.assertEqual(bytes(msg[0].data)[:8], bytes(reply[0].data)[:8])
+    self.assertEqual((1, 1, 8, 1, 0x130, 0, 0, 0),
+                     (reply[0].fd, reply[0].bus, reply[0].data_len_code, reply[0].extended,
+                      reply[0].addr, reply[0].rejected, reply[0].returned, reply[0].checksum))
+
+    # a reply hook that modifies data sends the reply unless relay_malfunction is set
+    @ffi.callback("bool(const CANPacket_t *, uint8_t *)")
+    def flip_reply(_msg, data):
+      data[0] ^= 0xFF
+      return True
+
+    hooks = ffi.new("safety_hooks *")
+    hooks[0] = self.safety.safety_a.setup.current_hooks[0]
+    hooks[0].reply = flip_reply
+    try:
+      self.safety.safety_a.setup.current_hooks = hooks
+      self.safety.safety_b.setup.current_hooks = hooks
+      self.assertTrue(self.safety.safety_reply_hook(msg, reply))
+      self.assertEqual(bytes([0xFF, 1, 2, 3, 4, 5, 6, 7]), bytes(reply[0].data)[:8])
+      self.assertFalse(self.safety.safety_redundancy_fault)
+
+      # relay malfunction blocks replies
+      self.safety.set_relay_malfunction(True)
+      self.assertFalse(self.safety.safety_reply_hook(msg, reply))
+      self.assertEqual(bytes(range(8)), bytes(reply[0].data)[:8])
+      self.safety.set_relay_malfunction(False)
+
+      # diverging reply bytes or decisions between copies fault redundancy and suppress the reply
+      calls = 0
+
+      @ffi.callback("bool(const CANPacket_t *, uint8_t *)")
+      def diverge_data(_msg, data):
+        nonlocal calls
+        calls += 1
+        data[7] = calls
+        return True
+
+      hooks[0].reply = diverge_data
+      self.assertFalse(self.safety.safety_reply_hook(msg, reply))
+      self.assertTrue(self.safety.safety_redundancy_fault)
+      self.safety.safety_redundancy_fault = False
+
+      calls = 0
+
+      @ffi.callback("bool(const CANPacket_t *, uint8_t *)")
+      def diverge_send(_msg, _data):
+        nonlocal calls
+        calls += 1
+        return calls == 2
+
+      hooks[0].reply = diverge_send
+      self.assertFalse(self.safety.safety_reply_hook(msg, reply))
+      self.assertTrue(self.safety.safety_redundancy_fault)
+      self.safety.safety_redundancy_fault = False
+    finally:
+      self.safety.set_safety_hooks(CarParams.SafetyModel.allOutput, 0)
+
 
 class TestSafetyRedundancy(common.SafetyTestBase):
   SAFETY_MODEL = CarParams.SafetyModel.allOutput
