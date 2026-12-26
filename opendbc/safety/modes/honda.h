@@ -20,8 +20,10 @@
 
 #define HONDA_BTN_MAIN 1U
 #define HONDA_BTN_CANCEL 2U
+#ifdef ALLOW_DEBUG
 #define HONDA_BTN_SET 3U
 #define HONDA_BTN_RESUME 4U
+#endif
 
 static uint32_t honda_get_pt_bus(void) {
   return ((safety_setup.honda_hw == HONDA_BOSCH) && !safety_setup.honda_bosch_radarless && !safety_setup.honda_bosch_canfd) ? 1U : 0U;
@@ -53,7 +55,6 @@ static uint8_t honda_get_counter(const CANPacket_t *msg) {
 }
 
 static void honda_rx_hook(const CANPacket_t *msg) {
-  const bool pcm_cruise = ((safety_setup.honda_hw == HONDA_BOSCH) && !safety_setup.honda_bosch_long) || (safety_setup.honda_hw == HONDA_NIDEC);
   uint32_t pt_bus = honda_get_pt_bus();
 
   // sample speed
@@ -71,7 +72,12 @@ static void honda_rx_hook(const CANPacket_t *msg) {
   }
 
   // enter controls when PCM enters cruise state
-  if (pcm_cruise && (msg->addr == 0x17CU)) {
+  bool pcm_cruise_msg = msg->addr == 0x17CU;
+#ifdef ALLOW_DEBUG
+  // the buttons enter controls when controlling longitudinal on Bosch
+  pcm_cruise_msg = pcm_cruise_msg && !safety_setup.honda_bosch_long;
+#endif
+  if (pcm_cruise_msg) {
     const bool cruise_engaged = GET_BIT(msg, 38U);
     // engage on rising edge
     if (cruise_engaged && !safety.cruise_engaged_prev) {
@@ -91,12 +97,14 @@ static void honda_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x1A6U, pt_bus) || msg_matches(msg, 0x296U, pt_bus)) {
     uint8_t button = (msg->data[0] & 0xE0U) >> 5;
 
+#ifdef ALLOW_DEBUG
     // enter controls on the falling edge of set or resume
     bool set = (button != HONDA_BTN_SET) && (safety.cruise_button_prev == HONDA_BTN_SET);
     bool res = (button != HONDA_BTN_RESUME) && (safety.cruise_button_prev == HONDA_BTN_RESUME);
-    if (safety.acc_main_on && !pcm_cruise && (set || res)) {
+    if (safety.acc_main_on && safety_setup.honda_bosch_long && (set || res)) {
       enter_controls();
     }
+#endif
 
     // exit controls once main or cancel are pressed
     if ((button == HONDA_BTN_MAIN) || (button == HONDA_BTN_CANCEL)) {
