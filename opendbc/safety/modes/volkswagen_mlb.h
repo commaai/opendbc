@@ -4,6 +4,12 @@
 #include "opendbc/safety/declarations.h"
 #include "opendbc/safety/modes/volkswagen_common.h"
 
+// MLB only messages
+#define MSG_ESP_03      0x103U   // RX from ABS, for wheel speeds
+#define MSG_LS_01       0x10BU   // TX by OP, ACC control buttons for cancel/resume
+#define MSG_MOTOR_03    0x105U   // RX from ECU, for driver throttle input and brake switch status
+#define MSG_TSK_04      0x10EU   // RX from ECU, for ACC status from drivetrain coordinator
+
 static safety_config volkswagen_mlb_init(uint16_t param) {
   // Transmit of LS_01 is allowed on bus 0 and 2 to keep compatibility with gateway and camera integration
   static const CanMsg VOLKSWAGEN_MLB_STOCK_TX_MSGS[] = {
@@ -24,6 +30,7 @@ static safety_config volkswagen_mlb_init(uint16_t param) {
   };
 
   SAFETY_UNUSED(param);
+  safety_setup.volkswagen_longitudinal = false;
 
   return BUILD_SAFETY_CFG(volkswagen_mlb_rx_checks, VOLKSWAGEN_MLB_STOCK_TX_MSGS);
 }
