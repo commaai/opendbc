@@ -155,8 +155,8 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
 
   // DAS_steeringControl
   if (msg_matches(msg, 0x488U, 2U)) {
-    uint8_t control_type = msg->data[2] >> 5;  // DAS_steeringControlType
-    bool tesla_stock_lkas_now = control_type == 2U;  // "LANE_KEEP_ASSIST"
+    uint8_t steer_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
+    bool tesla_stock_lkas_now = steer_control_type == 2U;  // "LANE_KEEP_ASSIST"
 
     tesla_latch_rising_edge(tesla_stock_lkas_now, &safety.tesla_stock_lkas_prev, &safety.tesla_stock_lkas, safety.controls_allowed);
   }
@@ -231,31 +231,21 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     uint8_t acc_state = msg->data[1] >> 4;
     const uint32_t inactive_accel = (uint32_t)TESLA_LONG_LIMITS.inactive_accel;
 
+    // Can only send cancel longitudinal messages without actuation when not controlling longitudinal
+    bool accel_violation = (acc_state != 13U) ||  // ACC_CANCEL_GENERIC_SILENT
+                           (raw_accel_max != inactive_accel) || (raw_accel_min != inactive_accel);
 #ifdef ALLOW_DEBUG
     if (safety_setup.tesla_longitudinal) {
       // Prevent both acceleration from being negative, as this could cause the car to reverse after coming to standstill
-      if ((raw_accel_max < inactive_accel) && (raw_accel_min < inactive_accel)) {
-        violation = true;
-      }
+      const bool reverse_violation = (raw_accel_max < inactive_accel) && (raw_accel_min < inactive_accel);
 
       // Don't allow any acceleration limits above the safety limits
       const bool max_accel_violation = longitudinal_accel_checks((int32_t)raw_accel_max, TESLA_LONG_LIMITS);
       const bool min_accel_violation = longitudinal_accel_checks((int32_t)raw_accel_min, TESLA_LONG_LIMITS);
-      violation = violation || max_accel_violation || min_accel_violation;
-    } else {
-#else
-    {
-#endif
-      // Can only send cancel longitudinal messages when not controlling longitudinal
-      if (acc_state != 13U) {  // ACC_CANCEL_GENERIC_SILENT
-        violation = true;
-      }
-
-      // No actuation is allowed when not controlling longitudinal
-      if ((raw_accel_max != inactive_accel) || (raw_accel_min != inactive_accel)) {
-        violation = true;
-      }
+      accel_violation = reverse_violation || max_accel_violation || min_accel_violation;
     }
+#endif
+    violation = violation || accel_violation;
   }
 
   if (violation) {
@@ -299,20 +289,6 @@ static safety_config tesla_init(uint16_t param) {
     {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},   // APS_eacMonitor
   };
 
-#ifdef ALLOW_DEBUG
-  static const CanMsg TESLA_M3_Y_LONG_TX_MSGS[] = {
-    {0x488, 0, 4, .check_relay = true, .disable_static_blocking = true},  // DAS_steeringControl
-    {0x2b9, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_control
-    {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},  // APS_eacMonitor
-  };
-#endif
-
-  SAFETY_UNUSED(param);
-#ifdef ALLOW_DEBUG
-  const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
-  safety_setup.tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
-#endif
-
   // we need to assume Autopark/Summon on startup since DI_state is a low freq msg.
   // this is so that we don't fault if starting while these systems are active
   safety.tesla_autopark = true;
@@ -330,11 +306,22 @@ static safety_config tesla_init(uint16_t param) {
   };
 
   safety_config ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_TX_MSGS);
+
+  SAFETY_UNUSED(param);
 #ifdef ALLOW_DEBUG
+  static const CanMsg TESLA_M3_Y_LONG_TX_MSGS[] = {
+    {0x488, 0, 4, .check_relay = true, .disable_static_blocking = true},  // DAS_steeringControl
+    {0x2b9, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_control
+    {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},  // APS_eacMonitor
+  };
+
+  const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
+  safety_setup.tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
   if (safety_setup.tesla_longitudinal) {
     ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_LONG_TX_MSGS);
   }
 #endif
+
   return ret;
 }
 
