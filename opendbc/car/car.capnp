@@ -457,6 +457,9 @@ struct CarOutput {
   # the CarController are reflected in actuatorsOutput
   # and matches what is sent to the car
   actuatorsOutput @0 :CarControl.Actuators;
+  actuatorsInput @1 :CarControl.Actuators;
+  carControlMonoTime @2 :UInt64;  # source carControl Event.logMonoTime, 0 if unpaired
+  latActive @3 :Bool;
 }
 
 # ****** car param ******
