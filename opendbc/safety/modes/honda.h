@@ -20,10 +20,8 @@
 
 #define HONDA_BTN_MAIN 1U
 #define HONDA_BTN_CANCEL 2U
-#ifdef ALLOW_DEBUG
 #define HONDA_BTN_SET 3U
 #define HONDA_BTN_RESUME 4U
-#endif
 
 static uint32_t honda_get_pt_bus(void) {
   return ((safety_setup.honda_hw == HONDA_BOSCH) && !safety_setup.honda_bosch_radarless && !safety_setup.honda_bosch_canfd) ? 1U : 0U;
@@ -55,9 +53,7 @@ static uint8_t honda_get_counter(const CANPacket_t *msg) {
 }
 
 static void honda_rx_hook(const CANPacket_t *msg) {
-#ifdef ALLOW_DEBUG
   const bool pcm_cruise = ((safety_setup.honda_hw == HONDA_BOSCH) && !safety_setup.honda_bosch_long) || (safety_setup.honda_hw == HONDA_NIDEC);
-#endif
   uint32_t pt_bus = honda_get_pt_bus();
 
   // sample speed
@@ -75,11 +71,7 @@ static void honda_rx_hook(const CANPacket_t *msg) {
   }
 
   // enter controls when PCM enters cruise state
-#ifdef ALLOW_DEBUG
   if (pcm_cruise && (msg->addr == 0x17CU)) {
-#else
-  if (msg->addr == 0x17CU) {
-#endif
     const bool cruise_engaged = GET_BIT(msg, 38U);
     // engage on rising edge
     if (cruise_engaged && !safety.cruise_engaged_prev) {
@@ -99,20 +91,18 @@ static void honda_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x1A6U, pt_bus) || msg_matches(msg, 0x296U, pt_bus)) {
     uint8_t button = (msg->data[0] & 0xE0U) >> 5;
 
-#ifdef ALLOW_DEBUG
     // enter controls on the falling edge of set or resume
     bool set = (button != HONDA_BTN_SET) && (safety.cruise_button_prev == HONDA_BTN_SET);
     bool res = (button != HONDA_BTN_RESUME) && (safety.cruise_button_prev == HONDA_BTN_RESUME);
     if (safety.acc_main_on && !pcm_cruise && (set || res)) {
       enter_controls();
     }
-    safety.cruise_button_prev = button;
-#endif
 
     // exit controls once main or cancel are pressed
     if ((button == HONDA_BTN_MAIN) || (button == HONDA_BTN_CANCEL)) {
       exit_controls();
     }
+    safety.cruise_button_prev = button;
   }
 
   // user brake signal on 0x17C reports applied brake from computer brake on accord
@@ -149,7 +139,6 @@ static void honda_rx_hook(const CANPacket_t *msg) {
 }
 
 static bool honda_tx_hook(const CANPacket_t *msg) {
-#ifdef ALLOW_DEBUG
   const LongitudinalLimits HONDA_BOSCH_LONG_LIMITS = {
     .max_accel = 200,   // accel is used for brakes
     .min_accel = -350,
@@ -157,7 +146,6 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
     .max_gas = 2000,
     .inactive_gas = -30000,
   };
-#endif
 
   const LongitudinalLimits HONDA_NIDEC_LONG_LIMITS = {
     .max_gas = 198,  // 0xc6
@@ -203,7 +191,6 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-#ifdef ALLOW_DEBUG
   // BRAKE/GAS: safety check (bosch)
   if (msg_matches(msg, 0x1DFU, bus_pt)) {
     int32_t accel = to_signed(GET_BYTES_BE(msg, 3, 2) >> 5, 11);
@@ -238,7 +225,6 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
       tx = false;
     }
   }
-#endif
 
   // STEER: safety check
   if ((msg->addr == 0xE4U) || (msg->addr == 0x194U)) {
@@ -266,14 +252,12 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-#ifdef ALLOW_DEBUG
   // Only tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00") allowed on diagnostics address
   if (msg->addr == 0x18DAB0F1U) {
     if (GET_BYTES_64_LE(msg, 0, 8) != 0x0000000000803E02ULL) {
       tx = false;
     }
   }
-#endif
 
   return tx;
 }
@@ -339,39 +323,12 @@ static safety_config honda_bosch_init(uint16_t param) {
     {0x33DB, 0, 8, .check_relay = true},
   };
 
-#ifdef ALLOW_DEBUG
-  // Bosch w/ gas and brakes
-  static const CanMsg HONDA_BOSCH_LONG_TX_MSGS[] = {
-    {0xE4, 1, 5, .check_relay = true},
-    {0x1DF, 1, 8, .check_relay = true},
-    {0x1EF, 1, 8, .check_relay = false},
-    {0x1FA, 1, 8, .check_relay = false},
-    {0x30C, 1, 8, .check_relay = false},
-    {0x33D, 1, 5, .check_relay = true},
-    {0x33D, 1, 8, .check_relay = true},
-    {0x33DA, 1, 5, .check_relay = true},
-    {0x33DB, 1, 8, .check_relay = true},
-    {0x39F, 1, 8, .check_relay = false},
-    {0x18DAB0F1, 1, 8, .check_relay = false},
-  };
-#endif
-
   // Bosch radarless
   static const CanMsg HONDA_RADARLESS_TX_MSGS[] = {
     {0xE4, 0, 5, .check_relay = true},
     {0x296, 2, 4, .check_relay = false},
     {0x33D, 0, 8, .check_relay = true},
   };
-
-#ifdef ALLOW_DEBUG
-  // Bosch radarless w/ gas and brakes
-  static const CanMsg HONDA_RADARLESS_LONG_TX_MSGS[] = {
-    {0xE4, 0, 5, .check_relay = true},
-    {0x33D, 0, 8, .check_relay = true},
-    {0x1C8, 0, 8, .check_relay = true},
-    {0x30C, 0, 8, .check_relay = true},
-  };
-#endif
 
   static const CanMsg HONDA_CANFD_TX_MSGS[] = {
     {0xE4, 0, 5, .check_relay = true},
@@ -409,12 +366,6 @@ static safety_config honda_bosch_init(uint16_t param) {
   // Checking for alternate brake override from safety parameter
   safety_setup.honda_alt_brake_msg = GET_FLAG(param, HONDA_PARAM_ALT_BRAKE);
 
-  // radar disabled so allow gas/brakes
-#ifdef ALLOW_DEBUG
-  const uint16_t HONDA_PARAM_BOSCH_LONG = 2;
-  safety_setup.honda_bosch_long = GET_FLAG(param, HONDA_PARAM_BOSCH_LONG);
-#endif
-
   safety_config ret;
   if (safety_setup.honda_bosch_radarless || safety_setup.honda_bosch_canfd) {
     if (safety_setup.honda_alt_brake_msg) {
@@ -432,21 +383,47 @@ static safety_config honda_bosch_init(uint16_t param) {
 
   if (safety_setup.honda_bosch_radarless) {
     SET_TX_MSGS(HONDA_RADARLESS_TX_MSGS, ret);
-#ifdef ALLOW_DEBUG
-    if (safety_setup.honda_bosch_long) {
-      SET_TX_MSGS(HONDA_RADARLESS_LONG_TX_MSGS, ret);
-    }
-#endif
   } else if (safety_setup.honda_bosch_canfd) {
     SET_TX_MSGS(HONDA_CANFD_TX_MSGS, ret);
   } else {
     SET_TX_MSGS(HONDA_BOSCH_TX_MSGS, ret);
-#ifdef ALLOW_DEBUG
-    if (safety_setup.honda_bosch_long) {
-      SET_TX_MSGS(HONDA_BOSCH_LONG_TX_MSGS, ret);
-    }
-#endif
   }
+
+#ifdef ALLOW_DEBUG
+  // Bosch w/ gas and brakes
+  static const CanMsg HONDA_BOSCH_LONG_TX_MSGS[] = {
+    {0xE4, 1, 5, .check_relay = true},
+    {0x1DF, 1, 8, .check_relay = true},
+    {0x1EF, 1, 8, .check_relay = false},
+    {0x1FA, 1, 8, .check_relay = false},
+    {0x30C, 1, 8, .check_relay = false},
+    {0x33D, 1, 5, .check_relay = true},
+    {0x33D, 1, 8, .check_relay = true},
+    {0x33DA, 1, 5, .check_relay = true},
+    {0x33DB, 1, 8, .check_relay = true},
+    {0x39F, 1, 8, .check_relay = false},
+    {0x18DAB0F1, 1, 8, .check_relay = false},
+  };
+
+  // Bosch radarless w/ gas and brakes
+  static const CanMsg HONDA_RADARLESS_LONG_TX_MSGS[] = {
+    {0xE4, 0, 5, .check_relay = true},
+    {0x33D, 0, 8, .check_relay = true},
+    {0x1C8, 0, 8, .check_relay = true},
+    {0x30C, 0, 8, .check_relay = true},
+  };
+
+  // radar disabled so allow gas/brakes
+  const uint16_t HONDA_PARAM_BOSCH_LONG = 2;
+  safety_setup.honda_bosch_long = GET_FLAG(param, HONDA_PARAM_BOSCH_LONG);
+  if (safety_setup.honda_bosch_long && safety_setup.honda_bosch_radarless) {
+    SET_TX_MSGS(HONDA_RADARLESS_LONG_TX_MSGS, ret);
+  }
+  if (safety_setup.honda_bosch_long && !safety_setup.honda_bosch_radarless && !safety_setup.honda_bosch_canfd) {
+    SET_TX_MSGS(HONDA_BOSCH_LONG_TX_MSGS, ret);
+  }
+#endif
+
   return ret;
 }
 
