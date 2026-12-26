@@ -231,9 +231,18 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     uint8_t acc_state = msg->data[1] >> 4;
     const uint32_t inactive_accel = (uint32_t)TESLA_LONG_LIMITS.inactive_accel;
 
-    // Can only send cancel longitudinal messages without actuation when not controlling longitudinal
-    bool accel_violation = (acc_state != 13U) ||  // ACC_CANCEL_GENERIC_SILENT
-                           (raw_accel_max != inactive_accel) || (raw_accel_min != inactive_accel);
+    bool accel_violation = false;
+
+    // Can only send cancel longitudinal messages when not controlling longitudinal
+    if (acc_state != 13U) {  // ACC_CANCEL_GENERIC_SILENT
+      accel_violation = true;
+    }
+
+    // No actuation is allowed when not controlling longitudinal
+    if ((raw_accel_max != inactive_accel) || (raw_accel_min != inactive_accel)) {
+      accel_violation = true;
+    }
+
 #ifdef ALLOW_DEBUG
     if (safety_setup.tesla_longitudinal) {
       // Prevent both acceleration from being negative, as this could cause the car to reverse after coming to standstill

@@ -198,33 +198,33 @@ class TestSafetyConfigs(unittest.TestCase):
           self.assertTrue(m.ignore_counter or hooks.get_counter != ffi.NULL)
           self.assertTrue(m.ignore_quality_flag or hooks.get_quality_flag_valid != ffi.NULL)
 
-  def _set_config(self, mode, rx_checks=ffi.NULL, tx_msgs=ffi.NULL):
+  def _set_config(self, mode, rx_check=None, tx_msg=None):
+    # a config of one message, for both copies. the cleanup keeps its memory alive as long as the config
     libsafety = libsafety_py.libsafety
     libsafety.set_safety_hooks(mode, 0)
+    rx_checks = ffi.NULL if rx_check is None else ffi.new("RxCheck *", {"msg": [rx_check]})
+    tx_msgs = ffi.NULL if tx_msg is None else ffi.new("CanMsg *", tx_msg)
     for copy in (libsafety.safety_a, libsafety.safety_b):
-      copy.setup.current_safety_config.rx_checks = rx_checks
-      copy.setup.current_safety_config.rx_checks_len = 0 if rx_checks == ffi.NULL else 1
-      copy.setup.current_safety_config.tx_msgs = tx_msgs
-      copy.setup.current_safety_config.tx_msgs_len = 0 if tx_msgs == ffi.NULL else 1
+      config = copy.setup.current_safety_config
+      config.rx_checks, config.rx_checks_len = rx_checks, int(rx_check is not None)
+      config.tx_msgs, config.tx_msgs_len = tx_msgs, int(tx_msg is not None)
+    self.addCleanup(lambda *_: libsafety.set_safety_hooks(CarParams.SafetyModel.silent, 0), rx_checks, tx_msgs)
 
   def test_missing_hooks(self):
     libsafety = libsafety_py.libsafety
     msg = common.make_msg(0, 0x123, 8)
+    rx_check = {"addr": 0x123, "bus": 0, "len": 8, "frequency": 10, "max_counter": 15,
+                "ignore_checksum": True, "ignore_counter": True, "ignore_quality_flag": True}
 
     # mazda has no checksum, counter or quality flag hooks, so each check fails
-    for check in ("checksum", "counter", "quality_flag"):
-      ignored = {"ignore_checksum": True, "ignore_counter": True, "ignore_quality_flag": True, f"ignore_{check}": False}
-      rx_checks = ffi.new("RxCheck *", {"msg": [{"addr": 0x123, "bus": 0, "len": 8, "frequency": 10, "max_counter": 15, **ignored}]})
-      self._set_config(CarParams.SafetyModel.mazda, rx_checks=rx_checks)
+    for check in ("ignore_checksum", "ignore_counter", "ignore_quality_flag"):
+      self._set_config(CarParams.SafetyModel.mazda, rx_check={**rx_check, check: False})
       self.assertFalse(libsafety.safety_rx_hook(msg), check)
 
     # noOutput has no rx or tx hook
-    ignored = {"ignore_checksum": True, "ignore_counter": True, "ignore_quality_flag": True}
-    rx_checks = ffi.new("RxCheck *", {"msg": [{"addr": 0x123, "bus": 0, "len": 8, "frequency": 10, "max_counter": 15, **ignored}]})
-    self._set_config(CarParams.SafetyModel.noOutput, rx_checks=rx_checks)
+    self._set_config(CarParams.SafetyModel.noOutput, rx_check=rx_check)
     self.assertTrue(libsafety.safety_rx_hook(msg))
-    tx_msgs = ffi.new("CanMsg *", {"addr": 0x123, "bus": 0, "len": 8})
-    self._set_config(CarParams.SafetyModel.noOutput, tx_msgs=tx_msgs)
+    self._set_config(CarParams.SafetyModel.noOutput, tx_msg={"addr": 0x123, "bus": 0, "len": 8})
     self.assertFalse(libsafety.safety_tx_hook(msg))
     self.assertFalse(libsafety.safety_redundancy_fault)
 
