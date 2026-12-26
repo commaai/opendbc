@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import sys
 import time
@@ -16,18 +17,22 @@ from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import FRAME_FINGERPRINT, interfaces
 from opendbc.car.fingerprints import MIGRATION
 from opendbc.car.honda.values import HondaFlags
+from opendbc.car.interfaces import ACCEL_MAX, ACCEL_MIN, V_CRUISE_MAX
 from opendbc.car.logreader import LogReader
 from opendbc.car.structs import car
 from opendbc.car.tests.routes import CarTestRoute, non_tested_cars, routes
 from opendbc.car.toyota.values import ToyotaFlags
 from opendbc.car.values import PLATFORMS, Platform
+from opendbc.car.vehicle_model import VehicleModel
 from opendbc.car.volkswagen.values import VolkswagenFlags
 from opendbc.safety.tests.libsafety import libsafety_py
-from opendbc.testing import fuzzy_test
+from opendbc.testing import Fuzzy, fuzzy_test
 
 
 SafetyModel = car.CarParams.SafetyModel
 SteerControlType = structs.CarParams.SteerControlType
+LongControlState = structs.CarControl.Actuators.LongControlState
+VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
 # panda safety stores angle_meas in brand-specific CAN units (angle_deg_to_can in opendbc/safety/modes/*.h).
 ANGLE_DEG_TO_CAN = {
@@ -36,6 +41,11 @@ ANGLE_DEG_TO_CAN = {
   "nissan": 100,
   "psa": 10,
 }
+
+TX_FUZZ_WARMUP_FRAMES = 100
+TX_FUZZ_CTRL_FRAMES = 100
+MAX_DESIRED_CURVATURE = 0.2   # 1/m, matches openpilot's MAX_CURVATURE
+MAX_ROAD_PITCH_RAD = 0.35     # ~20 deg grade
 
 NUM_JOBS = int(os.environ.get("NUM_JOBS", "1"))
 JOB_ID = int(os.environ.get("JOB_ID", "0"))
@@ -95,6 +105,78 @@ def normalize_can_buses(can: tuple[int, list[CanData]], raw_can_keys: set[tuple[
     CanData(msg.address, msg.dat, msg.src % 128) for msg in messages
     if msg.src < 128 or (msg.address, msg.src % 128) not in raw_can_keys
   ]
+
+
+def sample_fuzzy_control_state(fuzzy: Fuzzy) -> dict:
+  """Samples a candidate control state across all openpilot control dimensions."""
+  return {
+    "enabled": fuzzy.boolean(),
+    "lat_active": fuzzy.boolean(),
+    "long_active": fuzzy.boolean(),
+    "torque": fuzzy.float(-1.5, 1.5),
+    "curvature": fuzzy.float(-MAX_DESIRED_CURVATURE, MAX_DESIRED_CURVATURE),
+    "accel": fuzzy.float(ACCEL_MIN - 1.0, ACCEL_MAX + 1.0),
+    "long_control_state": fuzzy.choice(tuple(LongControlState.schema.enumerants)),
+    "resume": fuzzy.boolean(),
+    "pitch": fuzzy.float(-MAX_ROAD_PITCH_RAD, MAX_ROAD_PITCH_RAD),
+    "driver_monitoring_escalation": fuzzy.boolean(),
+    "left_blinker": fuzzy.boolean(),
+    "right_blinker": fuzzy.boolean(),
+    "visual_alert": fuzzy.choice(tuple(VisualAlert.schema.enumerants)),
+    "set_speed": fuzzy.float(0.0, V_CRUISE_MAX),
+    "lead_visible": fuzzy.boolean(),
+    "lanes_visible": fuzzy.boolean(),
+    "left_lane_depart": fuzzy.boolean(),
+    "right_lane_depart": fuzzy.boolean(),
+    "lead_distance_bars": fuzzy.integer(1, 4),
+  }
+
+
+def make_fuzzy_car_control(state: dict, CP: structs.CarParams, VM: VehicleModel, CS: structs.CarState) -> structs.CarControl:
+  """Constructs a valid openpilot CarControl message from sampled state and live CarState."""
+  enabled = state["enabled"] and not CS.stockAeb and not CS.stockLkas
+  standstill = abs(CS.vEgo) <= max(CP.minSteerSpeed, 0.3) or CS.standstill
+  lat_active = (enabled and state["lat_active"] and not CS.steerFaultTemporary and
+                not CS.steerFaultPermanent and (not standstill or CP.steerAtStandstill))
+  long_active = enabled and state["long_active"] and CP.openpilotLongitudinalControl and not CS.gasPressed
+
+  current_curvature = -VM.calc_curvature(math.radians(CS.steeringAngleDeg), CS.vEgo, 0.0)
+  desired_angle = math.degrees(VM.get_steer_from_curvature(-state["curvature"], CS.vEgo, 0.0))
+
+  return structs.CarControl(
+    enabled=enabled,
+    latActive=lat_active,
+    longActive=long_active,
+    leftBlinker=state["left_blinker"],
+    rightBlinker=state["right_blinker"],
+    orientationNED=[0.0, state["pitch"], 0.0],
+    currentCurvature=current_curvature,
+    driverMonitoringEscalation=state["driver_monitoring_escalation"],
+    actuators=structs.CarControl.Actuators(
+      torque=state["torque"] if lat_active else 0.0,
+      steeringAngleDeg=desired_angle if lat_active else CS.steeringAngleDeg,
+      curvature=state["curvature"] if lat_active else current_curvature,
+      accel=state["accel"] if long_active else 0.0,
+      longControlState=state["long_control_state"] if long_active else "off",
+    ),
+    cruiseControl=structs.CarControl.CruiseControl(
+      cancel=CS.cruiseState.enabled and (not enabled or not CP.pcmCruise) and not CS.stockAeb,
+      resume=enabled and CS.cruiseState.standstill and state["resume"],
+      override=enabled and not long_active and CP.openpilotLongitudinalControl,
+    ),
+    hudControl=structs.CarControl.HUDControl(
+      speedVisible=enabled,
+      setSpeed=state["set_speed"],
+      lanesVisible=state["lanes_visible"],
+      leadVisible=state["lead_visible"],
+      visualAlert=state["visual_alert"],
+      leftLaneVisible=state["lanes_visible"],
+      rightLaneVisible=state["lanes_visible"],
+      leftLaneDepart=state["left_lane_depart"],
+      rightLaneDepart=state["right_lane_depart"],
+      leadDistanceBars=state["lead_distance_bars"],
+    ),
+  )
 
 
 class TestCarModelBase(unittest.TestCase):
@@ -283,8 +365,7 @@ class TestCarModelBase(unittest.TestCase):
     self.safety.safety_tick()
     self.assertFalse(self.safety.safety_config_valid())
 
-  def test_panda_safety_tx_cases(self):
-    """Asserts we can transmit common messages."""
+  def _get_tx_controller_params(self) -> structs.CarParams:
     if self.CP.dashcamOnly:
       self.skipTest("no need to check panda safety for dashcamOnly")
     if self.CP.notCar:
@@ -292,10 +373,14 @@ class TestCarModelBase(unittest.TestCase):
     if self.CP.flags & ToyotaFlags.SECOC:
       self.skipTest("SecOC transmit tests require the vehicle key")
 
-    controller_params = self.CP
     if self.CP.brand == "volkswagen" and self.CP.flags & VolkswagenFlags.MLB and self.CP.openpilotLongitudinalControl:
       # Some archived MLB routes record alpha longitudinal, which current MLB safety does not support.
-      controller_params = self.CarInterface.get_params(self.platform, self.fingerprint, self.CP.carFw, False, False, docs=False)
+      return self.CarInterface.get_params(self.platform, self.fingerprint, self.CP.carFw, False, False, docs=False)
+    return self.CP
+
+  def test_panda_safety_tx_cases(self):
+    """Asserts we can transmit common messages."""
+    controller_params = self._get_tx_controller_params()
 
     def test_car_controller(car_control):
       now_nanos = 0
@@ -320,6 +405,70 @@ class TestCarModelBase(unittest.TestCase):
     self.safety.set_controls_allowed(True)
     CC = structs.CarControl(cruiseControl=structs.CarControl.CruiseControl(resume=True))
     test_car_controller(CC.as_reader())
+
+  @fuzzy_test(max_examples=20)
+  def test_panda_safety_tx_fuzzy(self, fuzzy):
+    """Fuzzes outgoing CarController CAN messages over real route segments and verifies panda safety accepts them."""
+    controller_params = self._get_tx_controller_params()
+
+    CI = self.CarInterface(controller_params.copy())
+    VM = VehicleModel(controller_params)
+    cfg = self.CP.safetyConfigs[-1]
+    self.safety.set_safety_hooks(cfg.safetyModel.raw, cfg.safetyParam)
+    self.safety.init_tests()
+
+    start_ts = self.can_msgs[0][0]
+
+    def replay_rx(can: tuple[int, list[CanData]]) -> structs.CarState:
+      self.safety.set_timer(int((can[0] - start_ts) / 1e3))
+      for msg in can[1]:
+        if msg.src < 64:
+          self.safety.safety_rx_hook(libsafety_py.make_CANPacket(msg.address, msg.src % 4, msg.dat))
+
+      relay_malfunction = self.safety.get_relay_malfunction()
+      for msg in can[1]:
+        if msg.src >= 128 and (msg.address, msg.src % 128) not in self.raw_can_keys:
+          self.safety.safety_rx_hook(libsafety_py.make_CANPacket(msg.address, msg.src % 4, msg.dat))
+      self.safety.set_relay_malfunction(relay_malfunction)
+
+      return CI.update(normalize_can_buses(can, self.raw_can_keys))
+
+    max_start = max(len(self.can_msgs) - TX_FUZZ_WARMUP_FRAMES - 2 * TX_FUZZ_CTRL_FRAMES, 0)
+    start_idx = fuzzy.integer(0, max_start)
+    regimes = fuzzy.list(lambda: sample_fuzzy_control_state(fuzzy), min_size=1, max_size=8)
+    hold_frames = fuzzy.integer(1, TX_FUZZ_CTRL_FRAMES)
+
+    for can in self.can_msgs[start_idx:start_idx + TX_FUZZ_WARMUP_FRAMES]:
+      replay_rx(can)
+
+    ctrl_frame = 0
+    msgs_sent = 0
+    next_ctrl_ts = self.can_msgs[start_idx + TX_FUZZ_WARMUP_FRAMES][0]
+    for can in self.can_msgs[start_idx + TX_FUZZ_WARMUP_FRAMES:]:
+      CS = replay_rx(can)
+      if can[0] < next_ctrl_ts:
+        continue
+      next_ctrl_ts += int(DT_CTRL * 1e9)
+
+      state = regimes[(ctrl_frame // hold_frames) % len(regimes)]
+      CC = make_fuzzy_car_control(state, controller_params, VM, CS)
+
+      # Exercise both controls_allowed states and isolate TX logic from RX relay checks
+      self.safety.set_controls_allowed(CC.enabled)
+      self.safety.set_relay_malfunction(False)
+
+      _, sendcan = CI.apply(CC.as_reader(), can[0])
+      msgs_sent += len(sendcan)
+      for addr, dat, bus in sendcan:
+        packet = libsafety_py.make_CANPacket(addr, bus % 4, dat)
+        self.assertTrue(self.safety.safety_tx_hook(packet),
+                        f"panda safety blocked TX {hex(addr)} on {bus=} at {ctrl_frame=}: {state}")
+
+      ctrl_frame += 1
+      if ctrl_frame >= TX_FUZZ_CTRL_FRAMES:
+        break
+
+    self.assertGreater(msgs_sent, 0)
 
   @fuzzy_test(max_examples=300)
   def test_panda_safety_carstate_fuzzy(self, fuzzy):

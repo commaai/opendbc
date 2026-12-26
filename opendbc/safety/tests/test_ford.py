@@ -213,6 +213,22 @@ class TestFordSafetyBase(common.CarSafetyTest):
         self.assertEqual(self.safety.get_curvature_meas_min(), 0)
         self.assertEqual(self.safety.get_curvature_meas_max(), 0)
 
+    # speed arriving before any yaw rate does not push a bogus (-6.5 rad/s) curvature sample,
+    # and speed arriving after yaw rate recomputes measured curvature immediately
+    cfg = self.safety.get_current_safety_param()
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, cfg)
+    self.safety.init_tests()
+    self._rx(self._speed_msg(10.0))
+    self.assertEqual(self.safety.get_curvature_meas_min(), 0)
+    self.assertEqual(self.safety.get_curvature_meas_max(), 0)
+
+    self._rx(self._yaw_rate_msg(0.01, 10.0))
+    self.assertEqual(self.safety.get_curvature_meas_max(), round(0.01 * self.DEG_TO_CAN))
+    for _ in range(6):
+      self._rx(self._speed_msg(20.0))
+    self.assertEqual(self.safety.get_curvature_meas_min(), round(0.005 * self.DEG_TO_CAN))
+    self.assertEqual(self.safety.get_curvature_meas_max(), round(0.005 * self.DEG_TO_CAN))
+
   def test_max_lateral_acceleration(self):
     # Ford CAN FD can achieve a higher max lateral acceleration than CAN so we limit curvature based on speed
     max_curvature_can = round(self.MAX_CURVATURE * self.DEG_TO_CAN)
