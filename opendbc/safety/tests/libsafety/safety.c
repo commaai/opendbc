@@ -12,15 +12,8 @@
 // TODO: time should just be passed into the hooks we expose
 uint32_t timer_cnt = 0;
 uint32_t timer_step = 0;
-// called once by the next timer read, like an interrupt in the middle of an entry point
-static void (*timer_interrupt)(void) = NULL;
 uint32_t microsecond_timer_get(void);
 uint32_t microsecond_timer_get(void) {
-  void (*interrupt)(void) = timer_interrupt;
-  timer_interrupt = NULL;
-  if (interrupt != NULL) {
-    interrupt();
-  }
   timer_cnt += timer_step;
   return timer_cnt;
 }
@@ -143,10 +136,6 @@ void set_timer(uint32_t t){
 
 void set_timer_step(uint32_t s){
   timer_step = s;
-}
-
-void set_timer_interrupt(void (*interrupt)(void)){
-  timer_interrupt = interrupt;
 }
 
 void set_torque_meas(int min, int max){

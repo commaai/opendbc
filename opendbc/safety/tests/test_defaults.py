@@ -132,50 +132,6 @@ class TestSafetyRedundancy(common.SafetyTestBase):
         self.assertEqual(ts_last(self.safety.safety_a.state), 1000002)
 
 
-class TestReentry(common.SafetyTestBase):
-  SAFETY_MODEL = CarParams.SafetyModel.noOutput
-
-  def test_reentry_fails_closed(self):
-    # an entry point that runs while another one does blocks its message, changes no state and sets the fault
-    msg = common.make_msg(0, 0x123, 8)
-    nested_calls = {
-      "rx": (lambda: self.safety.safety_rx_hook(msg), False),
-      "tx": (lambda: self.safety.safety_tx_hook(msg), False),
-      "fwd": (lambda: self.safety.safety_fwd_hook(0, 0x123), -1),
-      "set_safety_hooks": (lambda: self.safety.set_safety_hooks(CarParams.SafetyModel.elm327, 0), -1),
-      "tick": (self.safety.safety_tick, None),
-      "heartbeat": (lambda: self.safety.safety_heartbeat(True), None),
-      "heartbeat_check": (self.safety.safety_heartbeat_check, None),
-      "alternative_experience": (lambda: self.safety.safety_alternative_experience(1), None),
-    }
-    results = {}
-
-    def state():
-      return common.state_buffer("safety_a")[:], common.state_buffer("safety_b")[:]
-
-    # cffi only prints an exception raised in a callback, so the callback records and the test asserts afterwards
-    @ffi.callback("void(void)")
-    def interrupt():
-      for name, (call, _) in nested_calls.items():
-        before = state()
-        self.safety.safety_redundancy_fault = False
-        ret = call()
-        results[name] = (ret, self.safety.safety_redundancy_fault, before == state())
-
-    # the entry points that read the timer, which calls the interrupt
-    for outer in (lambda: self.safety.safety_rx_hook(msg), lambda: self.safety.safety_tx_hook(msg), self.safety.safety_tick):
-      results.clear()
-      self.safety.set_timer_interrupt(interrupt)
-      outer()
-      self.assertEqual(results, {name: (blocked, True, True) for name, (_, blocked) in nested_calls.items()})
-      self.assertTrue(self.safety.safety_redundancy_fault)
-      self.safety.safety_redundancy_fault = False
-
-      # the entry points run again once the outer one returns
-      self.assertTrue(self.safety.safety_rx_hook(msg))
-      self.assertFalse(self.safety.safety_redundancy_fault)
-
-
 class TestHeartbeat(common.SafetyTestBase):
   SAFETY_MODEL = CarParams.SafetyModel.allOutput
 

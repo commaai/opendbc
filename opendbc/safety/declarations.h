@@ -235,11 +235,6 @@ typedef struct {
   get_quality_flag_valid_t get_quality_flag_valid;
 } safety_hooks;
 
-// Execution model: the safety entry points declared here must not run concurrently or re-enter one another
-// (panda calls them from interrupts of equal priority). One that does anyway changes nothing: it blocks or
-// invalidates its message, set_safety_hooks returns -1, and it sets safety_redundancy_fault, which, like a
-// redundancy mismatch, is only reported for the platform to act on. Code outside the safety may read the
-// safety state, but never writes it.
 bool safety_rx_hook(const CANPacket_t *msg);
 bool safety_tx_hook(const CANPacket_t *msg);
 bool get_longitudinal_allowed(void);

@@ -427,116 +427,68 @@ static int32_t set_hooks_copy(uint16_t mode, uint16_t param) {
   return set_status;
 }
 
-// an entry point is running, see the execution model in declarations.h. Volatile, so the compiler keeps both
-// stores when it inlines an entry point. It detects a broken execution model, it doesn't make one safe
-static volatile bool safety_busy = false;
-
-// returns false, and sets the fault, when called while another entry point runs
-static bool safety_enter(void) {
-  const bool enter = !safety_busy;
-  if (enter) {
-    safety_busy = true;
-  } else {
-    safety_redundancy_fault = true;
-  }
-  return enter;
-}
-
-static void safety_exit(void) {
-  safety_busy = false;
-}
-
 // B runs first, so safety is A again once a hook returns
 bool safety_rx_hook(const CANPacket_t *msg) {
-  bool valid = false;
-  if (safety_enter()) {
-    safety_ts = microsecond_timer_get();
-    current_copy = &safety_b;
-    bool valid_b = rx_hook_copy(msg);
-    current_copy = &safety_a;
-    valid = rx_hook_copy(msg);
-    (void)safety_redundancy_check(valid == valid_b);
-    safety_exit();
-  }
+  safety_ts = microsecond_timer_get();
+  current_copy = &safety_b;
+  bool valid_b = rx_hook_copy(msg);
+  current_copy = &safety_a;
+  bool valid = rx_hook_copy(msg);
+  (void)safety_redundancy_check(valid == valid_b);
   return valid;
 }
 
 bool safety_tx_hook(const CANPacket_t *msg) {
-  bool allowed = false;
-  if (safety_enter()) {
-    safety_ts = microsecond_timer_get();
-    current_copy = &safety_b;
-    bool allowed_b = tx_hook_copy(msg);
-    current_copy = &safety_a;
-    allowed = tx_hook_copy(msg);
-    (void)safety_redundancy_check(allowed == allowed_b);
-    safety_exit();
-  }
+  safety_ts = microsecond_timer_get();
+  current_copy = &safety_b;
+  bool allowed_b = tx_hook_copy(msg);
+  current_copy = &safety_a;
+  bool allowed = tx_hook_copy(msg);
+  (void)safety_redundancy_check(allowed == allowed_b);
   return allowed;
 }
 
 int32_t safety_fwd_hook(int32_t bus_num, int32_t addr) {
-  int32_t destination_bus = -1;
-  if (safety_enter()) {
-    current_copy = &safety_b;
-    int32_t destination_bus_b = fwd_hook_copy(bus_num, addr);
-    current_copy = &safety_a;
-    destination_bus = fwd_hook_copy(bus_num, addr);
-    (void)safety_redundancy_check(destination_bus == destination_bus_b);
-    safety_exit();
-  }
+  current_copy = &safety_b;
+  int32_t destination_bus_b = fwd_hook_copy(bus_num, addr);
+  current_copy = &safety_a;
+  int32_t destination_bus = fwd_hook_copy(bus_num, addr);
+  (void)safety_redundancy_check(destination_bus == destination_bus_b);
   return destination_bus;
 }
 
 // 1Hz safety function called by main
 void safety_tick(void) {
-  if (safety_enter()) {
-    safety_ts = microsecond_timer_get();
-    current_copy = &safety_b;
-    tick_copy();
-    current_copy = &safety_a;
-    tick_copy();
-    (void)safety_redundancy_check(safety_states_equal());
-    safety_exit();
-  }
+  safety_ts = microsecond_timer_get();
+  current_copy = &safety_b;
+  tick_copy();
+  current_copy = &safety_a;
+  tick_copy();
+  (void)safety_redundancy_check(safety_states_equal());
 }
 
 void safety_heartbeat(bool engaged) {
-  if (safety_enter()) {
-    safety_a.state.heartbeat_engaged = engaged;
-    safety_b.state.heartbeat_engaged = engaged;
-    safety_exit();
-  }
+  safety_a.state.heartbeat_engaged = engaged;
+  safety_b.state.heartbeat_engaged = engaged;
 }
 
 void safety_alternative_experience(int32_t alt_exp) {
-  if (safety_enter()) {
-    safety_a.setup.alternative_experience = alt_exp;
-    safety_b.setup.alternative_experience = alt_exp;
-    safety_exit();
-  }
+  safety_a.setup.alternative_experience = alt_exp;
+  safety_b.setup.alternative_experience = alt_exp;
 }
 
 void safety_heartbeat_check(void) {
-  if (safety_enter()) {
-    current_copy = &safety_b;
-    heartbeat_check_copy();
-    current_copy = &safety_a;
-    heartbeat_check_copy();
-    safety_exit();
-  }
+  current_copy = &safety_b;
+  heartbeat_check_copy();
+  current_copy = &safety_a;
+  heartbeat_check_copy();
 }
 
 int32_t set_safety_hooks(uint16_t mode, uint16_t param) {
-  int32_t set_status = -1;
-  if (safety_enter()) {
-    current_copy = &safety_b;
-    (void)set_hooks_copy(mode, param);
-    current_copy = &safety_a;
-    set_status = set_hooks_copy(mode, param);
-    safety_exit();
-  }
-  return set_status;
+  current_copy = &safety_b;
+  (void)set_hooks_copy(mode, param);
+  current_copy = &safety_a;
+  return set_hooks_copy(mode, param);
 }
 
 // convert a trimmed integer to signed 32 bit int
