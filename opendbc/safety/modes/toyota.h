@@ -218,15 +218,13 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x343U, 0U)) {
     int32_t desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
 
-    bool violation = false;
+    bool violation = longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
 #ifdef ALLOW_DEBUG
     if (safety_setup.toyota_secoc) {
       // SecOC cars move accel to 0x183. Only allow inactive accel on 0x343 to match stock behavior
       violation = desired_accel != TOYOTA_LONG_LIMITS.inactive_accel;
     }
 #endif
-    const bool accel_violation = longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
-    violation = violation || accel_violation;
 
     // only ACC messages that cancel are allowed when openpilot is not controlling longitudinal
     if (safety_setup.toyota_stock_longitudinal) {

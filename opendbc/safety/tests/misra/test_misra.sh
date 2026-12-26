@@ -24,9 +24,14 @@ PANDA_CFLAGS="-mcpu=cortex-m7 -mthumb -mlittle-endian -mhard-float -mfpu=fpv5-d1
 misrable -I . --external-api opendbc/safety/tests/misra/external_api.txt \
          --config= --config=-DALLOW_DEBUG $PANDA_CFLAGS opendbc/safety/tests/misra/main.c
 
+# cppcheck does not provide __has_include_next, which is used by Clang's stdint.h
+# cppcheck does not provide Clang's feature/module builtins used by stddef.h
+# (including Apple Clang's resource headers).
+COMMON_DEFINES="-D__GNUC__=9 -D__has_include_next(x)=0 -D__has_feature(x)=0 -D__building_module(x)=0 -D__has_extension(x)=0 -D__has_builtin(x)=0 -D__has_attribute(x)=0"
+
 # cppcheck checks only the configuration given with -D, so each build gets its own run
 for config in "" -DALLOW_DEBUG; do
   cppcheck --enable=all --check-level=exhaustive --safety --error-exitcode=1 --quiet \
-           --platform=arm32-wchar_t4 --std=c11 -D__GNUC__=9 $config -I . --suppress=missingIncludeSystem \
-           --suppress=checkersReport opendbc/safety/tests/misra/main.c
+           --platform=arm32-wchar_t4 --std=c11 $COMMON_DEFINES $config \
+           -I . -I "$(cc -print-file-name=include)" --suppress=checkersReport opendbc/safety/tests/misra/main.c
 done
