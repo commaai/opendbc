@@ -20,28 +20,10 @@
   .has_steer_req_tolerance = true, \
 }
 
-#ifdef ALLOW_DEBUG
-static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
-  .max_accel = 200,   // 1/100 m/s2
-  .min_accel = -350,  // 1/100 m/s2
-};
-#endif
-
 #define HYUNDAI_COMMON_TX_MSGS(scc_bus) \
   {0x340, 0,       8, .check_relay = true},   /* LKAS11 Bus 0                              */ \
   {0x4F1, (scc_bus), 4, .check_relay = false},  /* CLU11 Bus 0 (radar-SCC) or 2 (camera-SCC) */ \
   {0x485, 0,       4, .check_relay = true},   /* LFAHDA_MFC Bus 0                          */ \
-
-#ifdef ALLOW_DEBUG
-#define HYUNDAI_LONG_COMMON_TX_MSGS(scc_bus) \
-  HYUNDAI_COMMON_TX_MSGS(scc_bus) \
-  {0x420, 0,       8, .check_relay = true},   /* SCC11 Bus 0       */ \
-  {0x421, 0,       8, .check_relay = true},   /* SCC12 Bus 0       */ \
-  {0x50A, 0,       8, .check_relay = true},   /* SCC13 Bus 0       */ \
-  {0x389, 0,       8, .check_relay = true},   /* SCC14 Bus 0       */ \
-  {0x4A2, 0,       2, .check_relay = false},  /* FRT_RADAR11 Bus 0 */ \
-
-#endif
 
 #define HYUNDAI_COMMON_RX_CHECKS                                                                                                       \
   {.msg = {{0x260, 0, 8, 100U, .max_counter = 3U, .ignore_quality_flag = true},                                                         \
@@ -139,11 +121,8 @@ static uint32_t hyundai_compute_checksum(const CANPacket_t *msg) {
 
 static void hyundai_rx_hook(const CANPacket_t *msg) {
   // SCC12 is on bus 2 for camera-based SCC cars, bus 0 on all others
-#ifdef ALLOW_DEBUG
-  if (!safety_setup.hyundai_longitudinal && msg_matches(msg, 0x421U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
-#else
+  // openpilot longitudinal doesn't have it in its RX checks
   if (msg_matches(msg, 0x421U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
-#endif
     // 2 bits: 13-14
     bool cruise_engaged = ((GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U) != 0U;
     hyundai_common_cruise_state_check(cruise_engaged);
@@ -195,7 +174,6 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
-#ifdef ALLOW_DEBUG
   // FCA11: Block any potential actuation
   if (msg->addr == 0x38DU) {
     uint8_t CR_VSM_DecCmd = msg->data[1];
@@ -216,9 +194,7 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     bool aeb_req = GET_BIT(msg, 54U);
     bool aeb_stop_req = GET_BIT(msg, 55U);
 
-    const bool raw_violation = longitudinal_accel_checks(desired_accel_raw, HYUNDAI_LONG_LIMITS);
-    const bool val_violation = longitudinal_accel_checks(desired_accel_val, HYUNDAI_LONG_LIMITS);
-    bool violation = raw_violation || val_violation;
+    bool violation = hyundai_common_accel_checks(desired_accel_raw, desired_accel_val);
     if ((aeb_decel_cmd != 0U) || aeb_req || aeb_stop_req) {
       violation = true;
     }
@@ -227,7 +203,6 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
       tx = false;
     }
   }
-#endif
 
   // LKA STEER: safety check
   if (msg->addr == 0x340U) {
@@ -242,26 +217,25 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-#ifdef ALLOW_DEBUG
   // UDS: Only tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00") allowed on diagnostics address
   if (msg->addr == 0x7D0U) {
     if (GET_BYTES_64_LE(msg, 0, 8) != 0x0000000000803E02ULL) {
       tx = false;
     }
   }
-#endif
 
   // BUTTONS: used for resume spamming and cruise cancellation
-#ifdef ALLOW_DEBUG
-  if ((msg->addr == 0x4F1U) && !safety_setup.hyundai_longitudinal) {
-#else
   if (msg->addr == 0x4F1U) {
-#endif
     uint8_t button = msg->data[0] & 0x7U;
 
     bool allowed_resume = (button == 1U) && safety.controls_allowed;
     bool allowed_cancel = (button == 4U) && safety.cruise_engaged_prev;
-    if (!(allowed_resume || allowed_cancel)) {
+    bool allowed = allowed_resume || allowed_cancel;
+#ifdef ALLOW_DEBUG
+    // all buttons are allowed when controlling longitudinal
+    allowed = allowed || safety_setup.hyundai_longitudinal;
+#endif
+    if (!allowed) {
       tx = false;
     }
   }
@@ -270,19 +244,6 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
 }
 
 static safety_config hyundai_init(uint16_t param) {
-#ifdef ALLOW_DEBUG
-  static const CanMsg HYUNDAI_LONG_TX_MSGS[] = {
-    HYUNDAI_LONG_COMMON_TX_MSGS(0)
-    {0x38D, 0, 8, .check_relay = false},  // FCA11 Bus 0
-    {0x483, 0, 8, .check_relay = false},  // FCA12 Bus 0
-    {0x7D0, 0, 8, .check_relay = false},  // radar UDS TX addr Bus 0 (for radar disable)
-  };
-
-  static const CanMsg HYUNDAI_CAMERA_SCC_LONG_TX_MSGS[] = {
-    HYUNDAI_LONG_COMMON_TX_MSGS(2)
-  };
-#endif
-
   static const CanMsg HYUNDAI_CAMERA_SCC_TX_MSGS[] = {
     HYUNDAI_COMMON_TX_MSGS(2)
   };
@@ -291,34 +252,7 @@ static safety_config hyundai_init(uint16_t param) {
   safety_setup.hyundai_legacy = false;
 
   safety_config ret;
-#ifdef ALLOW_DEBUG
-  if (safety_setup.hyundai_longitudinal) {
-    // Use CLU11 (buttons) to manage controls allowed instead of SCC cruise state
-    static const RxCheck hyundai_long_rx_checks[] = {
-      HYUNDAI_COMMON_RX_CHECKS
-      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
-    };
-
-    static const RxCheck hyundai_fcev_long_rx_checks[] = {
-      HYUNDAI_COMMON_RX_CHECKS
-      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
-      HYUNDAI_FCEV_GAS_ADDR_CHECK
-    };
-
-    if (safety_setup.hyundai_fcev_gas_signal) {
-      SET_RX_CHECKS(hyundai_fcev_long_rx_checks, ret);
-    } else {
-      SET_RX_CHECKS(hyundai_long_rx_checks, ret);
-    }
-    if (safety_setup.hyundai_camera_scc) {
-      SET_TX_MSGS(HYUNDAI_CAMERA_SCC_LONG_TX_MSGS, ret);
-    } else {
-      SET_TX_MSGS(HYUNDAI_LONG_TX_MSGS, ret);
-    }
-  } else if (safety_setup.hyundai_camera_scc) {
-#else
   if (safety_setup.hyundai_camera_scc) {
-#endif
     static const RxCheck hyundai_cam_scc_rx_checks[] = {
       HYUNDAI_COMMON_RX_CHECKS
       HYUNDAI_WHL_SPD_TCS_RX_CHECKS
@@ -347,6 +281,53 @@ static safety_config hyundai_init(uint16_t param) {
       SET_RX_CHECKS(hyundai_rx_checks, ret);
     }
   }
+
+#ifdef ALLOW_DEBUG
+#define HYUNDAI_LONG_COMMON_TX_MSGS(scc_bus) \
+  HYUNDAI_COMMON_TX_MSGS(scc_bus) \
+  {0x420, 0,       8, .check_relay = true},   /* SCC11 Bus 0       */ \
+  {0x421, 0,       8, .check_relay = true},   /* SCC12 Bus 0       */ \
+  {0x50A, 0,       8, .check_relay = true},   /* SCC13 Bus 0       */ \
+  {0x389, 0,       8, .check_relay = true},   /* SCC14 Bus 0       */ \
+  {0x4A2, 0,       2, .check_relay = false},  /* FRT_RADAR11 Bus 0 */ \
+
+  static const CanMsg HYUNDAI_LONG_TX_MSGS[] = {
+    HYUNDAI_LONG_COMMON_TX_MSGS(0)
+    {0x38D, 0, 8, .check_relay = false},  // FCA11 Bus 0
+    {0x483, 0, 8, .check_relay = false},  // FCA12 Bus 0
+    {0x7D0, 0, 8, .check_relay = false},  // radar UDS TX addr Bus 0 (for radar disable)
+  };
+
+  static const CanMsg HYUNDAI_CAMERA_SCC_LONG_TX_MSGS[] = {
+    HYUNDAI_LONG_COMMON_TX_MSGS(2)
+  };
+
+  if (safety_setup.hyundai_longitudinal) {
+    // Use CLU11 (buttons) to manage controls allowed instead of SCC cruise state
+    static const RxCheck hyundai_long_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+    };
+
+    static const RxCheck hyundai_fcev_long_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_FCEV_GAS_ADDR_CHECK
+    };
+
+    if (safety_setup.hyundai_fcev_gas_signal) {
+      SET_RX_CHECKS(hyundai_fcev_long_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(hyundai_long_rx_checks, ret);
+    }
+    if (safety_setup.hyundai_camera_scc) {
+      SET_TX_MSGS(HYUNDAI_CAMERA_SCC_LONG_TX_MSGS, ret);
+    } else {
+      SET_TX_MSGS(HYUNDAI_LONG_TX_MSGS, ret);
+    }
+  }
+#endif
+
   return ret;
 }
 
