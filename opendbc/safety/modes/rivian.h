@@ -109,13 +109,11 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     .type = TorqueDriverLimited,
   };
 
-#ifdef ALLOW_DEBUG
   const LongitudinalLimits RIVIAN_LONG_LIMITS = {
     .max_accel = 200,
     .min_accel = -350,
     .inactive_accel = 0,
   };
-#endif
 
   bool tx = true;
 
@@ -129,7 +127,6 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-#ifdef ALLOW_DEBUG
   // Longitudinal control
   if (msg_matches(msg, 0x160U, 0U)) {
     int32_t raw_accel = from_offset(GET_BYTES_BE(msg, 2, 2) >> 5U, 1024);
@@ -137,7 +134,6 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
       tx = false;
     }
   }
-#endif
 
   return tx;
 }
