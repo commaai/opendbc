@@ -4,7 +4,7 @@ set -e
 # Checks the safety code for MISRA C:2025 violations with misrable, and runs cppcheck's generic checks.
 #
 # misrable comes from PATH: no release checks C:2025 yet, so it has to be built from source.
-# Release 0.2.0 checks C:2012 and fails here, on the two deviations below.
+# Release 0.2.0 checks C:2012.
 #
 # Scope: main.c includes all of the safety code (safety.h and ignition.h). Both builds, release and ALLOW_DEBUG,
 # are checked with the compiler flags that change how panda's firmware build translates it (Dir 1.1).
@@ -24,11 +24,7 @@ set -e
 #     any value.
 #   * 1.1 and 3.1 are about the development process, and not checked.
 #
-# Deviations, each documented where it is suppressed:
-#   * Dir 1.2 (advisory) in can.h: CANPacket_t needs __attribute__((packed, aligned(4))) for panda's packet layout.
-#     Risk: none in practice, gcc and clang are the only compilers that build the safety code and both support it.
-#   * Rule 8.9 (advisory) in safety.h: safety_hook_registry stays at file scope, next to the hooks it lists.
-#     Risk: none, it's a const table.
+# There are no deviations, and nothing is suppressed.
 #
 # Rules 2.1, 2.2 and 14.3 (unreachable code, dead code and invariant conditions) need runtime values that a static
 # check can't always know. misrable reports what it can prove, and the safety tests cover the rest: they must reach
@@ -50,12 +46,12 @@ cd ${OPENDBC_ROOT:-$BASEDIR}
 # panda's firmware flags that change the translation, see `misrable -help`
 PANDA_CFLAGS="-mcpu=cortex-m7 -mthumb -mlittle-endian -mhard-float -mfpu=fpv5-d16 -std=gnu11 -fsingle-precision-constant"
 
-misrable -I . --inline-suppr --external-api opendbc/safety/tests/misra/external_api.txt \
+misrable -I . --external-api opendbc/safety/tests/misra/external_api.txt \
          --config= --config=-DALLOW_DEBUG $PANDA_CFLAGS opendbc/safety/tests/misra/main.c
 
 # cppcheck checks only the configuration given with -D, so each build gets its own run
 for config in "" -DALLOW_DEBUG; do
-  cppcheck --enable=all --check-level=exhaustive --safety --inline-suppr --error-exitcode=1 --quiet \
+  cppcheck --enable=all --check-level=exhaustive --safety --error-exitcode=1 --quiet \
            --platform=arm32-wchar_t4 --std=c11 -D__GNUC__=9 $config -I . --suppress=missingIncludeSystem \
            --suppress=checkersReport opendbc/safety/tests/misra/main.c
 done

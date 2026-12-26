@@ -354,7 +354,6 @@ static void stock_ecu_check(bool stock_ecu_detected) {
 }
 
 // the hooks of each safety mode, defined in its header
-// cppcheck-suppress misra-c2025-8.9; at block scope, 8.9 would instead ask for every mode's hooks to be defined in set_hooks_copy
 static const safety_hook_config safety_hook_registry[] = {
   {SAFETY_SILENT, &nooutput_hooks},
   {SAFETY_HONDA_NIDEC, &honda_nidec_hooks},
@@ -388,6 +387,18 @@ static const safety_hook_config safety_hook_registry[] = {
 #endif
 };
 
+// the index of a mode in safety_hook_registry, -1 if there is no such mode
+static int32_t get_hook_config_index(uint16_t mode) {
+  int32_t index = -1;
+  int32_t hook_config_count = SAFETY_ARRAY_LEN(safety_hook_registry);
+  for (int32_t i = 0; i < hook_config_count; i++) {
+    if (safety_hook_registry[i].id == mode) {
+      index = i;
+    }
+  }
+  return index;
+}
+
 static int32_t set_hooks_copy(uint16_t mode, uint16_t param) {
   // reset state set by safety mode
   safety = (SafetyState){
@@ -398,15 +409,13 @@ static int32_t set_hooks_copy(uint16_t mode, uint16_t param) {
   safety_config cfg = {0};
 
   int32_t set_status = -1;  // not set
-  int32_t hook_config_count = SAFETY_ARRAY_LEN(safety_hook_registry);
-  for (int32_t i = 0; i < hook_config_count; i++) {
-    if (safety_hook_registry[i].id == mode) {
-      safety_setup.current_hooks = safety_hook_registry[i].hooks;
-      safety_setup.current_safety_mode = mode;
-      safety_setup.current_safety_param = param;
-      cfg = safety_setup.current_hooks->init(param);
-      set_status = 0;  // set
-    }
+  int32_t index = get_hook_config_index(mode);
+  if (index != -1) {
+    safety_setup.current_hooks = safety_hook_registry[index].hooks;
+    safety_setup.current_safety_mode = mode;
+    safety_setup.current_safety_param = param;
+    cfg = safety_setup.current_hooks->init(param);
+    set_status = 0;  // set
   }
 
   // by field, the copies are compared by byte and the padding of cfg is unspecified

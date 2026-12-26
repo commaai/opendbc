@@ -68,7 +68,7 @@ def cdef_from_files(*paths: Path) -> str:
 
 ffi = FFI()
 safety_dir = Path(libsafety_dir).parents[1]
-ffi.cdef(cdef_from_files(safety_dir / "can.h"), packed=True)
+ffi.cdef(cdef_from_files(safety_dir / "can.h"))
 # one cdef, so a function both declared in a header and defined in safety.c is only declared once
 ffi.cdef(cdef_from_files(safety_dir / "declarations.h", safety_dir / "ignition.h", Path(libsafety_dir) / "safety.c"))
 
