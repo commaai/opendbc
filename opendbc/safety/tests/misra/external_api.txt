@@ -24,10 +24,7 @@ safety_redundancy_fault
 # provided by panda's firmware or libsafety
 microsecond_timer_get
 
-# panda's firmware tells car safety modes apart with it, the safety code only uses it with ALLOW_DEBUG
-SAFETY_ALLOUTPUT
-
-# CAN ignition from ignition.h: panda's firmware calls the hook and reads and resets the state
+# CAN ignition from ignition.h: panda's firmware calls the hook and reads the state, libsafety resets it
 ignition_can
 ignition_can_cnt
 ignition_can_hook

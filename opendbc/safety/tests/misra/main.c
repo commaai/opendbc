@@ -9,8 +9,8 @@ uint32_t microsecond_timer_get(void) {
 }
 
 // Stands in for the firmware and libsafety, the callers of the safety API
-// declared in declarations.h. Referencing the entry points here keeps
-// rule 8.7 from asking for them to have internal linkage.
+// declared in declarations.h and ignition.h. Referencing the entry points
+// here keeps cppcheck from reporting them as unused.
 int main(void) {
   SAFETY_UNUSED(safety.heartbeat_engaged);
 
