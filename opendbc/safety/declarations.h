@@ -325,6 +325,7 @@ typedef struct {
   uint32_t honda_brake;
   bool honda_brake_switch_prev;
   bool honda_fwd_brake;
+  uint32_t honda_buttons_last_ts;  // last SCM_BUTTONS (0x296) sent by openpilot
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
 
