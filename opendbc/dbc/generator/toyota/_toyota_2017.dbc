@@ -41,9 +41,18 @@ BO_ 36 KINEMATICS: 8 XXX
  SG_ ACCEL_X : 17|10@0+ (0.03589,-18.375) [0|65535] "m/s^2" XXX
 
 BO_ 37 STEER_ANGLE_SENSOR: 8 XXX
+ SG_ STS3 : 7|1@0+ (1,0) [0|0] "" AFS,BSR,DS1,FCM,MAV
+ SG_ STS2 : 6|1@0+ (1,0) [0|0] "" AFS,DS1,FCM,KSS,MAV,SCS
+ SG_ STS1 : 5|1@0+ (1,0) [0|0] "" AFS,BSR,DS1,FCM,KSS,MAV,SCS
+ SG_ STS0 : 4|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ STEER_ANGLE : 3|12@0- (1.5,0) [-500|500] "deg" XXX
+ SG_ SAZS : 23|1@0+ (1,0) [0|0] "" AFS,BSR,DS1,FCM
+ SG_ SFRZ : 22|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ SSAZ : 19|12@0- (1.5,0) [0|0] "deg" AFS,BSR,DS1,FCM
  SG_ STEER_FRACTION : 39|4@0- (0.1,0) [-0.7|0.7] "deg" XXX
  SG_ STEER_RATE : 35|12@0- (1,0) [-2000|2000] "deg/s" XXX
+ SG_ STDID : 51|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ STR01SUM : 63|8@0+ (1,0) [0|0] "" AFS,DS1,FCM,MAV
 
 BO_ 119 ENG2F41: 6 CGW
  SG_ FDRV : 7|16@0- (2,0) [0|0] "N" Vector__XXX
@@ -150,6 +159,10 @@ BO_ 742 LEAD_INFO: 8 DSU
  SG_ LEAD_REL_SPEED : 23|12@0- (0.025,0) [-100|100] "m/s" HCU
  SG_ LEAD_LONG_DIST : 7|13@0+ (0.05,0) [0|300] "m" HCU
 
+BO_ 744 SCS1S01: 8 SCS
+ SG_ SELECTOR : 3|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AVS_MD : 63|3@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 800 VSC1S07: 8 CGW
  SG_ FBKRLY : 6|1@0+ (1,0) [0|0] "" DS1
  SG_ FVSCM : 4|1@0+ (1,0) [0|0] "" DS1
@@ -174,6 +187,11 @@ BO_ 800 VSC1S07: 8 CGW
  SG_ S07CNT : 52|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ PCSBRSTA : 50|2@0+ (1,0) [0|0] "" DS1
  SG_ VSC07SUM : 63|8@0+ (1,0) [0|0] "" DS1,FCM
+
+BO_ 815 SCS1S06: 5 SCS
+ SG_ RRVH : 23|8@0- (1,0) [0|0] "mm" AFS
+ SG_ RLVH : 31|8@0- (1,0) [0|0] "mm" AFS
+ SG_ SCECOINH : 35|1@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 835 ACC_CONTROL: 8 DSU
  SG_ ACCEL_CMD : 7|16@0- (0.001,0) [-20|20] "m/s^2" HCU
@@ -210,6 +228,18 @@ BO_ 869 DSU_CRUISE : 7 DSU
 BO_ 898 AIR_CONDITIONER: 8 XXX
  SG_ CLIMATE_SET_POINT : 5|6@0+ (1,0) [5|33] "" XXX
  SG_ AIR_CONDITIONER_STATE : 48|7@1+ (1,0) [0|127] "" XXX
+
+BO_ 916 EPS1S90: 1 CGW
+ SG_ B_WPS0 : 1|2@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 917 SCS1S90: 4 SCS
+ SG_ B_LSUS6 : 7|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_LSUS4 : 5|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_LSUS2 : 3|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_LSUS8 : 9|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DLR_HSID : 23|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LAR_HS : 18|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AVSNI : 16|1@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 921 PCM_CRUISE_SM: 8 XXX
  SG_ MAIN_ON : 4|1@0+ (1,0) [0|1] "" XXX
@@ -316,6 +346,10 @@ BO_ 1056 VSC1S08: 8 CGW
  SG_ YRZS : 49|1@0+ (1,0) [0|0] "" DS1,FCM,MAV
  SG_ YRZKS : 48|1@0+ (1,0) [0|0] "" DS1,FCM,MAV
  SG_ VSC08SUM : 63|8@0+ (1,0) [0|0] "" DS1,FCM,MAV
+
+BO_ 1059 STR1S02: 1 CGW
+ SG_ SFR : 5|1@0+ (1,0) [0|0] "" MAV
+ SG_ STRWVG : 4|1@0+ (1,0) [0|0] "" AFS,BSR,DS1,FCM
 
 BO_ 1083 AUTOPARK_STATUS: 8 IPAS
  SG_ STATE : 7|4@0+ (1,0) [0|15] "" XXX
@@ -460,6 +494,7 @@ CM_ SG_ 581 GAS_PEDAL "it seems slightly filtered";
 CM_ SG_ 608 STEER_TORQUE_DRIVER "driver torque";
 CM_ SG_ 608 STEER_OVERRIDE "set when driver torque exceeds a certain value";
 CM_ SG_ 614 ANGLE "set to measured angle when ipas control isn't active";
+CM_ BO_ 815 "RRVH goes down and RLVH goes up in a left turn, and the other way in a right turn. Both stay 0 on some cars";
 CM_ SG_ 835 ACC_TYPE "if 2, car is likely to have a permanent low speed lockout. 1 is ok";
 CM_ SG_ 835 RADAR_DIRTY "Display Clean Radar Sensor message on HUD";
 CM_ SG_ 835 ACC_MALFUNCTION "display ACC fault on dash if set to 1";
@@ -475,6 +510,9 @@ CM_ SG_ 865 CLUTCH_RELEASED "boolean of clutch for 6MT.";
 CM_ SG_ 865 ACCEL_NET "net positive acceleration (gas) applied by the system if on flat ground, may not include creeping force";
 CM_ SG_ 865 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement. Also describes a lockout when the ACC_CONTROL->ACC_MALFUNCTION bit is set.";
 CM_ SG_ 898 AIR_CONDITIONER_STATE "very difficult to parse with some air register motors operating without user-inputs";
+CM_ BO_ 916 "Length varies from 1 to 3 bytes by car";
+CM_ SG_ 916 B_WPS0 "3 for a few seconds when some cars start";
+CM_ BO_ 917 "Sent as 5 bytes on every car seen";
 CM_ SG_ 921 UI_SET_SPEED "set speed shown in the vehicle's UI with the vehicle's unit";
 CM_ SG_ 921 TEMP_ACC_FAULTED "1 when the UI is displaying or playing fault-related alerts or sounds. Also 1 when pressing main on.";
 CM_ SG_ 951 BRAKE_LIGHTS_ACC "brake lights when ACC commands decel";
