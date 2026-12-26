@@ -3,6 +3,7 @@ import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresis, structs
 from opendbc.car.ford import fordcan
+from opendbc.car.ford.lead import STOP_FLARE_SPEED, LostLead, lead_holds, lead_request, project_lead, ramp_set_speed
 from opendbc.car.ford.values import CarControllerParams, FordFlags, CAR
 from opendbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
 
@@ -48,6 +49,12 @@ class CarController(CarControllerBase):
     self.steer_alert_last = False
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
+    self.lead = None
+    self.lost_lead = LostLead()
+    self.lost_lead_cancel = False
+    self.engaged_last = False
+    self.stock_acc_frames = 0
+    self.v_cruise_ramp: float | None = None
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
@@ -59,8 +66,12 @@ class CarController(CarControllerBase):
     steer_alert = hud_control.visualAlert in (VisualAlert.steerRequired, VisualAlert.ldw)
     fcw_alert = hud_control.visualAlert == VisualAlert.fcw
 
+    # TRON alpha longitudinal: synthetic radar lead while the camera signs ACCDATA
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      can_sends.extend(self.tron_lead(CC, CS))
+
     ### acc buttons ###
-    if CC.cruiseControl.cancel:
+    if CC.cruiseControl.cancel or self.lost_lead_cancel:
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.camera, CS.buttons_stock_values, cancel=True))
       can_sends.append(fordcan.create_button_msg(self.packer, self.CAN.main, CS.buttons_stock_values, cancel=True))
     elif CC.cruiseControl.resume and (self.frame % CarControllerParams.BUTTONS_STEP) == 0:
@@ -76,7 +87,7 @@ class CarController(CarControllerBase):
     if (self.frame % CarControllerParams.STEER_STEP) == 0:
       # Bronco and some other cars consistently overshoot curv requests
       # Apply some deadzone + smoothing convergence to avoid oscillations
-      if self.CP.carFingerprint in (CAR.FORD_BRONCO_SPORT_MK1, CAR.FORD_F_150_MK14):
+      if self.CP.carFingerprint in (CAR.FORD_BRONCO_SPORT_MK1, CAR.FORD_F_150_MK14, CAR.FORD_F_150_MK14_5):
         self.anti_overshoot_curvature_last = anti_overshoot(actuators.curvature, self.anti_overshoot_curvature_last, CS.out.vEgoRaw)
         apply_curvature = self.anti_overshoot_curvature_last
       else:
@@ -110,8 +121,8 @@ class CarController(CarControllerBase):
       can_sends.append(fordcan.create_lka_msg(self.packer, self.CAN))
 
     ### longitudinal control ###
-    # send acc msg at 50Hz
-    if self.CP.openpilotLongitudinalControl and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
+    # send acc msg at 50Hz (non-TRON only; TRON ACCDATA is signed)
+    if self.CP.openpilotLongitudinalControl and not self.CP.flags & FordFlags.TRON and (self.frame % CarControllerParams.ACC_CONTROL_STEP) == 0:
       accel = actuators.accel
       gas = accel
 
@@ -151,9 +162,11 @@ class CarController(CarControllerBase):
       self.gas = gas
 
     ### ui ###
+    # the camera's IPMA_Data and ACCDATA_3 are not replaced on TRON platforms
+    stock_ui = bool(self.CP.flags & FordFlags.TRON)
     send_ui = (self.main_on_last != main_on) or (self.lkas_enabled_last != CC.latActive) or (self.steer_alert_last != steer_alert)
     # send lkas ui msg at 1Hz or if ui state changes
-    if (self.frame % CarControllerParams.LKAS_UI_STEP) == 0 or send_ui:
+    if not stock_ui and ((self.frame % CarControllerParams.LKAS_UI_STEP) == 0 or send_ui):
       can_sends.append(fordcan.create_lkas_ui_msg(self.packer, self.CAN, main_on, CC.latActive, steer_alert, hud_control, CS.lkas_status_stock_values))
 
     # send acc ui msg at 5Hz or if ui state changes
@@ -161,7 +174,7 @@ class CarController(CarControllerBase):
       send_ui = True
       self.distance_bar_frame = self.frame
 
-    if (self.frame % CarControllerParams.ACC_UI_STEP) == 0 or send_ui:
+    if not stock_ui and ((self.frame % CarControllerParams.ACC_UI_STEP) == 0 or send_ui):
       show_distance_bars = self.frame - self.distance_bar_frame < 400
       can_sends.append(fordcan.create_acc_ui_msg(self.packer, self.CAN, self.CP, main_on, CC.latActive,
                                                  fcw_alert, CS.out.cruiseState.standstill, show_distance_bars,
@@ -179,3 +192,37 @@ class CarController(CarControllerBase):
 
     self.frame += 1
     return new_actuators, can_sends
+
+  def tron_lead(self, CC, CS):
+    v_ego = CS.out.vEgo
+    cruise = CS.out.cruiseState.enabled
+    engaged = CC.enabled and cruise and not CS.out.brakePressed
+    self.v_cruise_ramp = ramp_set_speed(self.v_cruise_ramp, v_ego, CS.acc_set_speed, engaged, not CC.longActive)
+    v_cruise = max(CS.acc_set_speed, self.v_cruise_ramp)
+
+    lead = None
+    if cruise and not engaged:
+      # Keep the parked lead across the short delay between cruise and openpilot engaging.
+      self.stock_acc_frames += 1
+      if CS.out.brakePressed or CC.cruiseControl.cancel or self.stock_acc_frames > 5:
+        self.lead = None
+    else:
+      self.stock_acc_frames = 0
+      if CS.lead_allowed and not self.lost_lead_cancel:
+        last = self.lead
+        if engaged and not self.engaged_last and v_ego < STOP_FLARE_SPEED and not lead_holds(last, v_ego, CS.acc_gap):
+          last = None
+        lead = lead_request(CC.actuators.accel, v_ego, v_cruise, last, CS.acc_gap, not CC.longActive, engaged, CS.ford_accel)
+        if lead is not None:
+          yaw_rate = CS.out.yawRate if self.CP.carFingerprint == CAR.FORD_F_150_MK14_5 else 0.0
+          lead = project_lead(lead, self.lead, v_ego, yaw_rate)
+      self.lead = lead
+    self.engaged_last = engaged
+
+    lost = self.lost_lead.update(lead is not None, CC.actuators.accel, CS.ford_accel, v_ego, v_cruise, not CC.longActive)
+    lost = lost or (CC.longActive and engaged and lead is None)
+    self.lost_lead_cancel = cruise and (self.lost_lead_cancel or lost)
+    if self.lost_lead_cancel:
+      self.lead = None
+      return []
+    return [fordcan.create_lead_request_msg(self.packer, self.CAN, lead)] if lead is not None else []
