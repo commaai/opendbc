@@ -306,13 +306,13 @@ static bool steer_curvature_cmd_checks(int32_t desired_curvature, int32_t steer_
         // demand winding up: never require more than the relaxed step, never past the error band edge,
         // and never past what openpilot can reach (lat accel or max_curvature).
         const int32_t relaxed_step = safety_min_int(safety.curvature_state.desired_last + max_curvature_delta_relaxed_can,
-                                                lowest_desired_curvature_error);
+                                                    lowest_desired_curvature_error);
         const int32_t required = safety_min_int(relaxed_step, max_curvature_relaxed_can);
         lowest_desired_curvature = safety_max_int(lowest_desired_curvature, required);  // can't widen the rate limit window
 
       } else if (safety.curvature_state.desired_last > highest_desired_curvature_error) {
         const int32_t relaxed_step = safety_max_int(safety.curvature_state.desired_last - max_curvature_delta_relaxed_can,
-                                                highest_desired_curvature_error);
+                                                    highest_desired_curvature_error);
         const int32_t required = safety_max_int(relaxed_step, -max_curvature_relaxed_can);
         highest_desired_curvature = safety_min_int(highest_desired_curvature, required);
 

@@ -223,8 +223,8 @@ typedef bool (*get_quality_flag_valid_t)(const CANPacket_t *msg);
 
 typedef safety_config (*safety_hook_init)(uint16_t param);
 typedef void (*rx_hook)(const CANPacket_t *msg);
-typedef bool (*tx_hook)(const CANPacket_t *msg);  // returns true if the message is allowed
-typedef bool (*fwd_hook)(int32_t bus_num, int32_t addr);      // returns true if the message should be blocked from forwarding
+typedef bool (*tx_hook)(const CANPacket_t *msg);          // returns true if the message is allowed
+typedef bool (*fwd_hook)(int32_t bus_num, int32_t addr);  // returns true if the message should be blocked from forwarding
 
 typedef struct {
   safety_hook_init init;
