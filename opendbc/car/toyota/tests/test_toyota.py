@@ -1,9 +1,11 @@
 import unittest
 
 from opendbc.car import Bus
-from opendbc.car.structs import CarParams
+from opendbc.car.structs import CarControl, CarParams, CarState
 from opendbc.car.fw_versions import build_fw_dict
+from opendbc.car.toyota.carcontroller import MAX_USER_TORQUE
 from opendbc.car.toyota.fingerprints import FW_VERSIONS
+from opendbc.car.toyota.interface import CarInterface
 from opendbc.car.toyota.values import CAR, DBC, ToyotaFlags, FW_QUERY_CONFIG, PLATFORM_CODE_ECUS, \
                                                   FUZZY_EXCLUDED_PLATFORMS, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.testing import fuzzy_test
@@ -28,6 +30,14 @@ class TestToyotaInterfaces(unittest.TestCase):
   def test_lta_platforms(self):
     # At this time, only RAV4 2023 is expected to use LTA/angle control
     assert cars_with(ToyotaFlags.ANGLE_CONTROL) == {CAR.TOYOTA_RAV4_TSS2_2023}
+
+  def test_lta_angle_during_override(self):
+    # safety only allows the measured angle while not steering
+    car_interface = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_RAV4_TSS2_2023))
+    car_interface.CS.out = CarState(steeringAngleDeg=10., steeringTorque=MAX_USER_TORQUE).as_reader()
+    for _ in range(4):
+      actuators, _ = car_interface.apply(CarControl(latActive=True).as_reader(), 0)
+    assert actuators.steeringAngleDeg == 10.
 
   def test_tss2_dbc(self):
     # We make some assumptions about TSS2 platforms,
