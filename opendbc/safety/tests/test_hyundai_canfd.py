@@ -5,6 +5,7 @@ import unittest
 from opendbc.car.hyundai.values import HyundaiSafetyFlags
 from opendbc.car.structs import CarParams
 import opendbc.safety.tests.common as common
+from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.hyundai_common as hyundai_common
 
 # All combinations of radar/camera-SCC and gas/hybrid/EV cars
@@ -83,13 +84,19 @@ class TestHyundaiCanfdBase(hyundai_common.HyundaiButtonBase, common.CarSafetyTes
     return self.packer.make_can_msg_safety("CRUISE_BUTTONS", bus, values)
 
   def test_other_gas_msgs_ignored(self):
-    # the gas messages share one RX slot, but only the configured one is parsed
-    for msg, sig in (("ACCELERATOR", "ACCELERATOR_PEDAL"), ("ACCELERATOR_ALT", "ACCELERATOR_PEDAL"),
-                     ("ACCELERATOR_BRAKE_ALT", "ACCELERATOR_PEDAL_PRESSED")):
+    # another powertrain's gas message seen first, valid or all zero, must not take the RX check
+    for msg, addr, sig in (("ACCELERATOR", 0x35, "ACCELERATOR_PEDAL"), ("ACCELERATOR_ALT", 0x105, "ACCELERATOR_PEDAL"),
+                           ("ACCELERATOR_BRAKE_ALT", 0x100, "ACCELERATOR_PEDAL_PRESSED")):
       if msg != self.GAS_MSG[0]:
-        self._reset_safety_hooks()
-        self.assertTrue(self._rx(self.packer.make_can_msg_safety(msg, self.PT_BUS, {sig: 1})))
-        self.assertFalse(self.safety.get_gas_pressed_prev())
+        for frame, other in (("valid", self.packer.make_can_msg_safety(msg, self.PT_BUS, {sig: 1})),
+                             ("zeros", libsafety_py.make_CANPacket(addr, self.PT_BUS, b"\x00" * 32))):
+          with self.subTest(msg=msg, frame=frame):
+            self._reset_safety_hooks()
+            self.assertTrue(self._rx(other))
+            self.assertFalse(self.safety.get_gas_pressed_prev())
+
+            self.assertTrue(self._rx(self._user_gas_msg(1)))
+            self.assertTrue(self.safety.get_gas_pressed_prev())
 
   def test_cruise_engaged_prev(self):
     super().test_cruise_engaged_prev()
