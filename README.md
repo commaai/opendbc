@@ -147,7 +147,7 @@ The opendbc safety firmware is written for its use in conjunction with [openpilo
 
 These are the [CI regression tests](https://github.com/commaai/opendbc/actions) we have in place:
 * A generic static code analysis is performed by [cppcheck](https://github.com/danmar/cppcheck/).
-* [misrable](https://github.com/adeebshihadeh/misrable) checks the safety code for [MISRA C:2012](https://misra.org.uk/) violations. `misrable --list-rules` shows its coverage.
+* [misrable](https://github.com/adeebshihadeh/misrable) checks the safety code for [MISRA C:2025](https://misra.org.uk/) violations. `misrable -list-rules` shows its coverage. The test takes `misrable` from `PATH`, as no release checks C:2025 yet: build it from source.
 * Compiler options are relatively strict: the flags `-Wall -Wextra -Wstrict-prototypes -Werror` are enforced.
 * The [safety logic](opendbc/safety) is tested and verified by [unit tests](opendbc/safety/tests) for each supported car variant.
 

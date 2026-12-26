@@ -2,7 +2,7 @@
 // panda's firmware includes ignition.h after safety.h
 #include "opendbc/safety/ignition.h"
 
-// this file is checked by cppcheck
+// this file is checked by misrable and cppcheck, see test_misra.sh
 
 uint32_t microsecond_timer_get(void) {
   return 0U;
@@ -10,7 +10,7 @@ uint32_t microsecond_timer_get(void) {
 
 // Stands in for the firmware and libsafety, the callers of the safety API
 // declared in declarations.h. Referencing the entry points here keeps
-// misra-c2012-8.7 from asking for them to have internal linkage.
+// misra-c2025-8.7 from asking for them to have internal linkage.
 int main(void) {
   SAFETY_UNUSED(safety.heartbeat_engaged);
 
