@@ -147,6 +147,11 @@ class CarInterface(CarInterfaceBase):
     if candidate == CAR.KIA_OPTIMA_G4_FL:
       ret.steerActuatorDelay = 0.2
 
+    # Tucsons with the Santa Cruz camera and EPS (CW part numbers) turn more for the same torque
+    if candidate == CAR.HYUNDAI_TUCSON_4TH_GEN and any(fw.ecu in (Ecu.fwdCamera, Ecu.eps) and b"-CW" in fw.fwVersion for fw in car_fw):
+      ret.lateralTuning.torque.latAccelFactor = 5.4
+      ret.lateralTuning.torque.friction = 0.068
+
     # Dashcam cars are missing a test route, or otherwise need validation
     # TODO: Optima Hybrid 2017 uses a different SCC12 checksum
     if candidate in (CAR.KIA_OPTIMA_H,):
