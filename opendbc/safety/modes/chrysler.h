@@ -65,6 +65,8 @@ static const ChryslerAddrs *chrysler_get_addrs(void) {
     .LKAS_COMMAND = CHRYSLER_RAM_DT_LKAS_COMMAND,
     .CRUISE_BUTTONS = CHRYSLER_RAM_DT_CRUISE_BUTTONS,
   };
+
+  const ChryslerAddrs *addrs = (safety_setup.chrysler_platform == CHRYSLER_RAM_DT) ? &chrysler_ram_dt_addrs : &chrysler_pacifica_addrs;
 #ifdef ALLOW_DEBUG
   static const ChryslerAddrs chrysler_ram_hd_addrs = {
     .EPS_2 = CHRYSLER_RAM_HD_EPS_2,
@@ -75,12 +77,11 @@ static const ChryslerAddrs *chrysler_get_addrs(void) {
     .LKAS_COMMAND = CHRYSLER_RAM_HD_LKAS_COMMAND,
     .CRUISE_BUTTONS = CHRYSLER_RAM_HD_CRUISE_BUTTONS,
   };
+  if (safety_setup.chrysler_platform == CHRYSLER_RAM_HD) {
+    addrs = &chrysler_ram_hd_addrs;
+  }
 #endif
-  return (safety_setup.chrysler_platform == CHRYSLER_RAM_DT) ? &chrysler_ram_dt_addrs :
-#ifdef ALLOW_DEBUG
-         (safety_setup.chrysler_platform == CHRYSLER_RAM_HD) ? &chrysler_ram_hd_addrs :
-#endif
-         &chrysler_pacifica_addrs;
+  return addrs;
 }
 
 static uint8_t chrysler_get_counter(const CANPacket_t *msg) {
@@ -142,7 +143,6 @@ static bool chrysler_tx_hook(const CANPacket_t *msg) {
     .type = TorqueMotorLimited,
   };
 
-#ifdef ALLOW_DEBUG
   const TorqueSteeringLimits CHRYSLER_RAM_HD_STEERING_LIMITS = {
     .max_torque = 361,
     .max_rt_delta = 182,
@@ -151,7 +151,6 @@ static bool chrysler_tx_hook(const CANPacket_t *msg) {
     .max_torque_error = 80,
     .type = TorqueMotorLimited,
   };
-#endif
 
   bool tx = true;
 
@@ -161,10 +160,7 @@ static bool chrysler_tx_hook(const CANPacket_t *msg) {
     int32_t desired_torque = from_offset(GET_BYTES_BE(msg, start_byte, 2) & 0x7FFU, 1024);
 
     const TorqueSteeringLimits limits = (safety_setup.chrysler_platform == CHRYSLER_PACIFICA) ? CHRYSLER_STEERING_LIMITS :
-#ifdef ALLOW_DEBUG
-                                        (safety_setup.chrysler_platform == CHRYSLER_RAM_HD) ? CHRYSLER_RAM_HD_STEERING_LIMITS :
-#endif
-                                        CHRYSLER_RAM_DT_STEERING_LIMITS;
+                                        (safety_setup.chrysler_platform == CHRYSLER_RAM_DT) ? CHRYSLER_RAM_DT_STEERING_LIMITS : CHRYSLER_RAM_HD_STEERING_LIMITS;
 
     bool steer_req = (safety_setup.chrysler_platform == CHRYSLER_PACIFICA) ? GET_BIT(msg, 4U) : ((msg->data[3] & 0x7U) == 2U);
     if (steer_torque_cmd_checks(desired_torque, steer_req, limits)) {
