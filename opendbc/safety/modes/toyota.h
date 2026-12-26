@@ -12,14 +12,6 @@
   {0x2E4, 0, 5, .check_relay = true}, \
   {0x343, 0, 8, .check_relay = false},  /* ACC cancel cmd */  \
 
-#ifdef ALLOW_DEBUG
-#define TOYOTA_COMMON_SECOC_TX_MSGS \
-  TOYOTA_BASE_TX_MSGS \
-  {0x2E4, 0, 8, .check_relay = true}, {0x131, 0, 8, .check_relay = true}, \
-  {0x343, 0, 8, .check_relay = false},  /* ACC cancel cmd */ \
-
-#endif
-
 #define TOYOTA_COMMON_LONG_TX_MSGS \
   TOYOTA_COMMON_TX_MSGS \
   /* DSU bus 0 */ \
@@ -35,14 +27,6 @@
   /* ACC */                            \
   {0x343, 0, 8, .check_relay = true},  \
 
-#ifdef ALLOW_DEBUG
-#define TOYOTA_COMMON_SECOC_LONG_TX_MSGS \
-  TOYOTA_COMMON_SECOC_TX_MSGS \
-  {0x343, 0, 8, .check_relay = true}, \
-  {0x183, 0, 8, .check_relay = true},  /* ACC_CONTROL_2 */ \
-
-#endif
-
 #define TOYOTA_COMMON_RX_CHECKS(lta)                                                                                                       \
   {.msg = {{ 0xaa, 0, 8, 83U, .ignore_checksum = true, .ignore_counter = true}, { 0 }, { 0 }}},      \
   {.msg = {{0x260, 0, 8, 50U, .ignore_counter = true, .ignore_quality_flag=!(lta)}, { 0 }, { 0 }}},  \
@@ -57,7 +41,18 @@
   {.msg = {{0x1D2, 0, 8, 33U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},                           \
   {.msg = {{0x224, 0, 8, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
+// SecOC cars are only in debug builds
 #ifdef ALLOW_DEBUG
+#define TOYOTA_COMMON_SECOC_TX_MSGS \
+  TOYOTA_BASE_TX_MSGS \
+  {0x2E4, 0, 8, .check_relay = true}, {0x131, 0, 8, .check_relay = true}, \
+  {0x343, 0, 8, .check_relay = false},  /* ACC cancel cmd */ \
+
+#define TOYOTA_COMMON_SECOC_LONG_TX_MSGS \
+  TOYOTA_COMMON_SECOC_TX_MSGS \
+  {0x343, 0, 8, .check_relay = true}, \
+  {0x183, 0, 8, .check_relay = true},  /* ACC_CONTROL_2 */ \
+
 #define TOYOTA_SECOC_RX_CHECKS                                                                                                             \
   TOYOTA_COMMON_RX_CHECKS(false)                                                                                                           \
   {.msg = {{0x176, 0, 8, 32U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},                           \
@@ -128,33 +123,28 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
   // enter controls on rising edge of ACC, exit controls on ACC off
   // exit controls on rising edge of gas press, if not alternative experience
   // exit controls on rising edge of brake press
-#ifdef ALLOW_DEBUG
-  if (safety_setup.toyota_secoc) {
-    if (msg_matches(msg, 0x176U, 0U)) {
-      bool cruise_engaged = GET_BIT(msg, 5U);  // PCM_CRUISE.CRUISE_ACTIVE
-      pcm_cruise_check(cruise_engaged);
-    }
-    if (msg_matches(msg, 0x116U, 0U)) {
-      safety.gas_pressed = msg->data[1] != 0U;  // GAS_PEDAL.GAS_PEDAL_USER
-    }
-    if (msg_matches(msg, 0x101U, 0U)) {
-      safety.brake_pressed = GET_BIT(msg, 3U);  // BRAKE_MODULE.BRAKE_PRESSED (toyota_rav4_prime_generated.dbc)
-    }
-  } else {
-#else
-  {
-#endif
-    if (msg_matches(msg, 0x1D2U, 0U)) {
-      bool cruise_engaged = GET_BIT(msg, 5U);  // PCM_CRUISE.CRUISE_ACTIVE
-      pcm_cruise_check(cruise_engaged);
-      safety.gas_pressed = !GET_BIT(msg, 4U);  // PCM_CRUISE.GAS_RELEASED
-    }
-    if (!safety_setup.toyota_alt_brake && msg_matches(msg, 0x226U, 0U)) {
-      safety.brake_pressed = GET_BIT(msg, 37U);  // BRAKE_MODULE.BRAKE_PRESSED (toyota_nodsu_pt_generated.dbc)
-    }
-    if (safety_setup.toyota_alt_brake && msg_matches(msg, 0x224U, 0U)) {
-      safety.brake_pressed = GET_BIT(msg, 5U);  // BRAKE_MODULE.BRAKE_PRESSED (toyota_new_mc_pt_generated.dbc)
-    }
+  if (msg_matches(msg, 0x1D2U, 0U)) {
+    bool cruise_engaged = GET_BIT(msg, 5U);  // PCM_CRUISE.CRUISE_ACTIVE
+    pcm_cruise_check(cruise_engaged);
+    safety.gas_pressed = !GET_BIT(msg, 4U);  // PCM_CRUISE.GAS_RELEASED
+  }
+  if (!safety_setup.toyota_alt_brake && msg_matches(msg, 0x226U, 0U)) {
+    safety.brake_pressed = GET_BIT(msg, 37U);  // BRAKE_MODULE.BRAKE_PRESSED (toyota_nodsu_pt_generated.dbc)
+  }
+  if (safety_setup.toyota_alt_brake && msg_matches(msg, 0x224U, 0U)) {
+    safety.brake_pressed = GET_BIT(msg, 5U);  // BRAKE_MODULE.BRAKE_PRESSED (toyota_new_mc_pt_generated.dbc)
+  }
+
+  // SecOC cars send these instead
+  if (msg_matches(msg, 0x176U, 0U)) {
+    bool cruise_engaged = GET_BIT(msg, 5U);  // PCM_CRUISE.CRUISE_ACTIVE
+    pcm_cruise_check(cruise_engaged);
+  }
+  if (msg_matches(msg, 0x116U, 0U)) {
+    safety.gas_pressed = msg->data[1] != 0U;  // GAS_PEDAL.GAS_PEDAL_USER
+  }
+  if (msg_matches(msg, 0x101U, 0U)) {
+    safety.brake_pressed = GET_BIT(msg, 3U);  // BRAKE_MODULE.BRAKE_PRESSED (toyota_rav4_prime_generated.dbc)
   }
 
   // sample speed
@@ -228,13 +218,15 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x343U, 0U)) {
     int32_t desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
 
-    bool violation = longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
+    bool violation = false;
 #ifdef ALLOW_DEBUG
-    // SecOC cars move accel to 0x183. Only allow inactive accel on 0x343 to match stock behavior
-    if (safety_setup.toyota_secoc && (desired_accel != TOYOTA_LONG_LIMITS.inactive_accel)) {
-      violation = true;
+    if (safety_setup.toyota_secoc) {
+      // SecOC cars move accel to 0x183. Only allow inactive accel on 0x343 to match stock behavior
+      violation = desired_accel != TOYOTA_LONG_LIMITS.inactive_accel;
     }
 #endif
+    const bool accel_violation = longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
+    violation = violation || accel_violation;
 
     // only ACC messages that cancel are allowed when openpilot is not controlling longitudinal
     if (safety_setup.toyota_stock_longitudinal) {
@@ -252,13 +244,11 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-#ifdef ALLOW_DEBUG
   if (msg_matches(msg, 0x183U, 0U)) {
     int32_t desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
 
     tx = !longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
   }
-#endif
 
   // AEB: block all actuation. only used when DSU is unplugged
   if (msg_matches(msg, 0x283U, 0U)) {
@@ -314,9 +304,8 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-#ifdef ALLOW_DEBUG
   // STEERING_LTA_2 angle steering check (SecOC)
-  if (safety_setup.toyota_secoc && msg_matches(msg, 0x131U, 0U)) {
+  if (msg_matches(msg, 0x131U, 0U)) {
     // SecOC cars block any form of LTA actuation for now
     bool lta_request = GET_BIT(msg, 3U);  // STEERING_LTA_2.STEER_REQUEST
     bool lta_request2 = GET_BIT(msg, 0U);  // STEERING_LTA_2.STEER_REQUEST_2
@@ -328,7 +317,6 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
       tx = false;
     }
   }
-#endif
 
   // STEER: safety check on bytes 2-3
   if (msg_matches(msg, 0x2E4U, 0U)) {
@@ -367,16 +355,6 @@ static safety_config toyota_init(uint16_t param) {
     TOYOTA_COMMON_LONG_TX_MSGS
   };
 
-#ifdef ALLOW_DEBUG
-  static const CanMsg TOYOTA_SECOC_TX_MSGS[] = {
-    TOYOTA_COMMON_SECOC_TX_MSGS
-  };
-
-  static const CanMsg TOYOTA_SECOC_LONG_TX_MSGS[] = {
-    TOYOTA_COMMON_SECOC_LONG_TX_MSGS
-  };
-#endif
-
   // safety param flags
   // first byte is for EPS factor, second is for flags
   const uint32_t TOYOTA_PARAM_OFFSET = 8U;
@@ -385,11 +363,6 @@ static safety_config toyota_init(uint16_t param) {
   const uint32_t TOYOTA_PARAM_STOCK_LONGITUDINAL = 2UL << TOYOTA_PARAM_OFFSET;
   const uint32_t TOYOTA_PARAM_LTA = 4UL << TOYOTA_PARAM_OFFSET;
 
-#ifdef ALLOW_DEBUG
-  const uint32_t TOYOTA_PARAM_SECOC = 8UL << TOYOTA_PARAM_OFFSET;
-  safety_setup.toyota_secoc = GET_FLAG(param, TOYOTA_PARAM_SECOC);
-#endif
-
   safety_setup.toyota_alt_brake = GET_FLAG(param, TOYOTA_PARAM_ALT_BRAKE);
   safety_setup.toyota_stock_longitudinal = GET_FLAG(param, TOYOTA_PARAM_STOCK_LONGITUDINAL);
   safety_setup.toyota_lta = GET_FLAG(param, TOYOTA_PARAM_LTA);
@@ -397,35 +370,13 @@ static safety_config toyota_init(uint16_t param) {
   safety_setup.toyota_dbc_eps_torque_factor = (int32_t)eps_factor;
 
   safety_config ret;
-#ifdef ALLOW_DEBUG
-  if (safety_setup.toyota_secoc) {
-    if (safety_setup.toyota_stock_longitudinal) {
-      SET_TX_MSGS(TOYOTA_SECOC_TX_MSGS, ret);
-    } else {
-      SET_TX_MSGS(TOYOTA_SECOC_LONG_TX_MSGS, ret);
-    }
+  if (safety_setup.toyota_stock_longitudinal) {
+    SET_TX_MSGS(TOYOTA_TX_MSGS, ret);
   } else {
-#else
-  {
-#endif
-    if (safety_setup.toyota_stock_longitudinal) {
-      SET_TX_MSGS(TOYOTA_TX_MSGS, ret);
-    } else {
-      SET_TX_MSGS(TOYOTA_LONG_TX_MSGS, ret);
-    }
+    SET_TX_MSGS(TOYOTA_LONG_TX_MSGS, ret);
   }
 
-#ifdef ALLOW_DEBUG
-  if (safety_setup.toyota_secoc) {
-    static const RxCheck toyota_secoc_rx_checks[] = {
-      TOYOTA_SECOC_RX_CHECKS
-    };
-
-    SET_RX_CHECKS(toyota_secoc_rx_checks, ret);
-  } else if (safety_setup.toyota_lta) {
-#else
   if (safety_setup.toyota_lta) {
-#endif
     // Check the quality flag for angle measurement when using LTA, since it's not set on TSS-P cars
     static const RxCheck toyota_lta_rx_checks[] = {
       TOYOTA_RX_CHECKS(true)
@@ -446,6 +397,31 @@ static safety_config toyota_init(uint16_t param) {
       SET_RX_CHECKS(toyota_lka_alt_brake_rx_checks, ret);
     }
   }
+
+#ifdef ALLOW_DEBUG
+  static const CanMsg TOYOTA_SECOC_TX_MSGS[] = {
+    TOYOTA_COMMON_SECOC_TX_MSGS
+  };
+
+  static const CanMsg TOYOTA_SECOC_LONG_TX_MSGS[] = {
+    TOYOTA_COMMON_SECOC_LONG_TX_MSGS
+  };
+
+  static const RxCheck toyota_secoc_rx_checks[] = {
+    TOYOTA_SECOC_RX_CHECKS
+  };
+
+  const uint32_t TOYOTA_PARAM_SECOC = 8UL << TOYOTA_PARAM_OFFSET;
+  safety_setup.toyota_secoc = GET_FLAG(param, TOYOTA_PARAM_SECOC);
+  if (safety_setup.toyota_secoc) {
+    SET_RX_CHECKS(toyota_secoc_rx_checks, ret);
+    if (safety_setup.toyota_stock_longitudinal) {
+      SET_TX_MSGS(TOYOTA_SECOC_TX_MSGS, ret);
+    } else {
+      SET_TX_MSGS(TOYOTA_SECOC_LONG_TX_MSGS, ret);
+    }
+  }
+#endif
 
   return ret;
 }
