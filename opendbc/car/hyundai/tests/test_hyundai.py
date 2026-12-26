@@ -1,12 +1,14 @@
 import unittest
 
-from opendbc.car import gen_empty_fingerprint
-from opendbc.car.structs import CarParams
+from opendbc.can import CANPacker, CANParser
+from opendbc.car import Bus, gen_empty_fingerprint
+from opendbc.car.can_definitions import CanData
+from opendbc.car.structs import CarControl, CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
-from opendbc.car.hyundai.values import CAR, DATE_FW_ECUS, CANFD_FUZZY_WHITELIST, \
+from opendbc.car.hyundai.values import CAR, DBC, DATE_FW_ECUS, CANFD_FUZZY_WHITELIST, \
                                          PLATFORM_CODE_ECUS, HYUNDAI_VERSION_REQUEST_LONG, \
                                          HyundaiFlags, get_platform_codes, HyundaiSafetyFlags, match_fw_to_car_fuzzy
 from opendbc.car.hyundai.fingerprints import FW_VERSIONS
@@ -69,6 +71,58 @@ class TestHyundaiFingerprint(unittest.TestCase):
         fingerprint[1][RADAR_START_ADDR] = 8
       CP = CarInterface.get_params(CAR.HYUNDAI_SONATA, fingerprint, [], False, False, False)
       assert CP.radarUnavailable != radar
+
+  def test_ccnc(self):
+    # ccNC is handled on the 2026 Kia Carnival with LFA steering (without HDA II), with stock longitudinal only
+    for car_model in CAR:
+      CP = CarInterface.get_params(car_model, gen_empty_fingerprint(), [], True, False, False)
+      ccnc = car_model == CAR.KIA_CARNIVAL_2025
+      assert bool(CP.flags & HyundaiFlags.CCNC) == ccnc
+      assert bool(CP.safetyConfigs[-1].safetyParam & HyundaiSafetyFlags.CANFD_CCNC) == ccnc
+      assert not (ccnc and (CP.openpilotLongitudinalControl or CP.dashcamOnly))
+
+    # with HDA II (LKA steering) it is not supported yet
+    for lka_msg in (0x50, 0x110):
+      fingerprint = gen_empty_fingerprint()
+      fingerprint[CanBus(None, fingerprint).CAM][lka_msg] = 32
+      CP = CarInterface.get_params(CAR.KIA_CARNIVAL_2025, fingerprint, [], True, False, False)
+      assert CP.dashcamOnly
+      assert not CP.flags & HyundaiFlags.CCNC
+      assert not CP.safetyConfigs[-1].safetyParam & HyundaiSafetyFlags.CANFD_CCNC
+
+  def test_ccnc_messages(self):
+    CP = CarInterface.get_params(CAR.KIA_CARNIVAL_2025, gen_empty_fingerprint(), [], False, False, False)
+    CAN = CanBus(CP)
+    CI = CarInterface(CP)
+    CI.update([])
+    packer = CANPacker(DBC[CP.carFingerprint][Bus.pt])
+    parser = CANParser(DBC[CP.carFingerprint][Bus.pt], [("CCNC_0x161", 0), ("CCNC_0x162", 0)], CAN.ECAN)
+    parser_cam = CANParser(DBC[CP.carFingerprint][Bus.pt], [("MDPS", 0)], CAN.CAM)
+
+    for frame in range(10):
+      # the camera sends its HUD at 20 Hz, here with a count skipped
+      first, counter = frame < 5, 7 if frame < 5 else 9
+      msgs = [packer.make_can_msg("MDPS", CAN.ECAN, {"COUNTER": 42, "MDPS_LkaToiActvSta": 1, "MDPS_StrTqSnsrVal": 120})]
+      if frame % 5 == 0:
+        msgs += [packer.make_can_msg("CCNC_0x161", CAN.CAM, {"COUNTER": counter, "SETSPEED_SPEED": 45}),
+                 packer.make_can_msg("CCNC_0x162", CAN.CAM, {"COUNTER": counter, "SPEEDLIMIT": 40})]
+      CI.update([(1, [CanData(*msg) for msg in msgs])])
+      _, sendcan = CI.apply(CarControl(latActive=first).as_reader(), 1)
+      parser.update([(1, sendcan)])
+      parser_cam.update([(1, sendcan)])
+
+      # the camera gets the MDPS status with the torque interface idle, counted on its own
+      mdps = parser_cam.vl["MDPS"]
+      assert (mdps["COUNTER"], mdps["MDPS_LkaToiActvSta"], mdps["MDPS_LkaToiUnblSta"], mdps["MDPS_StrTqSnsrVal"]) == (frame, 0, 1, 120)
+
+      # the HUD is sent at the camera's rate, in place of LFAHDA_CLUSTER
+      addrs = {addr for addr, _, bus in sendcan if bus == CAN.ECAN}
+      assert addrs == ({0x12A, 0x161, 0x162} if frame % 5 == 0 else {0x12A})
+
+      # it keeps the camera's counters and content, with the lane keeping icons following openpilot
+      hud, hud_162 = parser.vl["CCNC_0x161"], parser.vl["CCNC_0x162"]
+      assert (hud["COUNTER"], hud["SETSPEED_SPEED"], hud_162["COUNTER"], hud_162["SPEEDLIMIT"]) == (counter, 45, counter, 40)
+      assert (hud["LKA_ICON"], hud["LFA_ICON"], hud["LANELINE_LEFT"], hud["CENTERLINE"]) == ((4, 2, 6, 1) if first else (3, 0, 0, 0))
 
   def test_alternate_limits(self):
     # Alternate lateral control limits, for high torque cars, verify Panda safety mode flag is set
