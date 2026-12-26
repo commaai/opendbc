@@ -101,6 +101,12 @@ class HyundaiLongitudinalBase(common.LongitudinalAccelSafetyTest):
   def _pcm_status_msg(self, enable):
     raise Exception
 
+  def test_stock_cruise_state_not_checked(self):
+    # the rx hook takes the cruise state from these messages, so they must not be in the RX checks
+    config = self.safety.safety_a.setup.current_safety_config
+    checked = {m.addr for i in range(config.rx_checks_len) for m in config.rx_checks[i].msg}
+    self.assertFalse(checked & {0x421, 0x1a0})  # SCC12, SCC_CONTROL
+
   def test_set_resume_buttons(self):
     """
       SET and RESUME enter controls allowed on their falling edge.
