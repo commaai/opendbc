@@ -338,6 +338,7 @@
 |Toyota|Corolla Hatchback 2019-22|All|[Upstream](#upstream)|
 |Toyota|Corolla Hybrid 2020-22|All|[Upstream](#upstream)|
 |Toyota|Corolla Hybrid (South America only) 2020-23|All|[Upstream](#upstream)|
+|Toyota|GR Yaris (Non-US only) 2020-23|All|[Custom](#secoc-cars-with-recoverable-keys)|
 |Toyota|Highlander 2017-19|All|[Upstream](#upstream)|
 |Toyota|Highlander 2020-23|All|[Upstream](#upstream)|
 |Toyota|Highlander 2025|All|[Not compatible](#can-bus-security)|
