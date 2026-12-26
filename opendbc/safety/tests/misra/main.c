@@ -10,7 +10,7 @@ uint32_t microsecond_timer_get(void) {
 
 // Stands in for the firmware and libsafety, the callers of the safety API
 // declared in declarations.h. Referencing the entry points here keeps
-// misra-c2025-8.7 from asking for them to have internal linkage.
+// rule 8.7 from asking for them to have internal linkage.
 int main(void) {
   SAFETY_UNUSED(safety.heartbeat_engaged);
 

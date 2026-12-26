@@ -21,16 +21,16 @@ mutations = [
 ]
 
 patterns = [
-  ("misra-c2025-10.3", lambda s: s + "\nvoid test(float len) { for (float j = 0; j < len; j++) {;} }\n"),
-  ("misra-c2025-13.3", lambda s: s + "\nvoid test(int tmp) { int tmp2 = tmp++ + 2; if (tmp2) {;}}\n"),
-  ("misra-c2025-13.4", lambda s: s + "\nint test(int x, int y) { return (x=2) && (y=2); }\n"),
-  ("misra-c2025-13.5", lambda s: s + "\nvoid test(int tmp) { if (true && tmp++) {;} }\n"),
-  ("misra-c2025-13.6", lambda s: s + "\nvoid test(int tmp) { if (sizeof(tmp++)) {;} }\n"),
-  ("misra-c2025-14.2", lambda s: s + "\nvoid test(int cnt) { for (cnt=0;;cnt++) {;} }\n"),
-  ("misra-c2025-14.4", lambda s: s + "\nvoid test(int len) { if (len - 8) {;} }\n"),
-  ("misra-c2025-16.4", lambda s: s + "\nvoid test(int temp) {switch (temp) { case 1: ; }}\n"),
-  ("misra-c2025-20.4", lambda s: s + "\n#define auto 1\n"),
-  ("misra-c2025-20.5", lambda s: s + "\n#define TEST 1\n#undef TEST\n"),
+  ("10.3", lambda s: s + "\nvoid test(float len) { for (float j = 0; j < len; j++) {;} }\n"),
+  ("13.3", lambda s: s + "\nvoid test(int tmp) { int tmp2 = tmp++ + 2; if (tmp2) {;}}\n"),
+  ("13.4", lambda s: s + "\nint test(int x, int y) { return (x=2) && (y=2); }\n"),
+  ("13.5", lambda s: s + "\nvoid test(int tmp) { if (true && tmp++) {;} }\n"),
+  ("13.6", lambda s: s + "\nvoid test(int tmp) { if (sizeof(tmp++)) {;} }\n"),
+  ("14.2", lambda s: s + "\nvoid test(int cnt) { for (cnt=0;;cnt++) {;} }\n"),
+  ("14.4", lambda s: s + "\nvoid test(int len) { if (len - 8) {;} }\n"),
+  ("16.4", lambda s: s + "\nvoid test(int temp) {switch (temp) { case 1: ; }}\n"),
+  ("20.4", lambda s: s + "\n#define auto 1\n"),
+  ("20.5", lambda s: s + "\n#define TEST 1\n#undef TEST\n"),
 ]
 
 all_files = glob.glob('opendbc/safety/**', root_dir=ROOT, recursive=True)
@@ -68,4 +68,4 @@ class TestMisraMutation(unittest.TestCase):
           failed = r.returncode != 0
           assert failed == should_fail
           if rule is not None:
-            assert rule in r.stdout, "MISRA test failed but not for the correct violation"
+            assert f"misra-c2025-{rule} " in r.stdout, "MISRA test failed but not for the correct violation"
