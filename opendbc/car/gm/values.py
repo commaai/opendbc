@@ -6,8 +6,6 @@ from opendbc.car.structs import CarParams
 from opendbc.car.docs_definitions import CarDocs, CarFootnote, CarHarness, CarParts, Column
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
 
-Ecu = CarParams.Ecu
-
 
 class CarControllerParams:
   STEER_MAX = 300  # GM limit is 3Nm. Used by carcontroller to generate LKA output
@@ -175,7 +173,7 @@ class CAR(Platforms):
     GMCarSpecs(wheelbase=3.75, steerRatio=16.3, tireStiffnessFactor=1.0),
   )
   CHEVROLET_EQUINOX = GMPlatformConfig(
-    [GMCarDocs("Chevrolet Equinox 2019-22")],
+    [GMCarDocs("Chevrolet Equinox 2019-24")],
     GMCarSpecs(wheelbase=2.72, steerRatio=14.4, centerToFrontRatio=0.4),
   )
   CHEVROLET_TRAILBLAZER = GMPlatformConfig(
@@ -261,6 +259,10 @@ GM_FW_REQUESTS = [
 
 GM_RX_OFFSET = 0x400
 
+FW_REQUESTS_USED_FOR_FINGERPRINTING = [
+  GM_SOFTWARE_MODULE_1_REQUEST
+]
+
 FW_QUERY_CONFIG = FwQueryConfig(
   fw_version_regex=br"[\x00-\xff]+",
   requests=[request for req in GM_FW_REQUESTS for request in [
@@ -269,10 +271,9 @@ FW_QUERY_CONFIG = FwQueryConfig(
       [StdQueries.SHORT_TESTER_PRESENT_RESPONSE, GM_FW_RESPONSE + bytes([req[-1]])],
       rx_offset=GM_RX_OFFSET,
       bus=0,
-      logging=True,
+      logging=req not in FW_REQUESTS_USED_FOR_FINGERPRINTING,
     ),
   ]],
-  extra_ecus=[(Ecu.fwdCamera, 0x24b, None)],
 )
 
 # TODO: detect most of these sets live
