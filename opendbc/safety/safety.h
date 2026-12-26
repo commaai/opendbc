@@ -127,7 +127,7 @@ static int32_t get_addr_check_index(const CANPacket_t *msg, const RxCheck addr_l
     // if multiple msgs are allowed, determine which one is present on the bus
     if (!status->msg_seen) {
       for (uint8_t j = 0U; (j < MAX_ADDR_CHECK_MSGS) && (addr_list[i].msg[j].addr != 0U); j++) {
-        if (msg_matches_len(msg, addr_list[i].msg[j].addr, addr_list[i].msg[j].bus, addr_list[i].msg[j].len)) {
+        if (msg_matches(msg, addr_list[i].msg[j].addr, addr_list[i].msg[j].bus, addr_list[i].msg[j].len)) {
           status->index = j;
           status->msg_seen = true;
           break;
@@ -137,7 +137,7 @@ static int32_t get_addr_check_index(const CANPacket_t *msg, const RxCheck addr_l
 
     if (status->msg_seen) {
       const CanMsgCheck *m = &addr_list[i].msg[status->index];
-      if (msg_matches_len(msg, m->addr, m->bus, m->len)) {
+      if (msg_matches(msg, m->addr, m->bus, m->len)) {
         index = i;
         break;
       }
@@ -164,7 +164,7 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
     const CanMsgCheck *m = &cfg->rx_checks[index].msg[status->index];
     status->last_timestamp = safety_ts;
 
-    // the hooks are set for every check that isn't ignored, see TestSafetyConfigs. A check without its hook fails
+    // the hooks are set for every check that isn't ignored, see TestSafetyConfigs. a check without its hook fails
     // checksum check
     if (m->ignore_checksum) {
       status->valid_checksum = true;
@@ -173,12 +173,12 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
       uint32_t checksum_comp = hooks->compute_checksum(msg);
       status->valid_checksum = checksum_comp == checksum;
     } else {
-      // stays false from set_hooks_copy
+      status->valid_checksum = false;
     }
 
     // counter check
     if (m->ignore_counter) {
-      // stays 0 from set_hooks_copy
+      status->wrong_counters = 0;
     } else if (hooks->get_counter != NULL) {
       uint8_t counter = hooks->get_counter(msg);
       update_counter(status, m, counter);
@@ -192,7 +192,7 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
     } else if (hooks->get_quality_flag_valid != NULL) {
       status->valid_quality_flag = hooks->get_quality_flag_valid(msg);
     } else {
-      // stays false from set_hooks_copy
+      status->valid_quality_flag = false;
     }
   }
   bool valid = is_msg_valid(index);
@@ -229,7 +229,7 @@ static bool rx_hook_copy(const CANPacket_t *msg) {
 static bool tx_msg_safety_check(const CANPacket_t *msg, const CanMsg msg_list[], int32_t len) {
   bool whitelisted = false;
   for (int32_t i = 0; i < len; i++) {
-    if (msg_matches_len(msg, msg_list[i].addr, msg_list[i].bus, msg_list[i].len)) {
+    if (msg_matches(msg, msg_list[i].addr, msg_list[i].bus, msg_list[i].len)) {
       whitelisted = true;
       break;
     }
@@ -239,21 +239,16 @@ static bool tx_msg_safety_check(const CANPacket_t *msg, const CanMsg msg_list[],
 
 static bool tx_hook_copy(const CANPacket_t *msg) {
   bool whitelisted = tx_msg_safety_check(msg, safety_setup.current_safety_config.tx_msgs, safety_setup.current_safety_config.tx_msgs_len);
-  if (safety_setup.current_safety_mode == SAFETY_ELM327) {
+  if ((safety_setup.current_safety_mode == SAFETY_ALLOUTPUT) || (safety_setup.current_safety_mode == SAFETY_ELM327)) {
     whitelisted = true;
   }
-#ifdef ALLOW_DEBUG
-  if (safety_setup.current_safety_mode == SAFETY_ALLOUTPUT) {
-    whitelisted = true;
-  }
-#endif
 
   bool safety_allowed = false;
   if (whitelisted && (safety_setup.current_hooks->tx != NULL)) {
     safety_allowed = safety_setup.current_hooks->tx(msg);
   }
 
-  return !safety.relay_malfunction && safety_allowed;
+  return !safety.relay_malfunction && whitelisted && safety_allowed;
 }
 
 static int32_t get_fwd_bus(int32_t bus_num) {
@@ -387,13 +382,14 @@ static const safety_hook_config safety_hook_registry[] = {
 #endif
 };
 
-// the index of a mode in safety_hook_registry, -1 if there is no such mode
+// index of a safety mode in the registry, -1 if there is no such mode
 static int32_t get_hook_config_index(uint16_t mode) {
   int32_t index = -1;
   int32_t hook_config_count = SAFETY_ARRAY_LEN(safety_hook_registry);
   for (int32_t i = 0; i < hook_config_count; i++) {
     if (safety_hook_registry[i].id == mode) {
       index = i;
+      break;
     }
   }
   return index;
@@ -538,12 +534,12 @@ static int32_t ROUND(float val) {
 }
 
 // add a vehicle speed sample in m/s
-static void UPDATE_VEHICLE_SPEED(float speed) {
-  update_sample(&safety.vehicle_speed, ROUND(speed * VEHICLE_SPEED_FACTOR));
+static void UPDATE_VEHICLE_SPEED(float val_ms) {
+  update_sample(&safety.vehicle_speed, ROUND(val_ms * VEHICLE_SPEED_FACTOR));
 }
 
-static void UPDATE_VEHICLE_SPEED_2(float speed) {
-  update_sample(&safety.vehicle_speed_2, ROUND(speed * VEHICLE_SPEED_FACTOR));
+static void UPDATE_VEHICLE_SPEED_2(float val_ms) {
+  update_sample(&safety.vehicle_speed_2, ROUND(val_ms * VEHICLE_SPEED_FACTOR));
 }
 
 // the only writers of controls_allowed (see test_globals.py)

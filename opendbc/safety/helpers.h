@@ -13,8 +13,8 @@ static int32_t sign_magnitude(uint32_t magnitude, bool negative);
 static int32_t from_offset(uint32_t raw, int32_t offset);
 static void update_sample(struct sample_t *sample, int32_t sample_new);
 static int32_t ROUND(float val);
-static void UPDATE_VEHICLE_SPEED(float speed);
-static void UPDATE_VEHICLE_SPEED_2(float speed);
+static void UPDATE_VEHICLE_SPEED(float val_ms);
+static void UPDATE_VEHICLE_SPEED_2(float val_ms);
 static void enter_controls(void);
 static void exit_controls(void);
 static void pcm_cruise_check(bool cruise_engaged);
@@ -44,11 +44,6 @@ static inline int32_t safety_clamp_int(int32_t x, int32_t low, int32_t high) {
 
 #define SAFETY_UNUSED(x) ((void)(x))
 
-// true if every bit of mask is set
-static inline bool GET_FLAG(uint32_t value, uint32_t mask) {
-  return (value & mask) == mask;
-}
-
 // Update an MSB-first CRC8 with one byte; callers choose the initial value and final XOR.
 static uint8_t crc8_update(uint8_t initial_crc, uint8_t data, uint8_t poly) {
   uint8_t crc = initial_crc ^ data;
@@ -63,18 +58,22 @@ static uint8_t crc8_update(uint8_t initial_crc, uint8_t data, uint8_t poly) {
 }
 
 // Compare address and bus as one key: CANPacket_t has a 29-bit address and 3-bit bus.
-static bool msg_matches(const CANPacket_t *msg, uint32_t addr, uint32_t bus) {
+static bool msg_matches_addr_bus(const CANPacket_t *msg, uint32_t addr, uint32_t bus) {
   uint32_t actual = ((uint32_t)msg->addr << 3) | (uint32_t)msg->bus;
   uint32_t expected = (addr << 3) | bus;
   return actual == expected;
 }
 
 // Compare address, bus, and decoded byte length as one key.
-static bool msg_matches_len(const CANPacket_t *msg, uint32_t addr, uint32_t bus, uint32_t len) {
+static bool msg_matches_addr_bus_len(const CANPacket_t *msg, uint32_t addr, uint32_t bus, uint32_t len) {
   uint64_t actual = ((uint64_t)msg->addr << 10) | ((uint64_t)msg->bus << 7) | (uint64_t)dlc_to_len[msg->data_len_code];
   uint64_t expected = ((uint64_t)addr << 10) | ((uint64_t)bus << 7) | (uint64_t)len;
   return actual == expected;
 }
+
+// the trailing 0 keeps the "..." of MSG_MATCHES_SELECT non-empty, as ISO C11 requires
+#define MSG_MATCHES_SELECT(_msg, _addr, _bus, _len, NAME, ...) (NAME)
+#define msg_matches(...) MSG_MATCHES_SELECT(__VA_ARGS__, msg_matches_addr_bus_len, msg_matches_addr_bus, 0)(__VA_ARGS__)
 
 // compute the time elapsed (in microseconds) from 2 counter samples
 // case where ts < ts_last is ok: overflow is properly re-casted into uint32_t

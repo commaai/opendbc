@@ -44,6 +44,8 @@
 #define SAFETY_MG 38U
 #endif
 
+#define GET_FLAG(value, mask) (((value) & (mask)) == (mask))
+
 // length of an RX check array; fails to compile if it has more checks than rx_status can track:
 // the array size is then negative ("size of unnamed array is negative"), which every compiler must diagnose
 #define RX_CHECKS_LEN(rx) (((int32_t)sizeof((rx)) / (int32_t)sizeof((rx)[0])) + \
@@ -51,7 +53,7 @@
 #define BUILD_SAFETY_CFG(rx, tx) ((safety_config){(rx), RX_CHECKS_LEN(rx), \
                                                   (tx), SAFETY_ARRAY_LEN(tx), \
                                                   false})
-// SET_RX_CHECKS and SET_TX_MSGS fill in a config together, SET_RX_CHECKS also resets disable_forwarding
+// a config gets both, SET_RX_CHECKS also clears disable_forwarding
 #define SET_RX_CHECKS(rx, config) \
   do { \
     (config).rx_checks = (rx); \
@@ -384,11 +386,11 @@ typedef struct {
 
   bool volkswagen_longitudinal;
   bool volkswagen_meb_alt_crc;
-} SafetyModeSetup;
+} SafetySetup;
 
 typedef struct {
   SafetyState state;
-  SafetyModeSetup setup;
+  SafetySetup setup;
 } SafetyCopy;
 
 extern SafetyCopy safety_a;
