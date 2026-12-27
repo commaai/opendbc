@@ -72,3 +72,13 @@ class TestSubaruAngleControl(unittest.TestCase):
       (2, 189, True, True),
     )):
       self.assertEqual(steer_req, self._steer(v_ego, angle, 0, lat_active)[0], f"message {i}")
+
+  def test_low_speed_filter(self):
+    for v_ego, expected in ((5, 0.3 / 16), (10, 0.3 / 6), (20, 0.3)):
+      for lat_active in (False, True):
+        self._steer(v_ego, 0, 0, lat_active)
+      self.assertAlmostEqual(expected, self._steer(v_ego, 0, 0.3)[1], places=4)
+
+    # turn back right away when the desired angle flips
+    angles = [self._steer(5, 0, desired)[1] for desired in [190] * 20 + [-190]]
+    self.assertLess(angles[-1], angles[-2])
