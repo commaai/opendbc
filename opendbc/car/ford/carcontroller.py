@@ -146,19 +146,21 @@ class CarController(CarControllerBase):
       if self.CP.carFingerprint in FORD_EV_CARS:
         # Ford EVs deliver smooth motor regen through ~-0.45 m/s^2; keep hydraulic precharge/brakes
         # disengaged across the regen band and blend friction braking only below -0.42/-0.50 m/s^2
-        # or while holding a standstill stop.
+        # or while holding a standstill stop. Use min(accel, accel_pitch_compensated) so braking on an
+        # uphill grade still asserts hydraulic brakes when raw deceleration exceeds the regen band.
         standstill_hold = stopping and (CS.out.standstill or CS.out.vEgo < 0.3)
         ev_mid_stop_hold = stopping and self.brake_request
+        ev_decel_ref = min(accel, accel_pitch_compensated)
         if not CC.longActive:
           self.precharge_request = False
           self.brake_request = False
-        elif not standstill_hold and not ev_mid_stop_hold and accel_pitch_compensated > -0.15:
+        elif not standstill_hold and not ev_mid_stop_hold and ev_decel_ref > -0.15:
           self.precharge_request = False
           self.brake_request = False
         else:
-          if standstill_hold or accel_pitch_compensated < -0.42:
+          if standstill_hold or ev_decel_ref < -0.42:
             self.precharge_request = True
-          if standstill_hold or accel_pitch_compensated < -0.50:
+          if standstill_hold or ev_decel_ref < -0.50:
             self.brake_request = True
         if standstill_hold:
           gas = CarControllerParams.INACTIVE_GAS

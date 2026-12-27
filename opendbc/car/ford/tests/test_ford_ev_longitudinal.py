@@ -82,6 +82,30 @@ class TestFordEVLongitudinal(unittest.TestCase):
       self.assertEqual(parser.vl["ACCDATA"]["AccBrkDecel_B_Rq"], 1)
       self.assertEqual(parser.vl["ACCDATA"]["AccStopStat_B_Rq"], 1)
 
+  def test_ev_uphill_stop_asserts_hydraulic_brakes(self):
+    for candidate in sorted(FORD_EV_CARS):
+      fp = gen_empty_fingerprint()
+      fp[0][0x5A] = 8
+      fp[2].update({0x3D6: 8, 0x186: 8})
+      cp = CarInterface.get_params(candidate, fp, [], True, False, False)
+      state = CarState(cp)
+      state.update(state.get_can_parsers(cp))
+      controller = CarController(DBC[candidate], cp)
+      parser = CANParser(DBC[candidate][Bus.pt], [("ACCDATA", 50)], controller.CAN.main)
+
+      # Braking at -0.70 m/s^2 on an uphill grade (+0.07 rad => +0.69 m/s^2 pitch term):
+      # accel_pitch_compensated is ~-0.01, but raw accel is below -0.50 so hydraulic brakes must engage.
+      controller.frame = 0
+      controller.accel = -0.70
+      cc = structs.CarControl(longActive=True, orientationNED=[0., 0.07, 0.])
+      cc.actuators.accel = -0.70
+      cc.actuators.longControlState = "pid"
+      state.out = structs.CarState(canValid=True, vEgo=6.7, vEgoRaw=6.7).as_reader()
+      _, msgs = controller.update(cc.as_reader(), state, 20_000_000)
+      parser.update([(20_000_000, [m for m in msgs if m[0] == 0x186])])
+      self.assertEqual(parser.vl["ACCDATA"]["AccBrkPrchg_B_Rq"], 1)
+      self.assertEqual(parser.vl["ACCDATA"]["AccBrkDecel_B_Rq"], 1)
+
 
 if __name__ == "__main__":
   unittest.main()
