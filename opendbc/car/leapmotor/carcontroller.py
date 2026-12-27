@@ -20,7 +20,6 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.apply_angle_last = 0.
-    self.apply_angle_prev = 0.
     self.lat_active = False
     self.VM = VehicleModel(get_safety_CP())
     self.camera_timestamp = 0
@@ -54,11 +53,7 @@ class CarController(CarControllerBase):
       target = angle
       self.torque_limit = 0.
 
-    # A single lost frame must not put the next request two steps ahead of panda.
-    for reference in (self.apply_angle_last, self.apply_angle_prev):
-      target = apply_steer_angle_limits_vm(target, reference, speed, angle, lat_active, CarControllerParams, self.VM)
-    self.apply_angle_prev = self.apply_angle_last if lat_active else target
-    self.apply_angle_last = target
+    self.apply_angle_last = apply_steer_angle_limits_vm(target, self.apply_angle_last, speed, angle, lat_active, CarControllerParams, self.VM)
     self.lat_active = lat_active
     self.eps_active_last = CS.eps_active
     self.torque_limit = min(self.torque_limit + CarControllerParams.TORQUE_DELTA_UP, CarControllerParams.TORQUE_MAX) if lat_active else 0.

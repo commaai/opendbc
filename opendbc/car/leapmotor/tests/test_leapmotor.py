@@ -196,8 +196,8 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertEqual(send(eps_active=False), (0., 0.10))
     self.assertEqual(send(eps_active=False), (0., 0.10))
     self.assertEqual(send(), (5., 0.20))
-    self.assertEqual(send(), (5., 0.30))  # still within 5 degrees if the previous frame was lost
-    self.assertEqual(send(), (10., 0.40))
+    self.assertEqual(send(), (10., 0.30))
+    self.assertEqual(send(), (15., 0.40))
     for i in range(5, 25):
       self.assertAlmostEqual(send()[1], min(i * 0.10, 2.30))
     self.assertEqual(send(eps_active=False, angle=2.), (2., 0.))
