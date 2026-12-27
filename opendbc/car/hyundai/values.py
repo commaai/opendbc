@@ -290,7 +290,7 @@ class CAR(Platforms):
   )
   HYUNDAI_NEXO_1ST_GEN = HyundaiPlatformConfig(
     [HyundaiCarDocs("Hyundai Nexo 2021", "All", car_parts=CarParts.common([CarHarness.hyundai_h]))],
-    CarSpecs(wheelbase=2.79, steerRatio=14.19),  # https://www.hyundainews.com/assets/documents/original/42768-2021NEXOProductGuideSpecs.pdf
+    CarSpecs(wheelbase=2.79, steerRatio=14.19 * 1.15),  # 15% higher at the center, https://www.hyundainews.com/assets/documents/original/42768-2021NEXOProductGuideSpecs.pdf
     flags=HyundaiFlags.FCEV,
   )
   HYUNDAI_SANTA_FE = HyundaiPlatformConfig(
