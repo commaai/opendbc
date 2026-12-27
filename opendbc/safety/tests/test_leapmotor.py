@@ -316,11 +316,26 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         self.assertEqual(allowed if active else upper == 0, self._tx(msg), (active, upper, lower, mode))
 
   def test_camera_passthrough(self):
+    self.safety.set_controls_allowed(True)
+    # Before camera RX only the inactive startup message may pass.
+    startup = {"addc_acc_target_acc": 0, "addc_acc_target_acc_vd": 1, "addc_vehicle_speed_ctl_vd": 1,
+               "addc_acc_vehicle_direct_ctl_vd": 1, "addc_aeb_target_dec": 0, "addc_ess_tq": 0, "addc_lka_steering_wheel_angle": 0}
+    self.assertTrue(self._tx(self.packer.make_can_msg_safety("ADDC_83", 0, startup)))
+    for change in ({"addc_acc_target_acc": 1}, {"addc_acc_target_acc_vd": 0}, {"fsc_lateral_control_mode": 1, "addc_ang_ctrl_trq_lowr_lim": 0},
+                   {"addc_lka_steer_wheel_ang_req": 1, "fsc_lateral_control_mode": 1, "addc_ang_ctrl_trq_lowr_lim": 0}):
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("ADDC_83", 0, {**startup, **change})))
     self.safety.set_controls_allowed(False)
     self._camera_msg(addc_acc_target_acc=-4.5)
     msg = self._command()
     self.assertTrue(self._tx(msg))
     self.assertFalse(self._tx(msg))
+    second = self.packer.make_can_msg_safety("ADDC_83", 0, {**self.camera, "COUNTER": 7})
+    self.safety.set_timer(10000)
+    self.assertTrue(self._tx(second))
+    self.assertFalse(self._tx(second))
+    self._camera_msg()
+    self.safety.set_timer(50000)
+    self.assertFalse(self._tx(second))
     self.assertFalse(self._tx(self._command(addc_acc_target_acc=0)))
     self._camera_msg(addc_acc_target_acc=0)
     self.assertFalse(self._tx(msg))

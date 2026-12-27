@@ -298,32 +298,18 @@ class TestCarModelBase(unittest.TestCase):
       # Some archived MLB routes record alpha longitudinal, which current MLB safety does not support.
       controller_params = self.CarInterface.get_params(self.platform, self.fingerprint, self.CP.carFw, False, False, docs=False)
 
-    def run_controller(car_control, replay=False):
+    def test_car_controller(car_control):
+      now_nanos = 0
       msgs_sent = 0
       CI = self.CarInterface(controller_params)
-      for frame in range(round(10.0 / DT_CTRL)):
-        if replay:
-          can = self.can_msgs[frame]
-          now_nanos = can[0]
-          for msg in can[1]:
-            if msg.src < 64:
-              self.assertTrue(self.safety.safety_rx_hook(libsafety_py.make_CANPacket(msg.address, msg.src % 4, msg.dat)))
-          CI.update([can])
-        else:
-          now_nanos = frame * int(DT_CTRL * 1e9)
-          CI.update([])
+      for _ in range(round(10.0 / DT_CTRL)):
+        CI.update([])
         _, sendcan = CI.apply(car_control, now_nanos)
+        now_nanos += int(DT_CTRL * 1e9)
         msgs_sent += len(sendcan)
         for addr, dat, bus in sendcan:
           packet = libsafety_py.make_CANPacket(addr, bus % 4, dat)
           self.assertTrue(self.safety.safety_tx_hook(packet), (addr, dat, bus))
-      return msgs_sent
-
-    def test_car_controller(car_control):
-      msgs_sent = run_controller(car_control)
-      if not msgs_sent:
-        # Some controllers only transmit in response to incoming frames.
-        msgs_sent = run_controller(car_control, replay=True)
       self.assertGreater(msgs_sent, 50)
 
     test_car_controller(structs.CarControl().as_reader())

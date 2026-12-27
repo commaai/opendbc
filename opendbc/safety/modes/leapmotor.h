@@ -109,7 +109,9 @@ static void leapmotor_rx_hook(const CANPacket_t *msg) {
     for (uint8_t i = 0U; i < 32U; i++) {
       safety.leapmotor_camera[i] = msg->data[i];
     }
-    safety.leapmotor_camera_pending = true;
+    safety.leapmotor_camera_seen = true;
+    safety.leapmotor_camera_ts = safety_ts;
+    safety.leapmotor_camera_tx_count = 0U;
   }
 }
 
@@ -131,16 +133,24 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
 
   if (msg->addr == LEAPMOTOR_ADAS_LKA) {
     // Only the camera may request AEB. Never compete with a forwarded emergency frame.
-    if (!safety.leapmotor_camera_pending || safety.leapmotor_stock_aeb || leapmotor_aeb_active(msg)) {
+    if (safety.leapmotor_stock_aeb || leapmotor_aeb_active(msg)) {
       tx = false;
     }
     int desired_angle = LEAPMOTOR_ANGLE_CENTER - (int)GET_BYTES_LE(msg, 13, 2);
     bool steer_req = GET_BIT(msg, 99U);
-    // Only the checksum, acceleration and steering commands may differ from the latest camera frame.
-    static const uint8_t editable[32] = {[4] = 0xFFU, [12] = 8U, [13] = 0xFFU, [14] = 0xFFU, [16] = 0xFFU, [17] = 0x7FU};
+    // The two 50 Hz senders can drift across a control tick. Allow one reuse, never beyond two periods.
+    if (safety.leapmotor_camera_seen) {
+      uint32_t age = safety_get_ts_elapsed(safety_ts, safety.leapmotor_camera_ts);
+      uint8_t max_tx = (age < 10000U) ? 1U : 2U;
+      if ((age >= 40000U) || (safety.leapmotor_camera_tx_count >= max_tx)) {
+        tx = false;
+      }
+    }
+
+    // Preserve the camera's ACC and warning fields. The sender owns the counter and steering.
+    static const uint8_t editable[32] = {[1] = 0x0FU, [4] = 0xFFU, [12] = 8U, [13] = 0xFFU, [14] = 0xFFU, [16] = 0xFFU, [17] = 0x7FU};
     for (uint8_t i = 1U; i < 32U; i++) {
-      uint8_t mask = (!steer_req && ((i == 16U) || (i == 17U))) ? 0xFFU : (0xFFU ^ editable[i]);
-      if (((msg->data[i] ^ safety.leapmotor_camera[i]) & mask) != 0U) {
+      if (((msg->data[i] ^ safety.leapmotor_camera[i]) & (0xFFU ^ editable[i])) != 0U) {
         tx = false;
       }
     }
@@ -154,7 +164,11 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
     // The signed torque limits must be symmetric around zero.
     uint32_t upper = msg->data[16] >> 1;
     uint32_t lower = msg->data[17] & 0x7FU;
-    if (steer_req && (!GET_BIT(msg, 128U) || (upper > LEAPMOTOR_MAX_TORQUE_STEPS) || ((upper + lower) != LEAPMOTOR_ZERO_LOWER_LIMIT))) {
+    bool angle_mode = GET_BIT(msg, 128U);
+    bool active_limits = safety.leapmotor_camera_seen && angle_mode && (upper <= LEAPMOTOR_MAX_TORQUE_STEPS) && ((upper + lower) == LEAPMOTOR_ZERO_LOWER_LIMIT);
+    bool stock_mode = (safety.leapmotor_camera[16] & 1U) != 0U;
+    bool inactive_limits = (angle_mode == stock_mode) && (upper == 0U) && (lower == (angle_mode ? LEAPMOTOR_ZERO_LOWER_LIMIT : 0U));
+    if (steer_req ? !active_limits : !inactive_limits) {
       tx = false;
     }
 
@@ -164,7 +178,9 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
     // A rejected command must not advance the angle used by the next rate check.
     if (tx) {
       tx = !steer_angle_cmd_checks_vm(desired_angle, steer_req, LEAPMOTOR_STEERING_LIMITS, LEAPMOTOR_STEERING_PARAMS);
-      safety.leapmotor_camera_pending = !tx;
+      if (tx && safety.leapmotor_camera_seen) {
+        safety.leapmotor_camera_tx_count++;
+      }
     }
   }
 
@@ -193,6 +209,13 @@ static bool leapmotor_fwd_hook(int bus_num, int addr) {
 
 static safety_config leapmotor_init(uint16_t param) {
   safety_setup.leapmotor_longitudinal = GET_FLAG(param, LEAPMOTOR_FLAG_LONGITUDINAL_CONTROL);
+
+  // Until the first valid camera message, only allow the B10 startup state.
+  safety.leapmotor_camera[4] = LEAPMOTOR_ACCEL_ZERO;
+  safety.leapmotor_camera[5] = 0x11U;  // acceleration and set speed invalid
+  safety.leapmotor_camera[7] = 0x10U;  // direction invalid
+  safety.leapmotor_camera[9] = 0x7DU;  // zero AEB deceleration
+  safety.leapmotor_camera[19] = 0x7DU;  // zero ESS torque
 
   static const CanMsg LEAPMOTOR_TX_MSGS[] = {
     {LEAPMOTOR_ADAS_LKA, LEAPMOTOR_MAIN_BUS, 32, .check_relay = true, .disable_static_blocking = true},  // selective AEB forwarding

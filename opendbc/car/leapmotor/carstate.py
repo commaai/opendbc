@@ -1,4 +1,4 @@
-from opendbc.car import Bus, DT_CTRL, structs
+from opendbc.car import Bus, structs
 from opendbc.can.parser import CANParser
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
@@ -9,14 +9,36 @@ GearShifter = structs.CarState.GearShifter
 GEARS = {0: GearShifter.park, 1: GearShifter.reverse, 2: GearShifter.neutral, 3: GearShifter.drive}
 
 
+def get_adas_values(camera: dict) -> dict:
+  # Stock ACC and warnings share ADDC_83 with our steering command.
+  return {s: camera[s] for s in (
+    "addc_acc_fun_type", "addc_acc_mode", "addc_driveoff_request", "addc_dec_to_stop", "addc_acc_available",
+    "fsc_iacc_speed_change_request", "addc_acc_target_acc", "addc_acc_target_acc_vd", "addc_acc_recording_pulse",
+    "addc_vehicle_speed_ctl_vd", "addc_vehicle_speed_ctl", "addc_acc_epb_req", "addc_acc_vehicle_direct_ctl",
+    "addc_acc_vehicle_direct_ctl_vd", "addc_acc_hold_sts", "addc_acc_avh_req", "addc_acc_vlc_ctl_req", "addc_acc_ovrd_sts",
+    "addc_ab_alevel", "addc_ab_aavailable", "addc_aw_blevel", "addc_aw_bavailable", "addc_esp_prefill",
+    "addc_aeb_mode", "addc_aeb_available", "addc_aeb_target_dec", "addc_aeb_de_mode", "addc_laeb_mode", "addc_raeb_mode",
+    "addc_fctb_mode", "addc_rctb_mode", "addc_rctb_available", "addc_raeb_available", "addc_meb_available", "addc_target_decel",
+    "addc_lk_amode", "fsc_lka_warning_type", "fsc_lka_escape_level", "fsc_lka_recording_pulse", "addc_ldw_req",
+    "fsc_lateral_control_mode", "addc_lka_dil_mode",
+  )}
+
+
 class CarState(CarStateBase):
   def __init__(self, CP):
     super().__init__(CP)
     self.steering_angle_last = 0.0
     self.steering_timestamp = 0
     self.camera_timestamp = 0
-    self.adas_lka: dict | None = None
+    self.camera_counter = 0
+    # Before the first camera frame, use the B10's inactive startup values.
+    self.adas_lka = {
+      "addc_acc_target_acc": 0, "addc_acc_target_acc_vd": 1, "addc_vehicle_speed_ctl_vd": 1,
+      "addc_acc_vehicle_direct_ctl_vd": 1, "addc_aeb_target_dec": 0, "fsc_lateral_control_mode": 0,
+    }
+    self.camera_aeb = False
     self.steer_loopback: dict | None = None
+    self.steer_loopback_timestamp = 0
     self.lateral_available_seen = False
     self.steering_pressed = False
     self.driver_override_frames = 0
@@ -80,7 +102,10 @@ class CarState(CarStateBase):
     self.powertrain_state = dict(powertrain) if cp.ts_nanos['VCU_B7']['COUNTER'] > 0 else None
     camera = cp_cam.vl['ADDC_83']
     self.camera_timestamp = cp_cam.ts_nanos['ADDC_83']['COUNTER']
-    self.adas_lka = dict(camera) if self.camera_timestamp else None
+    if self.camera_timestamp:
+      self.camera_counter = int(camera["COUNTER"])
+      self.adas_lka = get_adas_values(camera)
+    self.camera_aeb = leapmotorcan.stock_aeb(camera)
     ret.accFaulted = camera['addc_acc_mode'] == 7
     ret.cruiseState.enabled = bool(powertrain['vcu_acc_active_sts'])
     # Engaged ACC stays available through a camera accelerator override to avoid wrongCarMode.
@@ -90,14 +115,12 @@ class CarState(CarStateBase):
     ret.cruiseState.speed = ret.cruiseState.speedCluster / 1.038
     ret.cruiseState.standstill = ret.cruiseState.enabled and ret.standstill and not leapmotorcan.driveoff_allowed(camera)
     brakes = cp.vl['IBC_185']
-    ret.stockAeb = leapmotorcan.stock_aeb(camera) or bool(brakes['ibc_aeb_active'] or brakes['ibc_low_aeb_active'])
+    ret.stockAeb = self.camera_aeb or bool(brakes['ibc_aeb_active'] or brakes['ibc_low_aeb_active'])
     ret.stockFcw = bool(cp_cam.vl['ROAD_SIGNS']['FCW'])
 
-    # Allow one missed transmission before requiring a new steering reference.
     loopback = can_parsers[Bus.loopback]
-    ts = loopback.ts_nanos['ADDC_83']['COUNTER']
-    recent = self.camera_timestamp - ts <= 2 * CarControllerParams.STEER_STEP * DT_CTRL * 1e9
-    self.steer_loopback = loopback.vl['ADDC_83'] if ts and recent else None
+    self.steer_loopback_timestamp = loopback.ts_nanos['ADDC_83']['COUNTER']
+    self.steer_loopback = loopback.vl['ADDC_83'] if self.steer_loopback_timestamp else None
 
     return ret
 
@@ -106,6 +129,6 @@ class CarState(CarStateBase):
     dbc = DBC[CP.carFingerprint][Bus.pt]
     return {
       Bus.pt: CANParser(dbc, [("BSD_LEFT", float('nan')), ("BSD_RIGHT", float('nan'))], 0),
-      Bus.cam: CANParser(dbc, [], 2),
+      Bus.cam: CANParser(dbc, [("ADDC_83", 50)], 2),
       Bus.loopback: CANParser(dbc, [("ADDC_83", float('nan'))], 128),
     }

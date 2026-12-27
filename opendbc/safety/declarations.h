@@ -331,7 +331,9 @@ typedef struct {
 
   uint8_t leapmotor_camera[32];
   uint8_t leapmotor_vcu[32];
-  bool leapmotor_camera_pending;
+  uint32_t leapmotor_camera_ts;
+  bool leapmotor_camera_seen;
+  uint8_t leapmotor_camera_tx_count;
   bool leapmotor_vcu_pending;
   bool leapmotor_stock_aeb;
 

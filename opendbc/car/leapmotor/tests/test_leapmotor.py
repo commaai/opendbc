@@ -6,7 +6,7 @@ from opendbc.can.dbc import DBC
 from opendbc.car import Bus, structs
 from opendbc.car.leapmotor import leapmotorcan
 from opendbc.car.leapmotor.carcontroller import CarController, get_safety_CP
-from opendbc.car.leapmotor.carstate import CarState
+from opendbc.car.leapmotor.carstate import CarState, get_adas_values
 from opendbc.car.leapmotor.leapmotorcan import leapmotor_checksum
 from opendbc.car.leapmotor.values import DBC as LEAPMOTOR_DBC, CarControllerParams
 
@@ -132,7 +132,7 @@ class TestLeapmotorCan(unittest.TestCase):
       self.assertAlmostEqual(ret.cruiseState.speedCluster * 3.6, set_speed, places=4)
       self.assertAlmostEqual(ret.cruiseState.speed * 3.6, wheel_speed, places=1)
 
-  def test_rebuild_changes_only_steering(self):
+  def test_steering_preserves_stock_fields(self):
     for kind, frames in REAL_ADAS_LKA.items():
       for hexdata in frames:
         dat = bytes.fromhex(hexdata)
@@ -141,9 +141,10 @@ class TestLeapmotorCan(unittest.TestCase):
         for lat_active, angle in ((False, camera["addc_lka_steering_wheel_angle"]), (True, -123.46), (True, 456.78)):
           with self.subTest(kind=kind, lat_active=lat_active, angle=angle):
             packer = CANPacker("leapmotor_b10")
-            addr, out, bus = leapmotorcan.create_steering_control(packer, camera, angle, lat_active, torque_limit=1.5)
+            idx = (dat[1] + 5) % 16
+            addr, out, bus = leapmotorcan.create_steering_control(packer, get_adas_values(camera), angle, lat_active, 1.5, None, idx)
             self.assertEqual((addr, bus), (0x83, 0))
-            self.assertEqual(out[1], dat[1])
+            self.assertEqual(out[1], idx)
             self.assertEqual(out[0], leapmotor_checksum(0x83, None, bytearray(out)))
             for i in range(2, len(dat)):
               if i not in STEERING_BYTES:
@@ -152,7 +153,7 @@ class TestLeapmotorCan(unittest.TestCase):
             self.assertAlmostEqual(got["addc_lka_steering_wheel_angle"], angle, delta=0.011)
             self.assertEqual(got["addc_lka_steer_wheel_ang_req"], int(lat_active))
             for sig, sign in (("addc_ang_ctrl_trq_uppr_lim", 1), ("addc_ang_ctrl_trq_lowr_lim", -1)):
-              self.assertAlmostEqual(got[sig], sign * 1.5 if lat_active else camera[sig])
+              self.assertAlmostEqual(got[sig], sign * 1.5 if lat_active else 0.)
             self.assertEqual(out[12] & ~8, dat[12] & ~8)
             self.assertEqual(out[17] & 128, dat[17] & 128)
 
@@ -173,13 +174,19 @@ class TestLeapmotorCan(unittest.TestCase):
     cc.actuators.steeringAngleDeg = 30.
     packer = CANPacker("leapmotor_b10")
 
-    def send(returned=True, override=False, aeb=False):
-      t = cs.camera_timestamp + 20_000_000
-      camera = packer.make_can_msg("ADDC_83", 2, {"addc_aeb_dec_ctrl": aeb, "addc_ang_ctrl_trq_lowr_lim": 0})
-      parsers[Bus.cam].update([(t, [camera])])
+    def send(returned=True, override=False, aeb=False, receive=True, brake=False, delayed=False):
+      t = (controller.frame + 2) * 10_000_000
+      if receive:
+        camera = packer.make_can_msg("ADDC_83", 2, {"addc_aeb_dec_ctrl": aeb, "fsc_lateral_control_mode": 1, "addc_ang_ctrl_trq_lowr_lim": 0})
+        parsers[Bus.cam].update([(t, [camera])])
       cs.out = cs.update(parsers)
       cs.driver_override = override
+      cs.out.brakePressed = brake
       _, frames = controller.update(cc.as_reader(), cs, t)
+      if delayed:
+        self.assertEqual(frames, [])
+        t += 10_000_000  # one tick later after a missed echo
+        _, frames = controller.update(cc.as_reader(), cs, t)
       self.assertEqual(controller.update(cc.as_reader(), cs, t + 10_000_000)[1], [])
       if not frames:
         return None
@@ -194,20 +201,23 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertEqual(send(), (5., 0.10))
     self.assertEqual(send(returned=False), (10., 0.20))
     cc.actuators.steeringAngleDeg = -30.
-    self.assertEqual(send(), (10., 0.20))  # even if 10 degrees was transmitted, avoid a double step on reversal
+    self.assertEqual(send(delayed=True), (10., 0.20))  # even if 10 degrees was transmitted, avoid a double step on reversal
     cc.actuators.steeringAngleDeg = 30.
     self.assertEqual(send(), (15., 0.30))
     send(returned=False)
-    send(returned=False)
+    send(returned=False, delayed=True)
     self.assertEqual(send(), (0., 0.))
     for i in range(1, 25):
       self.assertAlmostEqual(send()[1], min(i * 0.10, 2.30))
     self.assertEqual(send(override=True, returned=False), (0., 0.))
-    self.assertEqual(send(), (0., 0.))  # previous active command predates the override
+    self.assertEqual(send(delayed=True), (0., 0.))  # previous active command predates the override
     self.assertEqual(send(), (5., 0.10))
     self.assertIsNone(send(aeb=True))
     self.assertEqual(send(), (0., 0.))
     self.assertEqual(send()[1], 0.10)
+    self.assertEqual(send(receive=False)[1], 0.20)
+    self.assertIsNone(send(receive=False))  # stop after two missed camera periods
+    self.assertEqual(send(brake=True), (0., 0.))
 
   def test_nudge_and_override(self):
     # Recorded B10 inputs in opposite directions, both with steering mode feedback set.
@@ -233,9 +243,10 @@ class TestLeapmotorCan(unittest.TestCase):
       controller = CarController(DBC_NAMES, get_safety_CP())
       CC = structs.CarControl(latActive=True)
       CC.actuators.steeringAngleDeg = wanted
-      CS = SimpleNamespace(driver_override=False, adas_lka=self.unpack(bytes.fromhex(REAL_ADAS_LKA["off"][0])), camera_timestamp=1, powertrain_state=None,
+      CS = SimpleNamespace(driver_override=False, adas_lka=self.unpack(bytes.fromhex(REAL_ADAS_LKA["off"][0])), camera_timestamp=1,
+                           camera_aeb=False, camera_counter=0, steer_loopback_timestamp=1,
                            out=structs.CarState(steeringAngleDeg=wheel, vEgoRaw=kph / 3.6))
-      CS.steer_loopback = {"addc_lka_steering_wheel_angle": wheel, "addc_lka_steer_wheel_ang_req": 0}
+      CS.steer_loopback = {"COUNTER": 15, "addc_lka_steering_wheel_angle": wheel, "addc_lka_steer_wheel_ang_req": 0}
       controller.update(CC.as_reader(), CS, 0)
       return controller.lat_active_last
 
@@ -249,8 +260,8 @@ class TestLeapmotorCan(unittest.TestCase):
       dat = bytes.fromhex(hexdata)
       camera = self.unpack(dat)
       for accel in (-3.5, -0.75, 0.0, 1.2):
-        _, out, _ = leapmotorcan.create_steering_control(CANPacker("leapmotor_b10"), camera, camera["addc_lka_steering_wheel_angle"], False,
-                                                         accel=accel)
+        _, out, _ = leapmotorcan.create_steering_control(CANPacker("leapmotor_b10"), get_adas_values(camera),
+                                                         camera["addc_lka_steering_wheel_angle"], False, 0., accel, 1)
         got = self.unpack(bytes(out))
         self.assertAlmostEqual(got["addc_acc_target_acc"], accel, delta=0.026)
         for i in range(2, len(dat)):
@@ -308,8 +319,8 @@ class TestLeapmotorCan(unittest.TestCase):
         self.assertEqual(leapmotorcan.stock_aeb({**camera, mode: value}), value in (2, 3, 4))
     for signal in ("addc_aeb_dec_ctrl", "addc_aebl_vehiclehold", "fsc_aeb_eba_req", "addc_rctb_dec_req", "addc_raeb_dec_req", "addc_meb_dec_req"):
       active = {**camera, signal: 1}
-      self.assertIsNone(controller.long_accel(cc, active, False))
-      cs = SimpleNamespace(adas_lka=active, camera_timestamp=1, driver_override=False, steer_loopback=None, out=structs.CarState())
+      cs = SimpleNamespace(adas_lka=active, camera_timestamp=1, camera_aeb=leapmotorcan.stock_aeb(active),
+                           driver_override=False, steer_loopback=None, out=structs.CarState())
       _, frames = CarController(DBC_NAMES, cp).update(cc.as_reader(), cs, 0)
       self.assertEqual(frames, [])
 

@@ -71,18 +71,20 @@ def stock_aeb(camera: dict) -> bool:
                                           "addc_rctb_dec_req", "addc_raeb_dec_req", "addc_meb_dec_req")))
 
 
-def create_steering_control(packer, camera_lka: dict, apply_angle: float, lat_active: bool, torque_limit: float = 0.,
-                            accel: float | None = None):
-  # Preserve the camera counter across panda handoffs to and from stock emergency braking.
-  values = {k: v for k, v in camera_lka.items() if k != "CHECKSUM"}
-  if accel is not None:
-    values["addc_acc_target_acc"] = accel
-  values["addc_lka_steering_wheel_angle"] = apply_angle
-  values["addc_lka_steer_wheel_ang_req"] = 1 if lat_active else 0
-  if lat_active:
-    values["fsc_lateral_control_mode"] = 1
-    values["addc_ang_ctrl_trq_uppr_lim"] = torque_limit
-    values["addc_ang_ctrl_trq_lowr_lim"] = -torque_limit
+def create_steering_control(packer, camera: dict, apply_angle: float, lat_active: bool, torque_limit: float,
+                            accel: float | None, counter: int):
+  values = {
+    **camera,
+    "COUNTER": counter,
+    "addc_acc_target_acc": camera["addc_acc_target_acc"] if accel is None else accel,
+    "addc_ess_tq": 0,
+    "addc_lka_steering_wheel_angle": apply_angle,
+    "addc_lka_steer_wheel_ang_req": lat_active,
+    "fsc_lateral_control_mode": lat_active or camera["fsc_lateral_control_mode"],
+  }
+  if values["fsc_lateral_control_mode"]:
+    values["addc_ang_ctrl_trq_uppr_lim"] = torque_limit if lat_active else 0
+    values["addc_ang_ctrl_trq_lowr_lim"] = -torque_limit if lat_active else 0
   return packer.make_can_msg("ADDC_83", 0, values)
 
 

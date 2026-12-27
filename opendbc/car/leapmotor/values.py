@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from enum import IntFlag
 
-from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms, uds
+from opendbc.car import Bus, DT_CTRL, CarSpecs, DbcDict, PlatformConfig, Platforms, uds
 from opendbc.car.docs_definitions import CarDocs, CarHarness, CarParts
 from opendbc.car.lateral import AngleSteeringLimitsVM
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, p16
@@ -12,6 +12,8 @@ Ecu = CarParams.Ecu
 
 class CarControllerParams:
   STEER_STEP = 2  # ADDC_83 (0x83) is sent at 50 Hz
+
+  STEER_TIMEOUT_NS = int(2 * STEER_STEP * DT_CTRL * 1e9)
 
   # Must match leapmotor.h. Keep a margin below the 522 deg mechanical stop.
   ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
