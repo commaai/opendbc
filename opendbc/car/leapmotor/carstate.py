@@ -85,8 +85,9 @@ class CarState(CarStateBase):
     ret.cruiseState.enabled = bool(powertrain['vcu_acc_active_sts'])
     # Engaged ACC stays available through a camera accelerator override to avoid wrongCarMode.
     ret.cruiseState.available = ret.cruiseState.enabled or int(camera['addc_acc_mode']) in (leapmotorcan.ACC_STATE_READY, leapmotorcan.ACC_STATE_ENGAGED)
-    ret.cruiseState.speed = camera['addc_vehicle_speed_ctl'] * CV.KPH_TO_MS
-    ret.cruiseState.speedCluster = ret.cruiseState.speed
+    # The camera reports the dash setpoint. Stock ACC holds 49 km/h at about 47.2 km/h wheel speed.
+    ret.cruiseState.speedCluster = camera['addc_vehicle_speed_ctl'] * CV.KPH_TO_MS
+    ret.cruiseState.speed = ret.cruiseState.speedCluster / 1.038
     ret.cruiseState.standstill = ret.cruiseState.enabled and ret.standstill and not leapmotorcan.driveoff_allowed(camera)
     brakes = cp.vl['IBC_185']
     ret.stockAeb = leapmotorcan.stock_aeb(camera) or bool(brakes['ibc_aeb_active'] or brakes['ibc_low_aeb_active'])

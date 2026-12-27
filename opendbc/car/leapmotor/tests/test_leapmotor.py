@@ -116,7 +116,8 @@ class TestLeapmotorCan(unittest.TestCase):
             packer.make_can_msg("ACU_2A3", 0, {"acu_fl_seat_belt_r_st": i % 4}),
             packer.make_can_msg("IBC_185", 0, {"ibc_aeb_active": i == 2}),
             packer.make_can_msg("EPS_18D", 0, {"eps_lateral_available": i != 3, "eps_failure_sts": i == 4, "eps_steering_torque_valid_data": i == 5})]
-      cam = packer.make_can_msg("ADDC_83", 2, {"addc_acc_mode": 7 if i == 5 else 3, "addc_vehicle_speed_ctl": 73.1,
+      set_speed, wheel_speed = (49., 47.2) if i % 2 else (128., 123.3)
+      cam = packer.make_can_msg("ADDC_83", 2, {"addc_acc_mode": 7 if i == 5 else 3, "addc_vehicle_speed_ctl": set_speed,
                                                   "addc_aeb_dec_ctrl": i == 1, "addc_driveoff_request": i == 3})
       parsers[Bus.pt].update([((i + 1) * 20_000_000, pt)])
       parsers[Bus.cam].update([((i + 1) * 20_000_000, [cam])])
@@ -128,7 +129,8 @@ class TestLeapmotorCan(unittest.TestCase):
       self.assertEqual(ret.steerFaultTemporary, i in (3, 5))
       self.assertEqual(ret.steerFaultPermanent, i == 4)
       self.assertEqual(ret.accFaulted, i == 5)
-      self.assertAlmostEqual(ret.cruiseState.speed, 73.1 / 3.6, places=5)
+      self.assertAlmostEqual(ret.cruiseState.speedCluster * 3.6, set_speed, places=4)
+      self.assertAlmostEqual(ret.cruiseState.speed * 3.6, wheel_speed, places=1)
 
   def test_rebuild_changes_only_steering(self):
     for kind, frames in REAL_ADAS_LKA.items():
