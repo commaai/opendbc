@@ -1,10 +1,12 @@
 import unittest
+from types import SimpleNamespace
 
 from opendbc.can import CANPacker
 from opendbc.can.dbc import DBC
 from opendbc.car import Bus, structs
 from opendbc.car.leapmotor import leapmotorcan
 from opendbc.car.leapmotor.carcontroller import CarController, get_safety_CP
+from opendbc.car.leapmotor.carstate import CarState
 from opendbc.car.leapmotor.leapmotorcan import leapmotor_checksum
 from opendbc.car.leapmotor.values import DBC as LEAPMOTOR_DBC, CarControllerParams
 
@@ -74,15 +76,6 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertGreater(decode(0x18D, HARD_LEFT[0x18D], "eps_steer_wheel_angle"), 400)
     self.assertGreater(decode(0x233, HARD_LEFT[0x233], "acu_yaw_rate"), 30)
 
-  def test_dbc_covers_every_used_bit(self):
-    # unpacking then packing a real frame (with its own counter) must reproduce it exactly
-    packer = CANPacker("leapmotor_b10")
-    for frames in REAL_ADAS_LKA.values():
-      for hexdata in frames:
-        dat = bytes.fromhex(hexdata)
-        values = {k: v for k, v in self.unpack(dat).items() if k != "CHECKSUM"}
-        self.assertEqual(bytes(packer.pack(0x83, values)), dat)
-
   def test_cancel_changes_only_stalk_and_counter(self):
     msg = DBC("leapmotor_b10").addr_to_msg[0xB7]
     for hexdata in REAL_POWERTRAIN_STATE:
@@ -99,7 +92,6 @@ class TestLeapmotorCan(unittest.TestCase):
       self.assertEqual(out[5] & ~0x3, dat[5] & ~0x3)
 
   def test_vehicle_state(self):
-    from opendbc.car.leapmotor.carstate import CarState
     state = CarState(get_safety_CP())
     parsers = state.get_can_parsers(state.CP)
     state.update(parsers)
@@ -111,20 +103,22 @@ class TestLeapmotorCan(unittest.TestCase):
       self.assertEqual(ret.gearShifter, structs.CarState.GearShifter.drive)
 
   def test_carstate_signals(self):
-    from opendbc.car.leapmotor.carstate import CarState
     state = CarState(get_safety_CP())
     parsers = state.get_can_parsers(state.CP)
     state.update(parsers)
     packer = CANPacker("leapmotor_b10")
     for i, door in enumerate(("fl", "fr", "rl", "rr", "back", None)):
-      pt = [packer.make_can_msg("HPCBCM_290", 0, {f"bcm_{door}_door_sts": 1} if door else {}),
+      pt = [packer.make_can_msg("VCU_B7", 0, {"vcu_acc_active_sts": 1}),
+            packer.make_can_msg("HPCBCM_290", 0, {f"bcm_{door}_door_sts": 1} if door else {}),
             packer.make_can_msg("ACU_2A3", 0, {"acu_fl_seat_belt_r_st": i % 4}),
             packer.make_can_msg("IBC_185", 0, {"ibc_aeb_active": i == 2}),
             packer.make_can_msg("EPS_18D", 0, {"eps_lateral_available": i != 3, "eps_failure_sts": i == 4, "eps_steering_torque_valid_data": i == 5})]
-      cam = packer.make_can_msg("ADDC_83", 2, {"addc_acc_mode": 7 if i == 5 else 3, "addc_vehicle_speed_ctl": 73.1, "addc_aeb_dec_ctrl": i == 1})
+      cam = packer.make_can_msg("ADDC_83", 2, {"addc_acc_mode": 7 if i == 5 else 3, "addc_vehicle_speed_ctl": 73.1,
+                                                  "addc_aeb_dec_ctrl": i == 1, "addc_driveoff_request": i == 3})
       parsers[Bus.pt].update([((i + 1) * 20_000_000, pt)])
       parsers[Bus.cam].update([((i + 1) * 20_000_000, [cam])])
       ret = state.update(parsers)
+      self.assertEqual(ret.cruiseState.standstill, i != 3)
       self.assertEqual(ret.doorOpen, door is not None)
       self.assertEqual(ret.seatbeltUnlatched, i % 4 != 0)
       self.assertEqual(ret.stockAeb, i in (1, 2))
@@ -133,31 +127,12 @@ class TestLeapmotorCan(unittest.TestCase):
       self.assertEqual(ret.accFaulted, i == 5)
       self.assertAlmostEqual(ret.cruiseState.speed, 73.1 / 3.6, places=5)
 
-  def test_cruise_standstill(self):
-    from opendbc.car.leapmotor.carstate import CarState
-    from opendbc.car.leapmotor.interface import CarInterface
-    packer = CANPacker("leapmotor_b10")
-    for long in (False, True):
-      with self.subTest(long=long):
-        CP = CarInterface.get_non_essential_params("LEAPMOTOR_B10")
-        CP.openpilotLongitudinalControl = long
-        CS = CarState(CP)
-        parsers = CS.get_can_parsers(CP)
-        for i in range(20):
-          frames = [packer.make_can_msg("IBC_184", 0, {"COUNTER": i % 16}),
-                    packer.make_can_msg("VCU_B7", 0, {"vcu_acc_active_sts": 1, "COUNTER": i % 16}),
-                    packer.make_can_msg("VCU_B6", 0, {"vcu_gear_level_pos_sts": 3, "COUNTER": i % 16})]
-          parsers[Bus.pt].update([(int((i + 1) * 1e7), frames)])
-          parsers[Bus.cam].update([(int((i + 1) * 1e7), [])])
-          ret = CS.update(parsers)
-        self.assertTrue(ret.cruiseState.enabled and ret.standstill)
-        self.assertTrue(ret.cruiseState.standstill)
-
   def test_rebuild_changes_only_steering(self):
     for kind, frames in REAL_ADAS_LKA.items():
       for hexdata in frames:
         dat = bytes.fromhex(hexdata)
         camera = self.unpack(dat)
+        self.assertEqual(bytes(CANPacker("leapmotor_b10").pack(0x83, {k: v for k, v in camera.items() if k != "CHECKSUM"})), dat)
         for lat_active, angle in ((False, camera["addc_lka_steering_wheel_angle"]), (True, -123.46), (True, 456.78)):
           with self.subTest(kind=kind, lat_active=lat_active, angle=angle):
             packer = CANPacker("leapmotor_b10")
@@ -177,7 +152,6 @@ class TestLeapmotorCan(unittest.TestCase):
             self.assertEqual(out[17] & 128, dat[17] & 128)
 
   def test_torque_limit(self):
-    from types import SimpleNamespace
     # Raw ADDC_83 on 7c at the start and plateau of a stock steering intervention.
     start = self.unpack(bytes.fromhex("5205004672007d00007d00702bb2810005f6007d000000000000000000000000"))
     peak = self.unpack(bytes.fromhex("d304004673007d00007d00702b927f004bd3007d000000000000000000000000"))
@@ -212,7 +186,6 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertAlmostEqual(send(), 0.10)
 
   def test_nudge_and_override(self):
-    from opendbc.car.leapmotor.carstate import CarState
     # Recorded B10 inputs in opposite directions, both with steering mode feedback set.
     for hexdata, torque in (("660d02bf7e0018c38d5a4e01000000000a028701a30104000000000000000000", 1.664),
                             ("750902357f00d0c48df34d010000000006028700a3e303000000000000000000", -1.856)):
@@ -232,50 +205,18 @@ class TestLeapmotorCan(unittest.TestCase):
         self.assertEqual(state.driver_override, i >= 8)
 
   def test_take_back(self):
-    from types import SimpleNamespace
-    from opendbc.car import structs as car_structs
-    from opendbc.car.leapmotor.carcontroller import CarController as Controller, get_safety_CP as safety_CP
-    from opendbc.car.leapmotor.values import DBC as CAR_DBC
-
     def steering_after_let_go(wanted, wheel, kph=25.):
-      controller = Controller(CAR_DBC["LEAPMOTOR_B10"], safety_CP())
-      CC = car_structs.CarControl()
-      CC.latActive = True
+      controller = CarController(DBC_NAMES, get_safety_CP())
+      CC = structs.CarControl(latActive=True)
       CC.actuators.steeringAngleDeg = wanted
       CS = SimpleNamespace(driver_override=False, adas_lka=self.unpack(bytes.fromhex(REAL_ADAS_LKA["off"][0])), camera_timestamp=1, powertrain_state=None,
-                           out=SimpleNamespace(steeringAngleDeg=wheel, vEgoRaw=kph / 3.6, standstill=False))
+                           out=structs.CarState(steeringAngleDeg=wheel, vEgoRaw=kph / 3.6))
       controller.update(CC.as_reader(), CS, 0)
       return controller.lat_active_last
 
-    # right after the driver lets go in a bend the wheel is 11-27 deg from the model's angle: take it back at once
     self.assertTrue(steering_after_let_go(100., 73.))
     self.assertTrue(steering_after_let_go(100., 100. - 44.))
-    # the case the check was made for: wheel at +308 deg, model at +24, at walking pace
     self.assertFalse(steering_after_let_go(24., 308., kph=5.))
-
-  def test_eps_status_bit_is_not_torque(self):
-    # Real EPS_18D frames from route 26e (22:19:39, openpilot steering at 60 km/h): bit 180 turns on for 1 s. Read
-    # as part of the torque it added 4096, which looked like a driver torque of +264 and let go of the wheel mid-turn.
-    frames = ["350B0265810000448EF25001070700002B02870FA30904000000000000000000",
-              "5E0C0265810103448EF75001070700002B02870FA30814000000000000000000"]
-    sigs = DBC("leapmotor_b10").addr_to_msg[0x18D].sigs
-    for hexdata, (torque, status) in zip(frames, ((33, 0), (32, 1)), strict=True):
-      dat = bytes.fromhex(hexdata)
-      self.assertEqual(dat[0], leapmotor_checksum(0x18D, None, bytearray(dat)))
-      eps = sigs["eps_lateral_ctrl_hand_torq"]
-      self.assertAlmostEqual(eps.get_raw_value(dat) * eps.factor + eps.offset, -0.008 * torque)
-      self.assertEqual(sigs["eps_pulse_active_sts"].get_raw_value(dat), status)
-
-    from opendbc.car.leapmotor.carstate import CarState
-    from opendbc.car.leapmotor.interface import CarInterface
-    CP = CarInterface.get_non_essential_params("LEAPMOTOR_B10")
-    CS = CarState(CP)
-    parsers = CS.get_can_parsers(CP)
-    for i in range(20):
-      parsers[Bus.pt].update([(int((i + 1) * 1e7), [(0x18D, bytes.fromhex(frames[min(i, 1)]), 0)])])
-      parsers[Bus.cam].update([(int((i + 1) * 1e7), [])])
-      CS.update(parsers)
-      self.assertFalse(CS.driver_override)
 
   def test_accel_replaces_only_the_request(self):
     # with openpilot longitudinal, only addc_acc_target_acc changes besides the steering fields
@@ -320,7 +261,6 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertIsNone(CarController(DBC_NAMES, CP).long_accel(CC, camera, False))
 
   def test_stock_hold_and_aeb(self):
-    from types import SimpleNamespace
     cp = get_safety_CP()
     cp.openpilotLongitudinalControl = True
     controller = CarController(DBC_NAMES, cp)

@@ -51,7 +51,7 @@ class CarState(CarStateBase):
     self.steering_angle_last = angle
     ret.steeringTorque = eps['eps_steering_torque']
     ret.steeringTorqueEps = eps['eps_motor_torque']
-    # A lane-change nudge need not disengage angle control. Bit 63 is steering mode feedback.
+    # A lane-change nudge needs less torque than a takeover.
     # The V35 valid-data flags are zero for valid measurements.
     invalid = bool(eps['eps_steering_torque_valid_data'] or eps['eps_steering_angle_valid_data'])
     if timestamp != self.steering_timestamp:
@@ -71,7 +71,7 @@ class CarState(CarStateBase):
     ret.doorOpen = any(body[f'bcm_{door}_door_sts'] for door in ('driver', 'fl', 'fr', 'rl', 'rr', 'back'))
     ret.seatbeltUnlatched = cp.vl['ACU_2A3']['acu_fl_seat_belt_r_st'] != 0
 
-    # blind-spot radars: silent when stopped, so they are not timeout-checked (see get_can_parsers)
+    # The blind-spot radars stop transmitting at standstill.
     ret.leftBlindspot = bool(cp.vl['BSD_LEFT']['OBJECT_DETECTED'])
     ret.rightBlindspot = bool(cp.vl['BSD_RIGHT']['OBJECT_DETECTED'])
 

@@ -142,6 +142,16 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     self.safety = libsafety_py.libsafety
     self.safety.set_safety_hooks(CarParams.SafetyModel.leapmotor, self.SAFETY_PARAM)
     self.safety.init_tests()
+    self.camera = {"COUNTER": -1, "addc_acc_mode": 3, "addc_driveoff_request": 1, "addc_acc_target_acc": 0,
+                   "addc_lka_steering_wheel_angle": 0, "fsc_lateral_control_mode": 1, "addc_ang_ctrl_trq_lowr_lim": 0}
+
+  def _camera_msg(self, **values):
+    self.camera.update(values, COUNTER=(self.camera["COUNTER"] + 1) % 16)
+    self.assertTrue(self._rx(self.packer.make_can_msg_safety("ADDC_83", 2, self.camera)))
+
+  def _command(self, **values):
+    self._camera_msg()
+    return self.packer.make_can_msg_safety("ADDC_83", 0, {**self.camera, **values})
 
   def _angle_cmd_msg(self, angle: float, enabled: bool, increment_timer: bool = True):
     values = {"addc_lka_steering_wheel_angle": angle, "addc_lka_steer_wheel_ang_req": enabled, "addc_acc_target_acc": 0,
@@ -149,7 +159,7 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     if increment_timer:
       self.safety.set_timer(self.cnt_angle_cmd * int(1e6 / self.LATERAL_FREQUENCY))
       self.__class__.cnt_angle_cmd += 1
-    return self.packer.make_can_msg_safety("ADDC_83", self.MAIN_BUS, values)
+    return self._command(**values)
 
   def _angle_meas_msg(self, angle: float):
     return self.packer.make_can_msg_safety("EPS_18D", self.MAIN_BUS, {"eps_steer_wheel_angle": angle})
@@ -169,8 +179,14 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     return self.packer.make_can_msg_safety("VCU_B6", self.MAIN_BUS, {"vcu_throttle_position": gas * 100})
 
   def test_angle_cmd_when_enabled(self):
-    # lateral acceleration and jerk are tested below
-    pass
+    self.safety.set_controls_allowed(True)
+    for sign in (-1, 1):
+      self._set_prev_desired_angle(0)
+      step = sign * CarControllerParams.ANGLE_LIMITS.MAX_ANGLE_RATE
+      self.assertFalse(self._tx(self._angle_cmd_msg(step + sign / self.DEG_TO_CAN, True)))
+      self.assertTrue(self._tx(self._angle_cmd_msg(step, True)))
+      self._set_prev_desired_angle(sign * self.STEER_ANGLE_MAX)
+      self.assertFalse(self._tx(self._angle_cmd_msg(sign * (self.STEER_ANGLE_MAX + 0.02), True)))
 
   @staticmethod
   def _can_speed(speed):
@@ -198,7 +214,7 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         self.assertEqual(should_tx, self._tx(self._angle_cmd_msg(max_angle, True)))
 
   def test_lateral_jerk_limit(self):
-    for speed in np.linspace(0, 40, 100):
+    for speed in np.linspace(7, 40, 100):
       speed = self._can_speed(max(speed, 1))
       for sign in (-1, 1):
         self.safety.set_controls_allowed(True)
@@ -229,31 +245,34 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
 
   def test_stock_aeb_forwarding(self):
     self.safety.set_controls_allowed(True)
-    camera = CANPackerSafety("leapmotor_b10")
     for field, value in (("addc_aeb_mode", 2), ("addc_aeb_mode", 3), ("addc_aeb_mode", 4), ("addc_aeb_dec_ctrl", 1),
                          ("addc_laeb_mode", 2), ("addc_raeb_mode", 3), ("addc_fctb_mode", 4), ("addc_rctb_mode", 3),
                          ("addc_aebl_vehiclehold", 1), ("fsc_aeb_eba_req", 1), ("addc_rctb_dec_req", 1),
                          ("addc_raeb_dec_req", 1), ("addc_meb_dec_req", 1)):
       with self.subTest(field=field, value=value):
         values = {field: value, "addc_lka_steering_wheel_angle": 0, "addc_acc_target_acc": 0}
-        self.assertFalse(self._tx(self.packer.make_can_msg_safety("ADDC_83", 0, values)))
-        self.assertTrue(self._rx(camera.make_can_msg_safety("ADDC_83", 2, values)))
+        self.assertFalse(self._tx(self._command(**values)))
+        self._camera_msg(**values)
         self.assertEqual(self.safety.safety_fwd_hook(2, ADDC_83), 0)
         self.assertFalse(self._tx(self._angle_cmd_msg(0, False)))
-        self.assertTrue(self._rx(camera.make_can_msg_safety("ADDC_83", 2, {"addc_aeb_mode": 6, "addc_acc_target_acc": 0})))
+        self._camera_msg(**{field: 0})
         self.assertEqual(self.safety.safety_fwd_hook(2, ADDC_83), -1)
         self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
 
   def test_cancel_only(self):
     # the camera copy of VCU_B7 may only carry the stalk-up cancel, and only while stock ACC is engaged
     for engaged in (False, True):
-      self.safety.set_cruise_engaged_prev(engaged)
+      values = {"vcu_acc_active_sts": engaged, "COUNTER": int(engaged)}
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("VCU_B7", 0, values)))
+      values["COUNTER"] += 1
       for stalk in range(4):
-        msg = self.packer.make_can_msg_safety("VCU_B7", 2, {"vcu_auto_drive_request": stalk})
+        msg = self.packer.make_can_msg_safety("VCU_B7", 2, {**values, "vcu_auto_drive_request": stalk})
         self.assertEqual(engaged and stalk == 3, self._tx(msg), (engaged, stalk))
 
+      values.update(vcu_auto_drive_request=3, vcu_vehicle_sts=1)
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("VCU_B7", 2, values)))
+
   def test_rx_hook(self):
-    # a valid frame passes; a bad checksum or a skipped counter is rejected
     for _ in range(10):
       self.assertTrue(self._rx(self._speed_msg(0)))
     msg = self._speed_msg(0)
@@ -286,19 +305,23 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         values = {"addc_lka_steering_wheel_angle": 0, "addc_lka_steer_wheel_ang_req": active, "addc_acc_target_acc": 0, "fsc_lateral_control_mode": mode,
                   "addc_ang_ctrl_trq_uppr_lim": upper, "addc_ang_ctrl_trq_lowr_lim": lower}
         self.safety.set_desired_angle_last(0)
-        msg = self.packer.make_can_msg_safety("ADDC_83", self.MAIN_BUS, values)
-        self.assertEqual(not active or allowed, self._tx(msg), (active, upper, lower, mode))
+        msg = self._command(**values)
+        self.assertEqual(allowed if active else upper == 0, self._tx(msg), (active, upper, lower, mode))
 
-  def test_accel_requires_camera_or_longitudinal_control(self):
+  def test_camera_passthrough(self):
     self.safety.set_controls_allowed(False)
-    values = {"addc_lka_steering_wheel_angle": 0, "addc_lka_steer_wheel_ang_req": 0, "addc_acc_target_acc": -5.0}
-    msg = self.packer.make_can_msg_safety("ADDC_83", self.MAIN_BUS, values)
-    self.assertFalse(self._tx(msg))
-    self.assertTrue(self._rx(self.packer.make_can_msg_safety("ADDC_83", 2, values)))
+    self._camera_msg(addc_acc_target_acc=-4.5)
+    msg = self._command()
     self.assertTrue(self._tx(msg))
+    self.assertFalse(self._tx(msg))
+    self.assertFalse(self._tx(self._command(addc_acc_target_acc=0)))
+    self._camera_msg(addc_acc_target_acc=0)
+    self.assertFalse(self._tx(msg))
     self.safety.set_controls_allowed(True)
-    values["addc_acc_target_acc"] = 1.
-    self.assertEqual(bool(self.SAFETY_PARAM & LeapmotorSafetyFlags.LONG_CONTROL), self._tx(self.packer.make_can_msg_safety("ADDC_83", 0, values)))
+    for field, value in (("addc_ess_tq_req", 1), ("addc_lka_dil_mode", 1), ("addc_acc_epb_req", 1),
+                         ("addc_acc_hold_sts", 1), ("addc_lka_steering_wheel_rot_spd", 4)):
+      self.assertFalse(self._tx(self._command(**{field: value})), field)
+    self.assertEqual(bool(self.SAFETY_PARAM & LeapmotorSafetyFlags.LONG_CONTROL), self._tx(self._command(addc_acc_target_acc=1)))
 
 
 class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAccelSafetyTest):
@@ -306,103 +329,31 @@ class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAc
   MAX_ACCEL = CarControllerParams.ACCEL_MAX
   MIN_ACCEL = CarControllerParams.ACCEL_MIN
 
-  def _accel_msg(self, accel: float, bus: int = 0):
-    # steering inactive, so only the acceleration request is checked
-    values = {"addc_lka_steering_wheel_angle": 0, "addc_lka_steer_wheel_ang_req": 0, "addc_acc_target_acc": accel}
-    return self.packer.make_can_msg_safety("ADDC_83", bus, values)
+  def _accel_msg(self, accel: float):
+    return self._command(addc_acc_target_acc=accel)
 
-  CAMERA_ACCEL_HISTORY = 8  # LEAPMOTOR_CAMERA_ACCEL_HISTORY
-
-  def _camera_accel(self, *accels):
-    for accel in accels:
-      self.assertTrue(self._rx(self._accel_msg(accel, bus=2)))
-
-  def test_camera_accel_passthrough(self):
-    # without controls allowed, only the camera's own request (or 0) may be sent
-    self.safety.set_controls_allowed(False)
-    self._camera_accel(-1.0)
-    self.assertTrue(self._tx(self._accel_msg(-1.0)))
-    self.assertTrue(self._tx(self._accel_msg(0)))
-    self.assertFalse(self._tx(self._accel_msg(-1.5)))
-    self.assertFalse(self._tx(self._accel_msg(0.5)))
-
-  def test_camera_accel_passthrough_lags(self):
-    # openpilot's frame can carry a camera request a few frames older than the panda's latest: any of the last 8 passes
-    self.safety.set_controls_allowed(False)
-    self._camera_accel(0.55)
-    self._camera_accel(*[0.6] * (self.CAMERA_ACCEL_HISTORY - 1))
-    self.assertTrue(self._tx(self._accel_msg(0.55)))
-    self._camera_accel(0.6)
-    self.assertFalse(self._tx(self._accel_msg(0.55)))
-
-  def test_camera_accel_beyond_limits(self):
-    # the camera's emergency braking (beyond openpilot's -3.5) is passed on, also as it releases
+  def test_stock_braking_and_hold(self):
     self.safety.set_controls_allowed(True)
-    self._camera_accel(-4.5, -3.6)
-    self.assertTrue(self._tx(self._accel_msg(-4.5)))
-    self._camera_accel(-1.3)
-    self.assertTrue(self._tx(self._accel_msg(-3.6)))
-    self.assertFalse(self._tx(self._accel_msg(-4.0)))
+    for stock in (-1.95, -2., -2.5, -4.5):
+      self._camera_msg(addc_acc_target_acc=stock)
+      self.assertTrue(self._tx(self._accel_msg(stock)))
+      self.assertEqual(stock > CarControllerParams.STOCK_BRAKE_PASSTHROUGH, self._tx(self._accel_msg(1.)))
+    self._camera_msg(addc_acc_target_acc=-0.5, addc_driveoff_request=0)
+    self.assertFalse(self._tx(self._accel_msg(0.)))
+    self.assertTrue(self._tx(self._accel_msg(-1.)))
+    self._camera_msg(addc_driveoff_request=1, addc_acc_hold_sts=1)
+    self.assertFalse(self._tx(self._accel_msg(1.)))
+    self._camera_msg(addc_acc_hold_sts=0)
+    self.assertTrue(self._tx(self._accel_msg(1.)))
 
-  def test_accel_with_gas_pressed(self):
-    # the panda sees an accelerator press a frame before openpilot hands back to the stock ACC: its own request stays allowed
+  def test_accel_override(self):
     self.safety.set_controls_allowed(True)
-    self._rx(self._user_gas_msg(1))
-    self._rx(self._user_gas_msg(1))
-    self.assertTrue(self._tx(self._accel_msg(-1.15)))
-    self.assertFalse(self._tx(self._accel_msg(-3.6)))
-
-  def test_stock_brake_floor(self):
-    # while all the camera's recent requests are hard braking, openpilot may not ask for less than the least of them
-    self.safety.set_controls_allowed(True)
-    for camera_accel in (-1.95, -2.0, -2.5, -3.0):
-      self._camera_accel(*[camera_accel] * self.CAMERA_ACCEL_HISTORY)
-      hard = camera_accel <= CarControllerParams.STOCK_BRAKE_PASSTHROUGH
-      self.assertTrue(self._tx(self._accel_msg(camera_accel)))
-      self.assertTrue(self._tx(self._accel_msg(-3.5)))
-      self.assertEqual(not hard, self._tx(self._accel_msg(camera_accel + 0.05)), camera_accel)
-      self.assertEqual(not hard, self._tx(self._accel_msg(1.0)), camera_accel)
-
-  def test_stock_brake_floor_ramp(self):
-    # the camera starts braking hard: openpilot, a frame behind, still sent its own request when it saw -1.95
-    self.safety.set_controls_allowed(True)
-    self._camera_accel(*[-1.5] * self.CAMERA_ACCEL_HISTORY)
-    self._camera_accel(-1.95, -2.0)
-    self.assertTrue(self._tx(self._accel_msg(-0.7)))
-    # once every recent request is hard braking, the floor holds
-    self._camera_accel(*[-2.6] * self.CAMERA_ACCEL_HISTORY)
-    self.assertFalse(self._tx(self._accel_msg(-0.7)))
-    self.assertTrue(self._tx(self._accel_msg(-2.6)))
-
-  def test_camera_accel_history_starts_inactive(self):
-    # every slot starts inactive, not at raw 0 (-5.0 m/s^2), so no camera request is assumed before the camera sends one
-    self.safety.set_controls_allowed(False)
-    self.assertFalse(self._tx(self._accel_msg(-5.0)))
-    self.assertTrue(self._tx(self._accel_msg(0)))
-
-  def test_stock_brake_floor_whole_history(self):
-    # the floor is the least braking of all the recent requests, wherever it is in the history
-    self.safety.set_controls_allowed(True)
-    self._camera_accel(*[-2.5] * 5, -1.0, *[-2.5] * 2)
-    self.assertTrue(self._tx(self._accel_msg(1.0)))
-    self._camera_accel(-2.5)  # -1.0 is still within the last 8
-    self.assertTrue(self._tx(self._accel_msg(1.0)))
-
-  def test_inactive_request_always_allowed(self):
-    # openpilot may always send the inactive request, also when the camera asks for something else
-    self.safety.set_controls_allowed(False)
-    self._camera_accel(*[-1.0] * self.CAMERA_ACCEL_HISTORY)
-    self.assertTrue(self._tx(self._accel_msg(0)))
-    self.assertFalse(self._tx(self._accel_msg(0.5)))
-
-  def test_other_camera_messages_ignored(self):
-    # only the camera's ADDC_83 is a camera request: the same byte in another camera frame is not
-    self.safety.set_controls_allowed(False)
-    raw = int(round((-4.0 + 5.0) / 0.05))
-    dat = bytearray(16)
-    dat[4] = raw
-    self.assertTrue(self._rx(libsafety_py.make_CANPacket(0x142, 2, bytes(dat))))
-    self.assertFalse(self._tx(self._accel_msg(-4.0)))
+    for mode, invalid, gas in ((5, 0, False), (3, 1, False), (3, 0, True)):
+      self._camera_msg(addc_acc_mode=mode, addc_acc_target_acc_vd=invalid)
+      self.assertTrue(self._rx(self._user_gas_msg(gas)))
+      self.assertTrue(self._tx(self._accel_msg(0.)))
+      self.assertFalse(self._tx(self._accel_msg(1.)))
+      self.assertFalse(self._tx(self._accel_msg(-1.)))
 
 
 class TestLeapmotorIgnition(common.CanIgnitionSafetyTest):

@@ -26,7 +26,6 @@ class CarController(CarControllerBase):
     self.camera_timestamp = 0
 
   def long_accel(self, CC, camera_lka: dict, standstill: bool) -> float | None:
-    # Stock ACC owns engagement and accelerator override.
     if not (self.CP.openpilotLongitudinalControl and CC.longActive and
             int(camera_lka["addc_acc_mode"]) == leapmotorcan.ACC_STATE_ENGAGED and not camera_lka["addc_acc_target_acc_vd"] and
             not leapmotorcan.stock_aeb(camera_lka)):
@@ -46,7 +45,6 @@ class CarController(CarControllerBase):
     # Panda passes the complete stock command through during emergency braking.
     stock_aeb = CS.adas_lka is not None and leapmotorcan.stock_aeb(CS.adas_lka)
     lat_active = CC.latActive and not CS.driver_override and not stock_aeb
-    # Start re-engagement near the requested angle and within the limit panda will accept.
     if lat_active and not self.lat_active_last:
       lat_active = abs(actuators.steeringAngleDeg - CS.out.steeringAngleDeg) < CarControllerParams.TAKE_BACK_MAX_ANGLE_ERROR
       if CS.out.vEgoRaw > 1.:
@@ -60,12 +58,13 @@ class CarController(CarControllerBase):
       camera_lka = CS.adas_lka
       self.apply_angle_last = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
                                                           CS.out.steeringAngleDeg, lat_active, CarControllerParams, self.VM)
-      # Limit EPS authority independently of the angle request. Start from zero after every handoff.
+      # Restart the torque ramp after each handoff.
       self.torque_limit = min(self.torque_limit + CarControllerParams.TORQUE_DELTA_UP, CarControllerParams.TORQUE_MAX) if lat_active else 0.
       self.lat_active_last = lat_active
       if not stock_aeb:
+        accel = None if CS.out.gasPressed else self.long_accel(CC, camera_lka, CS.out.standstill)
         can_sends.append(leapmotorcan.create_steering_control(self.packer, camera_lka, self.apply_angle_last, lat_active,
-                                                               self.torque_limit, self.long_accel(CC, camera_lka, CS.out.standstill)))
+                                                               self.torque_limit, accel))
 
     if self.frame % CarControllerParams.STEER_STEP == 0 and CC.cruiseControl.cancel and CS.powertrain_state is not None:
       can_sends.append(leapmotorcan.create_cancel(self.packer, CS.powertrain_state))

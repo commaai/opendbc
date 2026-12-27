@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 from urllib.request import urlopen
 
+from opendbc.can import CANPacker
 from opendbc.car import DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import FRAME_FINGERPRINT, interfaces
@@ -298,12 +299,22 @@ class TestCarModelBase(unittest.TestCase):
       # Some archived MLB routes record alpha longitudinal, which current MLB safety does not support.
       controller_params = self.CarInterface.get_params(self.platform, self.fingerprint, self.CP.carFw, False, False, docs=False)
 
+    # Leapmotor replaces each camera frame once and copies the VCU frame for cancel.
+    packer = CANPacker("leapmotor_b10") if self.CP.brand == "leapmotor" else None
+
     def test_car_controller(car_control):
       now_nanos = 0
       msgs_sent = 0
       CI = self.CarInterface(controller_params)
-      for _ in range(round(10.0 / DT_CTRL)):
-        CI.update([])
+      for frame in range(round(10.0 / DT_CTRL)):
+        can = []
+        if packer is not None and frame % 2 == 0:
+          messages = [packer.make_can_msg("ADDC_83", 2, {"addc_acc_target_acc": 0}),
+                      packer.make_can_msg("VCU_B7", 0, {"vcu_acc_active_sts": car_control.cruiseControl.cancel})]
+          for addr, dat, bus in messages:
+            self.assertTrue(self.safety.safety_rx_hook(libsafety_py.make_CANPacket(addr, bus, dat)))
+          can.append((now_nanos, [CanData(*msg) for msg in messages]))
+        CI.update(can)
         _, sendcan = CI.apply(car_control, now_nanos)
         now_nanos += int(DT_CTRL * 1e9)
         msgs_sent += len(sendcan)

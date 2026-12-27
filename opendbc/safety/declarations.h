@@ -276,9 +276,6 @@ typedef struct {
   struct sample_t meas;          // last 6 steer curvatures
 } CurvatureSteeringState;
 
-// Leapmotor: how many of the camera's recent acceleration requests count (see modes/leapmotor.h)
-#define LEAPMOTOR_CAMERA_ACCEL_HISTORY 8U
-
 typedef struct {
   // This can be set by the safety hooks
   bool controls_allowed;
@@ -332,8 +329,10 @@ typedef struct {
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
 
-  int leapmotor_camera_accel[LEAPMOTOR_CAMERA_ACCEL_HISTORY];  // the camera's recent ADAS_LKA.ACC_ACCEL_REQ, raw
-  uint8_t leapmotor_camera_accel_idx;
+  uint8_t leapmotor_camera[32];
+  uint8_t leapmotor_vcu[32];
+  bool leapmotor_camera_pending;
+  bool leapmotor_vcu_pending;
   bool leapmotor_stock_aeb;
 
   bool tesla_stock_aeb;

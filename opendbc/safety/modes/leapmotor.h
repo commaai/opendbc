@@ -20,34 +20,21 @@
 #define LEAPMOTOR_ZERO_LOWER_LIMIT 120U
 
 // ADDC_83.addc_acc_target_acc: byte 4, 0.05 m/s^2 per bit, raw 100 = 0 m/s^2. Must match CarControllerParams.
-#define LEAPMOTOR_ACCEL_INACTIVE 100
+#define LEAPMOTOR_ACCEL_ZERO 100
 #define LEAPMOTOR_ACCEL_STOCK_BRAKE 60  // -2.0 m/s^2
 #define LEAPMOTOR_FLAG_LONGITUDINAL_CONTROL 1U
 
-static void leapmotor_reset_camera_accel(void) {
-  for (uint8_t i = 0U; i < LEAPMOTOR_CAMERA_ACCEL_HISTORY; i++) {
-    safety.leapmotor_camera_accel[i] = LEAPMOTOR_ACCEL_INACTIVE;
-  }
-  safety.leapmotor_camera_accel_idx = 0U;
-}
-
 static bool leapmotor_accel_allowed(int accel) {
-  // openpilot can be a few frames behind panda when copying the camera's request.
-  bool camera_request = false;
-  int camera_max = safety.leapmotor_camera_accel[0];
-  for (uint8_t i = 0U; i < LEAPMOTOR_CAMERA_ACCEL_HISTORY; i++) {
-    int request = safety.leapmotor_camera_accel[i];
-    camera_request = camera_request || (request == accel);
-    if (request > camera_max) {
-      camera_max = request;
-    }
-  }
-
-  // Panda sees a gas press before openpilot can hand back ACC. Blocking that frame cancels ACC.
-  bool own_request = safety_setup.leapmotor_longitudinal && safety.controls_allowed && !safety_max_limit_check(accel, 140, 30);
-  // Preserve hard braking while every recent camera request is at or below the threshold.
-  bool braking_ok = (camera_max > LEAPMOTOR_ACCEL_STOCK_BRAKE) || (accel <= camera_max);
-  return braking_ok && (camera_request || own_request || (accel == LEAPMOTOR_ACCEL_INACTIVE));
+  const uint8_t *camera = safety.leapmotor_camera;
+  int stock = camera[4];
+  bool engaged = (((camera[3] >> 1) & 7U) == 3U) && ((camera[5] & 1U) == 0U);
+  bool driveoff = ((camera[3] & 0x30U) == 0x10U) && ((camera[7] & 0x20U) == 0U);
+  bool hold = !safety.vehicle_moving && !driveoff;
+  bool braking_ok = (stock > LEAPMOTOR_ACCEL_STOCK_BRAKE) || (accel <= stock);
+  bool hold_ok = !hold || ((accel <= stock) && (accel <= LEAPMOTOR_ACCEL_ZERO));
+  bool own_request = safety_setup.leapmotor_longitudinal && get_longitudinal_allowed() && engaged &&
+                     !safety_max_limit_check(accel, 140, 30) && braking_ok && hold_ok;
+  return (accel == stock) || own_request;
 }
 
 #define LEAPMOTOR_E2E_COUNT 5U
@@ -116,17 +103,20 @@ static void leapmotor_rx_hook(const CANPacket_t *msg) {
     }
 
     if (msg->addr == LEAPMOTOR_POWERTRAIN_STATE) {
-      pcm_cruise_check(GET_BIT(msg, 30U));       // ASSIST_ENGAGED
+      pcm_cruise_check(GET_BIT(msg, 30U));
+      for (uint8_t i = 0U; i < 32U; i++) {
+        safety.leapmotor_vcu[i] = msg->data[i];
+      }
+      safety.leapmotor_vcu_pending = true;
     }
   }
 
   if ((msg->bus == LEAPMOTOR_CAM_BUS) && (msg->addr == LEAPMOTOR_ADAS_LKA)) {
     safety.leapmotor_stock_aeb = leapmotor_aeb_active(msg);
-    safety.leapmotor_camera_accel[safety.leapmotor_camera_accel_idx] = msg->data[4];  // addc_acc_target_acc
-    safety.leapmotor_camera_accel_idx++;
-    if (safety.leapmotor_camera_accel_idx >= LEAPMOTOR_CAMERA_ACCEL_HISTORY) {
-      safety.leapmotor_camera_accel_idx = 0U;
+    for (uint8_t i = 0U; i < 32U; i++) {
+      safety.leapmotor_camera[i] = msg->data[i];
     }
+    safety.leapmotor_camera_pending = true;
   }
 }
 
@@ -148,16 +138,27 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
 
   if (msg->addr == LEAPMOTOR_ADAS_LKA) {
     // Only the camera may request AEB. Never compete with a forwarded emergency frame.
-    if (safety.leapmotor_stock_aeb || leapmotor_aeb_active(msg)) {
+    if (!safety.leapmotor_camera_pending || safety.leapmotor_stock_aeb || leapmotor_aeb_active(msg)) {
       tx = false;
     }
-    int desired_angle = LEAPMOTOR_ANGLE_CENTER - (int)GET_BYTES_LE(msg, 13, 2);  // STEER_ANGLE_REQ
-    bool steer_req = GET_BIT(msg, 99U);                                          // LCC_STEERING_ACTIVE
-    if (steer_angle_cmd_checks_vm(desired_angle, steer_req, LEAPMOTOR_STEERING_LIMITS, LEAPMOTOR_STEERING_PARAMS)) {
+    int desired_angle = LEAPMOTOR_ANGLE_CENTER - (int)GET_BYTES_LE(msg, 13, 2);
+    bool steer_req = GET_BIT(msg, 99U);
+    // Only the checksum, acceleration and steering commands may differ from the latest camera frame.
+    static const uint8_t editable[32] = {[4] = 0xFFU, [12] = 8U, [13] = 0xFFU, [14] = 0xFFU, [16] = 0xFFU, [17] = 0x7FU};
+    for (uint8_t i = 1U; i < 32U; i++) {
+      uint8_t mask = (!steer_req && ((i == 16U) || (i == 17U))) ? 0xFFU : (0xFFU ^ editable[i]);
+      if (((msg->data[i] ^ safety.leapmotor_camera[i]) & mask) != 0U) {
+        tx = false;
+      }
+    }
+
+    // Cap the step at 5 degrees even at walking speed.
+    int delta = desired_angle - safety.desired_angle_last;
+    if (steer_req && (safety_max_limit_check(delta, 250, -250) || safety_max_limit_check(desired_angle, LEAPMOTOR_STEERING_LIMITS.max_angle, -LEAPMOTOR_STEERING_LIMITS.max_angle))) {
       tx = false;
     }
 
-    // Check both limits independently. A packed word comparison can miss excess torque in either direction.
+    // The signed torque limits must be symmetric around zero.
     uint32_t upper = msg->data[16] >> 1;
     uint32_t lower = msg->data[17] & 0x7FU;
     if (steer_req && (!GET_BIT(msg, 128U) || (upper > LEAPMOTOR_MAX_TORQUE_STEPS) || ((upper + lower) != LEAPMOTOR_ZERO_LOWER_LIMIT))) {
@@ -167,12 +168,27 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
     if (!leapmotor_accel_allowed(msg->data[4])) {
       tx = false;
     }
+    // A rejected command must not advance the angle used by the next rate check.
+    if (tx) {
+      tx = !steer_angle_cmd_checks_vm(desired_angle, steer_req, LEAPMOTOR_STEERING_LIMITS, LEAPMOTOR_STEERING_PARAMS);
+      safety.leapmotor_camera_pending = !tx;
+    }
   }
 
-  // The camera's copy of POWERTRAIN_STATE may only carry the stalk pushed up (STALK_PUSH = 3, cancel), while engaged
+  // Cancel copies VCU_B7 to the camera with the next counter and a stalk-up request.
   if (msg->addr == LEAPMOTOR_POWERTRAIN_STATE) {
     bool cancel = (msg->data[5] & 0x3U) == 3U;
-    tx = cancel && safety.cruise_engaged_prev;
+    uint8_t next_counter = (safety.leapmotor_vcu[1] + 1U) & 0xFU;
+    tx = cancel && safety.cruise_engaged_prev && safety.leapmotor_vcu_pending && (leapmotor_get_counter(msg) == next_counter);
+    for (uint8_t i = 1U; i < 32U; i++) {
+      uint8_t mask = (i == 1U) ? 0xF0U : ((i == 5U) ? 0xFCU : 0xFFU);
+      if (((msg->data[i] ^ safety.leapmotor_vcu[i]) & mask) != 0U) {
+        tx = false;
+      }
+    }
+    if (tx) {
+      safety.leapmotor_vcu_pending = false;
+    }
   }
 
   return tx;
@@ -184,8 +200,6 @@ static bool leapmotor_fwd_hook(int bus_num, int addr) {
 
 static safety_config leapmotor_init(uint16_t param) {
   safety_setup.leapmotor_longitudinal = GET_FLAG(param, LEAPMOTOR_FLAG_LONGITUDINAL_CONTROL);
-  leapmotor_reset_camera_accel();
-  safety.leapmotor_stock_aeb = false;
 
   static const CanMsg LEAPMOTOR_TX_MSGS[] = {
     {LEAPMOTOR_ADAS_LKA, LEAPMOTOR_MAIN_BUS, 32, .check_relay = true, .disable_static_blocking = true},  // selective AEB forwarding
