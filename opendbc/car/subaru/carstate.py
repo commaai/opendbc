@@ -121,6 +121,8 @@ class CarState(CarStateBase):
 
       self.es_lkas_state_msg = copy.copy(cp_cam.vl["ES_LKAS_State"])
       self.es_brake_msg = copy.copy(cp_es_brake.vl["ES_Brake"])
+      dashlights = cp.vl_all["Dashlights"]
+      self.dashlights_msgs = [dict(zip(dashlights, vals, strict=True)) for vals in zip(*dashlights.values(), strict=True)]
 
       # TODO: Hybrid cars don't have ES_Distance, need a replacement
       if not (self.CP.flags & SubaruFlags.HYBRID):

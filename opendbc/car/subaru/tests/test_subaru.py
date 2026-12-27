@@ -2,6 +2,7 @@ import unittest
 
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
+from opendbc.car.can_definitions import CanData
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.subaru.carcontroller import get_safety_CP
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
@@ -82,3 +83,17 @@ class TestSubaruAngleControl(unittest.TestCase):
     # turn back right away when the desired angle flips
     angles = [self._steer(5, 0, desired)[1] for desired in [190] * 20 + [-190]]
     self.assertLess(angles[-1], angles[-2])
+
+  def test_cancel_cruise(self):
+    # EyeSight gets the car's message, only the seatbelt and checksum change to cancel
+    stock, unbuckled = bytes.fromhex("8bfffffffffffeff"), bytes.fromhex("8cffffffffffffff")
+    self.CI.update([(0, [CanData(0x390, stock, 0)] * 2)])
+    for cancel, brake, aeb, dat in ((False, False, False, stock), (True, False, False, unbuckled), (True, True, False, stock), (True, False, True, stock)):
+      self.CI.CS.out.brakePressed = brake
+      self.CI.CS.out.stockAeb = aeb
+      CC = structs.CarControl(cruiseControl=structs.CarControl.CruiseControl(cancel=cancel)).as_reader()
+      self.assertEqual([(0x390, dat, 2)] * 2, [msg for msg in self.CI.apply(CC)[1] if msg[0] in (0x221, 0x390)])
+
+    # nothing to forward
+    self.CI.update([])
+    self.assertFalse(any(msg[0] == 0x390 for msg in self.CI.apply(CC)[1]))
