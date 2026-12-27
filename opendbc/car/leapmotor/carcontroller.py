@@ -75,12 +75,17 @@ class CarController(CarControllerBase):
 
   def resume_tap(self, CC, CS) -> bool:
     camera = CS.adas_lka
+    acc_state = int(camera["ACC_STATE"]) if camera is not None else None
+    can_tap = (self.CP.openpilotLongitudinalControl and CC.longActive and not CC.cruiseControl.cancel and
+               CC.actuators.accel > CarControllerParams.RESUME_TAP_MIN_ACCEL and CS.vehicle_state is not None and
+               CS.out.gearShifter == structs.CarState.GearShifter.drive and not CS.out.brakePressed and not CS.out.gasPressed)
     if self.tap_frames > 0:
-      if camera is not None and int(camera["ACC_STATE"]) == leapmotorcan.ACC_STATE_NOT_READY:
+      if acc_state == leapmotorcan.ACC_STATE_NOT_READY:
         self.tap_released_frames += 1
       done = (self.tap_released_frames >= CarControllerParams.RESUME_TAP_RELEASED_FRAMES or
               self.tap_frames >= CarControllerParams.RESUME_TAP_MAX_FRAMES or
-              not CC.longActive or CS.out.brakePressed or CS.out.vEgoRaw > CarControllerParams.RESUME_TAP_MAX_SPEED)
+              not can_tap or CS.out.vEgoRaw > CarControllerParams.RESUME_TAP_MAX_SPEED or
+              acc_state not in (leapmotorcan.ACC_STATE_ENGAGED, leapmotorcan.ACC_STATE_NOT_READY))
       if done:
         self.tap_frames = 0
         self.tap_cooldown = CarControllerParams.RESUME_TAP_COOLDOWN_FRAMES
@@ -92,11 +97,9 @@ class CarController(CarControllerBase):
       self.tap_cooldown -= 1
       return False
 
-    holding = (camera is not None and int(camera["ACC_STATE"]) == leapmotorcan.ACC_STATE_ENGAGED and
+    holding = (camera is not None and acc_state == leapmotorcan.ACC_STATE_ENGAGED and
                abs(float(camera["ACC_ACCEL_REQ"]) - CarControllerParams.CAMERA_HOLD_ACCEL) < 0.01)
-    if (self.CP.openpilotLongitudinalControl and CC.longActive and holding and CS.out.standstill and
-        CS.out.gearShifter == structs.CarState.GearShifter.drive and not CS.out.brakePressed and not CS.out.gasPressed and
-        CC.actuators.accel > CarControllerParams.RESUME_TAP_MIN_ACCEL and CS.vehicle_state is not None):
+    if can_tap and holding and CS.out.standstill:
       self.tap_frames = 1
       self.tap_released_frames = 0
       return True

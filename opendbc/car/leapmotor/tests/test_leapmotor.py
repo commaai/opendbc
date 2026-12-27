@@ -163,11 +163,17 @@ class TestLeapmotorCan(unittest.TestCase):
     pressed = [controller.resume_tap(cc(), cs()) for _ in range(CarControllerParams.RESUME_TAP_MAX_FRAMES + 5)]
     self.assertEqual(sum(pressed), CarControllerParams.RESUME_TAP_MAX_FRAMES)
 
-    # and stops at once when the driver brakes or the car moves
-    for kwargs in ({"brake": True}, {"speed": 1.0}):
+    # Recheck driver input, gear and the request throughout the tap.
+    cancel = cc()
+    cancel.cruiseControl.cancel = True
+    no_camera, no_vehicle = cs(), cs()
+    no_camera.adas_lka = no_vehicle.vehicle_state = None
+    for control, state in ((cc(), no_camera), (cc(), no_vehicle), (cc(), cs(brake=True)), (cc(), cs(speed=1.0)), (cc(), cs(gas=True)),
+                           (cc(), cs(gear=GearShifter.reverse)),
+                           (cc(), cs(acc_state=2)), (cc(accel=-0.5), cs()), (cc(long_active=False), cs()), (cancel, cs())):
       controller = CarController(DBC_NAMES, CP)
       self.assertTrue(controller.resume_tap(cc(), cs()))
-      self.assertFalse(controller.resume_tap(cc(), cs(**kwargs)), kwargs)
+      self.assertFalse(controller.resume_tap(control, state))
 
   def test_cruise_standstill(self):
     # engaged and stopped: with the stock ACC the hold is reported (the driver resumes); with openpilot longitudinal it is
