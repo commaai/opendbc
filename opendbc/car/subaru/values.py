@@ -11,7 +11,10 @@ Ecu = CarParams.Ecu
 
 
 class CarControllerParams:
-  ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(190)  # deg, EPS stops following and faults above ~200
+  ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
+    190,  # deg, EPS stops following and faults above ~200
+    MAX_ANGLE_RATE=5,  # deg/frame, comfort rate limit
+  )
 
   def __init__(self, CP):
     self.STEER_STEP = 2                # how often we update the steer cmd

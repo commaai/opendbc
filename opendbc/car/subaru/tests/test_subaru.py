@@ -1,6 +1,13 @@
 import unittest
 
+from opendbc.can import CANParser
+from opendbc.car import Bus, structs
+from opendbc.car.lateral import get_max_angle_delta_vm
+from opendbc.car.subaru.carcontroller import get_safety_CP
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
+from opendbc.car.subaru.interface import CarInterface
+from opendbc.car.subaru.values import CAR, DBC, CarControllerParams, SubaruSafetyFlags
+from opendbc.car.vehicle_model import VehicleModel
 
 
 class TestSubaruFingerprint(unittest.TestCase):
@@ -10,3 +17,36 @@ class TestSubaruFingerprint(unittest.TestCase):
         fw_size = len(fws[0])
         for fw in fws:
           assert len(fw) == fw_size, f"{platform} {ecu}: {len(fw)} {fw_size}"
+
+
+class TestSubaruAngleControl(unittest.TestCase):
+  def setUp(self):
+    self.CI = CarInterface(CarInterface.get_non_essential_params(CAR.SUBARU_CROSSTREK_2025))
+    self.CI.update([])
+    self.VM = VehicleModel(get_safety_CP())
+    self.params = CarControllerParams(self.CI.CP)
+    self.cp = CANParser(DBC[CAR.SUBARU_CROSSTREK_2025][Bus.pt], [("ES_LKAS_ANGLE", 50)], 0)
+
+  def _steer(self, v_ego, wheel_angle, desired_angle, lat_active=True):
+    self.CI.CS.out.vEgo = self.CI.CS.out.vEgoRaw = v_ego
+    self.CI.CS.out.steeringAngleDeg = wheel_angle
+    CC = structs.CarControl(latActive=lat_active, actuators=structs.CarControl.Actuators(steeringAngleDeg=desired_angle)).as_reader()
+    actuators, can_sends = self.CI.apply(CC)
+    can_sends += self.CI.apply(CC)[1]  # one steering message every two frames
+    self.cp.update([(0, can_sends)])
+    msg = self.cp.vl["ES_LKAS_ANGLE"]
+    self.assertAlmostEqual(msg["LKAS_Output"], actuators.steeringAngleDeg, delta=0.01)
+    return bool(msg["LKAS_Request"]), actuators.steeringAngleDeg
+
+  def test_safety_param(self):
+    self.assertTrue(self.CI.CP.safetyConfigs[0].safetyParam & SubaruSafetyFlags.LKAS_ANGLE)
+
+  def test_angle_rate(self):
+    # speeding up lowers the lateral accel limit, the angle can't follow faster than the jerk limit
+    last = 0
+    for v_ego in [1] * 100 + [1 + i * 0.1 for i in range(240)]:
+      angle = self._steer(v_ego, last, 190)[1]
+      max_angle_delta = min(get_max_angle_delta_vm(v_ego, self.VM, self.params), self.params.ANGLE_LIMITS.MAX_ANGLE_RATE)
+      self.assertLessEqual(abs(angle - last), max_angle_delta + 1e-3)
+      last = angle
+    self.assertGreater(last, 0)
