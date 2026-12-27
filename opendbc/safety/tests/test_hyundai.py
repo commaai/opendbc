@@ -57,6 +57,11 @@ class TestHyundaiSafety(hyundai_common.HyundaiButtonBase, common.CarSafetyTest, 
     values = {"CR_Lkas_StrToqReq": torque, "CF_Lkas_ActToi": steer_req}
     return self.packer.make_can_msg_safety("LKAS11", 0, values)
 
+  def test_lfahda_mfc_length(self):
+    # Some newer cars, like the 2026 i30, use 8 bytes
+    for length, allowed in ((2, False), (4, True), (8, True)):
+      self.assertEqual(allowed, self._tx(common.make_msg(0, 0x485, length)))
+
   def test_other_gas_msgs_ignored(self):
     # E_EMS11 shares the gas RX slot, but is only parsed with the EV or hybrid gas flags
     if not (self.SAFETY_PARAM & (HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.HYBRID_GAS)):

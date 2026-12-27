@@ -1164,6 +1164,10 @@ class SafetyTest(SafetyTestBase):
             if attr.startswith('TestHyundaiLongitudinal'):
               # exceptions for common msgs across different Hyundai CAN platforms
               tx = list(filter(lambda m: m[0] not in [0x420, 0x50A, 0x389, 0x4A2], tx))
+
+            # LFAHDA_MFC is common across Hyundai CAN platforms, only the length differs
+            if attr.startswith('TestHyundai') and current_test.startswith('TestHyundai'):
+              tx = list(filter(lambda m: m[0] != 0x485, tx))
             all_tx.append([[m[0], m[1], attr] for m in tx])
 
     # make sure we got all the msgs
