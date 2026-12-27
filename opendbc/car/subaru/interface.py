@@ -19,6 +19,8 @@ class CarInterface(CarInterfaceBase):
     # - to find the Cruise_Activated bit from the car
     # - proper panda safety setup (use the correct cruise_activated bit, throttle from Throttle_Hybrid, etc)
     ret.dashcamOnly = bool(ret.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
+    if candidate == CAR.SUBARU_CROSSTREK_2025:
+      ret.dashcamOnly = is_release  # angle safety is debug only
     ret.autoResumeSng = False
 
     # Detect infotainment message sent from the camera
