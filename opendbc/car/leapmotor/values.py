@@ -23,21 +23,9 @@ class CarControllerParams:
   DRIVER_OVERRIDE_TORQUE = 2.5  # Nm, release lateral control
   TAKE_BACK_MAX_ANGLE_ERROR = 45.  # deg, to avoid large wheel movements on re-engagement
 
-  BLEND_ANGLE_DELAY_FRAMES = 10  # 100 ms of command history at 100 Hz
-  BLEND_MIN_ANGLE_ERROR = 2.  # deg
-  BLEND_MIN_DRIVER_TORQUE = 2.  # Nm
-  BLEND_MIN_SPEED = 10.  # km/h
-  BLEND_MIN_SAMPLES = 3  # consecutive 100 Hz samples
-  BLEND_MAX_EPS_AGE_NS = 25_000_000
-  BLEND_REDUCTION_STEPS = 2
-
-  # Lateral acceleration alone underestimates the effort needed for tight low-speed turns.
-  RAMP_BOOST_LAG = 3.  # deg
-  RAMP_BOOST_CAUGHT_UP = 1.5  # deg
-  RAMP_BOOST_MAX_SPEED = 60.  # km/h
-  # Lateral control torque feedback, in Nm
-  RAMP_BOOST_EPS_TORQUE_HOLD = 0.80
-  RAMP_BOOST_EPS_TORQUE_BACK = 0.96
+  # Symmetric angle-control limits. B10 camera intervention on route 7c peaked at 1.85 Nm.
+  TORQUE_MAX = 1.85  # Nm, matches leapmotor.h
+  TORQUE_DELTA_UP = 0.10  # Nm per 50 Hz camera frame
 
   # Longitudinal limits must match leapmotor.h.
   ACCEL_MIN = -3.5  # m/s^2

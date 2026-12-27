@@ -4,7 +4,6 @@ import unittest
 import numpy as np
 
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
-from opendbc.car.leapmotor import leapmotorcan
 from opendbc.car.leapmotor.carcontroller import get_safety_CP
 from opendbc.car.leapmotor.values import CarControllerParams, LeapmotorSafetyFlags
 from opendbc.car.structs import CarParams
@@ -280,7 +279,7 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   def test_torque_limits(self):
     self.safety.set_controls_allowed(True)
     self._reset_speed_measurement(10)
-    limit = leapmotorcan.LCC_RAMP_STEPS_MAX * leapmotorcan.TORQUE_STEP
+    limit = CarControllerParams.TORQUE_MAX
     for active in (True, False):
       for upper, lower, mode, allowed in ((0, 0, 1, True), (limit, -limit, 1, True), (limit + 0.05, -limit - 0.05, 1, False),
                                            (3, -1, 1, False), (1, -3, 1, False), (1, -1, 0, False)):

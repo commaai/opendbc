@@ -16,7 +16,7 @@
 #define LEAPMOTOR_ANGLE_CENTER 32500
 
 // Both torque limits use 0.05 Nm per bit, with the lower limit offset by -6 Nm.
-#define LEAPMOTOR_MAX_TORQUE_STEPS 46U
+#define LEAPMOTOR_MAX_TORQUE_STEPS 37U  // 1.85 Nm
 #define LEAPMOTOR_ZERO_LOWER_LIMIT 120U
 
 // ADDC_83.addc_acc_target_acc: byte 4, 0.05 m/s^2 per bit, raw 100 = 0 m/s^2. Must match CarControllerParams.

@@ -58,27 +58,6 @@ def leapmotor_checksum(address: int, sig, d: bytearray) -> int:
 ACC_STATE_READY = 2
 ACC_STATE_ENGAGED = 3
 
-# Each step increases EPS authority. Stock LCC settles between 25 and 46 steps.
-LCC_RAMP_IDLE = 0
-TORQUE_STEP = 0.05  # Nm
-LCC_RAMP_STEPS_MIN = 25
-LCC_RAMP_STEPS_MAX = 46
-# Ramp in faster than stock to reduce steering lag immediately after engagement.
-LCC_RAMP_IN_STEPS_PER_FRAME = 2
-
-
-def lcc_ramp_target(lat_accel: float, v_ego_kph: float, extra_steps: int = 0) -> int:
-  """Fit to stock LCC effort, with optional boost within the stock limit."""
-  steps = min(max(round(19.1 + 9.94 * abs(lat_accel) + 0.112 * v_ego_kph), LCC_RAMP_STEPS_MIN), LCC_RAMP_STEPS_MAX)
-  return min(steps + max(extra_steps, 0), LCC_RAMP_STEPS_MAX)
-
-
-def lcc_ramp_next(steps: int, lat_active: bool, target: int) -> int:
-  if not lat_active:
-    return LCC_RAMP_IDLE
-  rate = LCC_RAMP_IN_STEPS_PER_FRAME if steps < LCC_RAMP_STEPS_MIN else 1
-  return min(steps + rate, max(steps - 1, target))
-
 
 def driveoff_allowed(camera: dict) -> bool:
   return bool(camera["addc_driveoff_request"] and not camera["addc_dec_to_stop"] and not camera["addc_acc_hold_sts"])
@@ -92,7 +71,7 @@ def stock_aeb(camera: dict) -> bool:
                                           "addc_rctb_dec_req", "addc_raeb_dec_req", "addc_meb_dec_req")))
 
 
-def create_steering_control(packer, camera_lka: dict, apply_angle: float, lat_active: bool, lcc_ramp: int = LCC_RAMP_IDLE,
+def create_steering_control(packer, camera_lka: dict, apply_angle: float, lat_active: bool, torque_limit: float = 0.,
                             accel: float | None = None):
   # Preserve the camera counter across panda handoffs to and from stock emergency braking.
   values = {k: v for k, v in camera_lka.items() if k != "CHECKSUM"}
@@ -102,8 +81,8 @@ def create_steering_control(packer, camera_lka: dict, apply_angle: float, lat_ac
   values["addc_lka_steer_wheel_ang_req"] = 1 if lat_active else 0
   if lat_active:
     values["fsc_lateral_control_mode"] = 1
-    values["addc_ang_ctrl_trq_uppr_lim"] = lcc_ramp * TORQUE_STEP
-    values["addc_ang_ctrl_trq_lowr_lim"] = -lcc_ramp * TORQUE_STEP
+    values["addc_ang_ctrl_trq_uppr_lim"] = torque_limit
+    values["addc_ang_ctrl_trq_lowr_lim"] = -torque_limit
   return packer.make_can_msg("ADDC_83", 0, values)
 
 

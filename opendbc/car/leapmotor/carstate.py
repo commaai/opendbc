@@ -14,7 +14,6 @@ class CarState(CarStateBase):
     super().__init__(CP)
     self.steering_angle_last = 0.0
     self.steering_timestamp = 0
-    self.lateral_torque = 0.
     self.camera_timestamp = 0
     self.adas_lka: dict | None = None
     self.lateral_available_seen = False
@@ -51,7 +50,6 @@ class CarState(CarStateBase):
     ret.steeringRateDeg = sign * eps['eps_steer_wheel_rot_spd']
     self.steering_angle_last = angle
     ret.steeringTorque = eps['eps_steering_torque']
-    self.lateral_torque = eps['eps_lateral_ctrl_hand_torq']
     ret.steeringTorqueEps = eps['eps_motor_torque']
     # A lane-change nudge need not disengage angle control. Bit 63 is steering mode feedback.
     # The V35 valid-data flags are zero for valid measurements.

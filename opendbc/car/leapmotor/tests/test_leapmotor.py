@@ -161,8 +161,7 @@ class TestLeapmotorCan(unittest.TestCase):
         for lat_active, angle in ((False, camera["addc_lka_steering_wheel_angle"]), (True, -123.46), (True, 456.78)):
           with self.subTest(kind=kind, lat_active=lat_active, angle=angle):
             packer = CANPacker("leapmotor_b10")
-            ramp = 30
-            addr, out, bus = leapmotorcan.create_steering_control(packer, camera, angle, lat_active, ramp)
+            addr, out, bus = leapmotorcan.create_steering_control(packer, camera, angle, lat_active, torque_limit=1.5)
             self.assertEqual((addr, bus), (0x83, 0))
             self.assertEqual(out[1], dat[1])
             self.assertEqual(out[0], leapmotor_checksum(0x83, None, bytearray(out)))
@@ -177,57 +176,40 @@ class TestLeapmotorCan(unittest.TestCase):
             self.assertEqual(out[12] & ~8, dat[12] & ~8)
             self.assertEqual(out[17] & 128, dat[17] & 128)
 
-  def test_lcc_ramp_matches_stock(self):
-    target = leapmotorcan.lcc_ramp_target(0.15, 90.)
-    self.assertEqual(target, 31)
-    steps = 0
-    for i in range(18):
-      steps = leapmotorcan.lcc_ramp_next(steps, True, target)
-      self.assertEqual(steps, min(2 * (i + 1), 14 + i))
-    self.assertEqual(leapmotorcan.lcc_ramp_next(steps, False, target), 0)
-    self.assertEqual(leapmotorcan.lcc_ramp_next(24, True, 25), 25)
-    self.assertEqual(leapmotorcan.lcc_ramp_next(31, True, 25), 30)
-    for hexdata in REAL_ADAS_LKA["lcc"]:
-      camera = self.unpack(bytes.fromhex(hexdata))
-      upper = camera["addc_ang_ctrl_trq_uppr_lim"]
-      self.assertAlmostEqual(upper, -camera["addc_ang_ctrl_trq_lowr_lim"], delta=0.051)
-      self.assertTrue(1.25 <= upper <= 2.3)
-
-  def test_ramp_boost(self):
-    deepest = leapmotorcan.LCC_RAMP_STEPS_MAX
-    # extra steps go deeper, never beyond the deepest stock value
-    base = leapmotorcan.lcc_ramp_target(0.1, 15.0)
-    self.assertEqual(leapmotorcan.lcc_ramp_target(0.1, 15.0, 3), base + 3)
-    self.assertEqual(leapmotorcan.lcc_ramp_target(0.1, 15.0, 100), deepest)
-    self.assertEqual(leapmotorcan.lcc_ramp_target(3.0, 120.0, 5), deepest)
-
+  def test_torque_limit(self):
     from types import SimpleNamespace
-    from opendbc.car.leapmotor.carcontroller import CarController, get_safety_CP
-    from opendbc.car.leapmotor.values import CarControllerParams, DBC as LEAPMOTOR_DBC
-    controller = CarController(LEAPMOTOR_DBC["LEAPMOTOR_B10"], get_safety_CP())
+    # Raw ADDC_83 on 7c at the start and plateau of a stock steering intervention.
+    start = self.unpack(bytes.fromhex("5205004672007d00007d00702bb2810005f6007d000000000000000000000000"))
+    peak = self.unpack(bytes.fromhex("d304004673007d00007d00702b927f004bd3007d000000000000000000000000"))
+    self.assertAlmostEqual(start["addc_ang_ctrl_trq_uppr_lim"], CarControllerParams.TORQUE_DELTA_UP)
+    self.assertAlmostEqual(peak["addc_ang_ctrl_trq_uppr_lim"], CarControllerParams.TORQUE_MAX)
+    self.assertAlmostEqual(peak["addc_ang_ctrl_trq_lowr_lim"], -CarControllerParams.TORQUE_MAX)
 
-    def cs(angle, kph, eps=0):
-      return SimpleNamespace(lateral_torque=eps, out=SimpleNamespace(steeringAngleDeg=angle, vEgoRaw=kph / 3.6))
-    controller.apply_angle_last = 90.
-    for i in range(30):  # wheel 10 deg behind at 15 km/h: one step deeper per frame, up to the stock maximum
-      controller.ramp_boost = controller.update_ramp_boost(True, cs(80., 15.))
-      self.assertEqual(controller.ramp_boost, min(i + 1, leapmotorcan.LCC_RAMP_STEPS_MAX - leapmotorcan.LCC_RAMP_STEPS_MIN))
-    controller.ramp_boost = controller.update_ramp_boost(True, cs(88., 15.))  # 2 deg behind: hold
-    self.assertEqual(controller.ramp_boost, 21)
-    controller.ramp_boost = controller.update_ramp_boost(True, cs(89.5, 15.))  # caught up: one step back
-    self.assertEqual(controller.ramp_boost, 20)
-    self.assertEqual(controller.update_ramp_boost(False, cs(80., 15.)), 0)  # not steering
-    self.assertEqual(controller.update_ramp_boost(True, cs(80., CarControllerParams.RAMP_BOOST_MAX_SPEED + 1)), 0)  # fast
+    controller = CarController(DBC_NAMES, get_safety_CP())
+    cc = structs.CarControl(latActive=True)
+    cs = SimpleNamespace(adas_lka=self.unpack(bytes.fromhex(REAL_ADAS_LKA["off"][0])), camera_timestamp=0,
+                         driver_override=False, out=structs.CarState(vEgoRaw=20.))
 
-    # Stop increasing effort and then back off near the lateral torque cap, even while lagging.
-    hold, back = CarControllerParams.RAMP_BOOST_EPS_TORQUE_HOLD, CarControllerParams.RAMP_BOOST_EPS_TORQUE_BACK
-    controller.ramp_boost = 10
-    for eps in (hold, -hold, back - 0.01, -(back - 0.01)):
-      self.assertEqual(controller.update_ramp_boost(True, cs(80., 15., eps)), 10)
-    for eps in (back, -back, -1.74):
-      controller.ramp_boost = 10
-      self.assertEqual(controller.update_ramp_boost(True, cs(80., 15., eps)), 9)
-    self.assertEqual(controller.update_ramp_boost(True, cs(80., 15., hold - 0.01)), 11)  # below the hold: deeper again
+    def send():
+      cs.camera_timestamp += 20_000_000
+      _, frames = controller.update(cc.as_reader(), cs, cs.camera_timestamp)
+      self.assertEqual(controller.update(cc.as_reader(), cs, cs.camera_timestamp + 10_000_000)[1], [])
+      if not frames:
+        return None
+      msg = self.unpack(frames[0][1])
+      self.assertAlmostEqual(msg["addc_ang_ctrl_trq_uppr_lim"], -msg["addc_ang_ctrl_trq_lowr_lim"])
+      return msg["addc_ang_ctrl_trq_uppr_lim"]
+
+    for i in range(1, 25):
+      self.assertAlmostEqual(send(), min(i * 0.10, 1.85))
+    cs.driver_override = True
+    self.assertEqual(send(), 0.)
+    cs.driver_override = False
+    self.assertAlmostEqual(send(), 0.10)
+    cs.adas_lka["addc_aeb_dec_ctrl"] = 1
+    self.assertIsNone(send())
+    cs.adas_lka["addc_aeb_dec_ctrl"] = 0
+    self.assertAlmostEqual(send(), 0.10)
 
   def test_nudge_and_override(self):
     from opendbc.car.leapmotor.carstate import CarState
@@ -261,7 +243,6 @@ class TestLeapmotorCan(unittest.TestCase):
       CC.latActive = True
       CC.actuators.steeringAngleDeg = wanted
       CS = SimpleNamespace(driver_override=False, adas_lka=self.unpack(bytes.fromhex(REAL_ADAS_LKA["off"][0])), camera_timestamp=1, powertrain_state=None,
-                           steering_timestamp=0, lateral_torque=0.,
                            out=SimpleNamespace(steeringAngleDeg=wheel, vEgoRaw=kph / 3.6, standstill=False))
       controller.update(CC.as_reader(), CS, 0)
       return controller.lat_active_last
@@ -271,66 +252,6 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertTrue(steering_after_let_go(100., 100. - 44.))
     # the case the check was made for: wheel at +308 deg, model at +24, at walking pace
     self.assertFalse(steering_after_let_go(24., 308., kph=5.))
-
-  def test_departure_blend(self):
-    from types import SimpleNamespace
-
-    CP = get_safety_CP()
-    baseline, candidate = [CarController(DBC_NAMES, CP) for _ in range(2)]
-    CC = structs.CarControl(latActive=True)
-    CS = SimpleNamespace(driver_override=False, adas_lka=self.unpack(bytes.fromhex(REAL_ADAS_LKA["off"][0])), camera_timestamp=1, powertrain_state=None,
-                         steering_timestamp=0, lateral_torque=0., out=structs.CarState(vEgoRaw=25.))
-    step = 254  # paired limits change by +1 and -1 in their respective fields
-
-    def run(frame, torque=0., wheel=0., eps_age=0):
-      now = (frame + 10) * 10_000_000
-      CS.out.steeringAngleDeg = wheel
-      CS.steering_timestamp = now - eps_age
-      CS.camera_timestamp = frame // 2 + 1
-      sent = []
-      for controller, driver_torque in ((baseline, 0.), (candidate, torque)):
-        CS.out.steeringTorque = driver_torque
-        _, frames = controller.update(CC.as_reader(), CS, now)
-        sent.append(bytes(frames[0][1]) if frames else None)
-      original, blended = sent
-      if original is None:
-        self.assertIsNone(blended)
-        return None
-      assert blended is not None
-      self.assertEqual(original[1:16], blended[1:16])
-      self.assertEqual(original[18:], blended[18:])
-      self.assertEqual(blended[0], leapmotor_checksum(0x83, None, bytearray(blended)))
-      return int.from_bytes(blended[16:18], 'little') - int.from_bytes(original[16:18], 'little')
-
-    for frame in range(50):
-      # Torque alone and a gap alone are insufficient.
-      self.assertEqual(run(frame, torque=2. if frame < 25 else 0., wheel=0. if frame < 25 else 2.), None if frame % 2 else 0)
-    self.assertEqual(run(50, torque=2., wheel=2.), 0)
-    run(51, torque=2., wheel=2.)
-    self.assertEqual(run(52, torque=2., wheel=2., eps_age=25_000_000), 0)
-    run(53, torque=2., wheel=2.)
-    self.assertEqual(run(54, torque=2., wheel=2.), 0)
-    run(55, torque=2., wheel=2.)
-    self.assertEqual(run(56, torque=2., wheel=2.), step)
-    run(57, torque=2., wheel=2.)
-    self.assertEqual(run(58, torque=2., wheel=2.), 2 * step)
-    run(59)
-    self.assertEqual(run(60), step)
-    run(61)
-    self.assertEqual(run(62), 0)
-
-    for frame in range(63, 66):
-      run(frame, torque=2., wheel=2.)
-    self.assertEqual(run(66, torque=2., wheel=2.), step)
-    run(67, torque=2., wheel=2.)
-    CS.driver_override = True
-    self.assertEqual(run(68, torque=2., wheel=2.), 0)
-    self.assertFalse(candidate.lat_active_last)
-    self.assertEqual(candidate.blended_lcc_ramp, leapmotorcan.LCC_RAMP_IDLE)
-    run(69, torque=2., wheel=2.)
-    CS.driver_override = False
-    self.assertEqual(run(70, torque=2., wheel=2.), 0)
-    self.assertTrue(candidate.lat_active_last)
 
   def test_eps_status_bit_is_not_torque(self):
     # Real EPS_18D frames from route 26e (22:19:39, openpilot steering at 60 km/h): bit 180 turns on for 1 s. Read
@@ -354,7 +275,6 @@ class TestLeapmotorCan(unittest.TestCase):
       parsers[Bus.pt].update([(int((i + 1) * 1e7), [(0x18D, bytes.fromhex(frames[min(i, 1)]), 0)])])
       parsers[Bus.cam].update([(int((i + 1) * 1e7), [])])
       CS.update(parsers)
-      self.assertLess(abs(CS.lateral_torque), 0.3)
       self.assertFalse(CS.driver_override)
 
   def test_accel_replaces_only_the_request(self):
