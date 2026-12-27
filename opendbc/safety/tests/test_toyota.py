@@ -163,7 +163,6 @@ class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest
 
   cnt_angle_cmd = 0
 
-  MAX_MEAS_TORQUE = 1500  # max allowed measured EPS torque before wind down
   MAX_LTA_DRIVER_TORQUE = 150  # max allowed driver torque before wind down
 
   @property
@@ -233,7 +232,7 @@ class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest
     controls_allowed:
     * STEER_REQUEST and STEER_REQUEST_2 do not mismatch
     * TORQUE_WIND_DOWN is only set to 0 or 100 when STEER_REQUEST and STEER_REQUEST_2 are both 1
-    * Full torque messages are blocked if either EPS torque or driver torque is above the threshold
+    * Full torque messages are only blocked if driver torque is above the threshold, not on EPS torque
 
     not controls_allowed:
     * STEER_REQUEST, STEER_REQUEST_2, and TORQUE_WIND_DOWN are all 0
@@ -258,14 +257,14 @@ class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest
             should_tx = not (req or req2) and torque_wind_down == 0
             self.assertEqual(should_tx, self._tx(self._lta_msg(req, req2, angle, torque_wind_down)))
 
-    # Test max EPS torque and driver override thresholds (independent of angle, test a few representative angles)
+    # Test driver override threshold at any EPS torque (independent of angle, test a few representative angles)
     for angle in (-89, 0, 89):
       self.safety.set_controls_allowed(True)
       self._reset_angle_measurement(angle)
       self._set_prev_desired_angle(angle)
 
       cases = itertools.product(
-        (0, self.MAX_MEAS_TORQUE - 1, self.MAX_MEAS_TORQUE, self.MAX_MEAS_TORQUE + 1, self.MAX_MEAS_TORQUE * 2),
+        (0, 1500, 3000),
         (0, self.MAX_LTA_DRIVER_TORQUE - 1, self.MAX_LTA_DRIVER_TORQUE, self.MAX_LTA_DRIVER_TORQUE + 1, self.MAX_LTA_DRIVER_TORQUE * 2)
       )
 
@@ -274,14 +273,16 @@ class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest
           for _ in range(6):
             self._rx(self._torque_meas_msg(sign * eps_torque, sign * driver_torque))
 
-          # Toyota adds 1 to EPS torque since it is rounded after EPS factor
-          should_tx = (eps_torque - 1) <= self.MAX_MEAS_TORQUE and driver_torque <= self.MAX_LTA_DRIVER_TORQUE
+          should_tx = driver_torque <= self.MAX_LTA_DRIVER_TORQUE
           self.assertEqual(should_tx, self._tx(self._lta_msg(1, 1, angle, 100)))
           self.assertTrue(self._tx(self._lta_msg(1, 1, angle, 0)))  # should tx if we wind down torque
 
       # only the smaller of |min| and |max| over the window is checked
-      self._rx(self._torque_meas_msg(0, 0))
-      self.assertTrue(self._tx(self._lta_msg(1, 1, angle, 100)))
+      for sign in (-1, 1):
+        for _ in range(6):
+          self._rx(self._torque_meas_msg(0, sign * self.MAX_LTA_DRIVER_TORQUE * 2))
+        self._rx(self._torque_meas_msg(0, 0))
+        self.assertTrue(self._tx(self._lta_msg(1, 1, angle, 100)))
 
   def test_angle_measurements(self):
     """
