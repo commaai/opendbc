@@ -106,12 +106,16 @@ static void leapmotor_rx_hook(const CANPacket_t *msg) {
   // The RX allowlist accepts ADDC_83 only from the camera bus.
   if (msg->addr == LEAPMOTOR_ADAS_LKA) {
     safety.leapmotor_stock_aeb = leapmotor_aeb_active(msg);
+    // A command in flight can cross the next camera frame. Only consecutive, unsent counters are eligible.
+    bool consecutive = volkswagen_mxb_get_counter(msg) == ((safety.leapmotor_camera[1] + 1U) & 0xFU);
+    bool pending = consecutive && (safety.leapmotor_camera_pending > 0U);
+    safety.leapmotor_camera_pending = safety.leapmotor_stock_aeb ? 0U : (pending ? 2U : 1U);
+    safety.leapmotor_camera_prev_ts = safety.leapmotor_camera_ts;
     for (uint8_t i = 0U; i < 32U; i++) {
       safety.leapmotor_camera[i] = msg->data[i];
     }
     safety.leapmotor_camera_seen = true;
     safety.leapmotor_camera_ts = safety_ts;
-    safety.leapmotor_camera_tx_count = 0U;
   }
 }
 
@@ -138,16 +142,15 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
     }
     int desired_angle = LEAPMOTOR_ANGLE_CENTER - (int)GET_BYTES_LE(msg, 13, 2);
     bool steer_req = GET_BIT(msg, 99U);
-    // The two 50 Hz senders can drift across a control tick. Allow one reuse, never beyond two periods.
+    uint32_t lag = (safety.leapmotor_camera[1] - volkswagen_mxb_get_counter(msg)) & 0xFU;
     if (safety.leapmotor_camera_seen) {
-      uint32_t age = safety_get_ts_elapsed(safety_ts, safety.leapmotor_camera_ts);
-      uint8_t max_tx = (age < 10000U) ? 1U : 2U;
-      if ((age >= 40000U) || (safety.leapmotor_camera_tx_count >= max_tx)) {
+      uint32_t ts = (lag == 0U) ? safety.leapmotor_camera_ts : safety.leapmotor_camera_prev_ts;
+      if ((lag >= safety.leapmotor_camera_pending) || (safety_get_ts_elapsed(safety_ts, ts) >= 40000U)) {
         tx = false;
       }
     }
 
-    // Preserve the camera's ACC and warning fields. The sender owns the counter and steering.
+    // Even an in-flight command must match the latest ACC and warning fields.
     static const uint8_t editable[32] = {[1] = 0x0FU, [4] = 0xFFU, [12] = 8U, [13] = 0xFFU, [14] = 0xFFU, [16] = 0xFFU, [17] = 0x7FU};
     for (uint8_t i = 1U; i < 32U; i++) {
       if (((msg->data[i] ^ safety.leapmotor_camera[i]) & (0xFFU ^ editable[i])) != 0U) {
@@ -179,7 +182,7 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
     if (tx) {
       tx = !steer_angle_cmd_checks_vm(desired_angle, steer_req, LEAPMOTOR_STEERING_LIMITS, LEAPMOTOR_STEERING_PARAMS);
       if (tx && safety.leapmotor_camera_seen) {
-        safety.leapmotor_camera_tx_count++;
+        safety.leapmotor_camera_pending = (uint8_t)lag;
       }
     }
   }

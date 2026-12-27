@@ -71,11 +71,9 @@ def stock_aeb(camera: dict) -> bool:
                                           "addc_rctb_dec_req", "addc_raeb_dec_req", "addc_meb_dec_req")))
 
 
-def create_steering_control(packer, camera: dict, apply_angle: float, lat_active: bool, torque_limit: float,
-                            accel: float | None, counter: int):
+def create_steering_control(packer, camera: dict, apply_angle: float, lat_active: bool, torque_limit: float, accel: float | None):
   values = {
     **camera,
-    "COUNTER": counter,
     "addc_acc_target_acc": camera["addc_acc_target_acc"] if accel is None else accel,
     "addc_ess_tq": 0,
     "addc_lka_steering_wheel_angle": apply_angle,

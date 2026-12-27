@@ -20,10 +20,12 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.apply_angle_last = 0.
-    self.lat_active_last = False
+    self.apply_angle_prev = 0.
+    self.lat_active = False
     self.VM = VehicleModel(get_safety_CP())
-    self.last_steer_frame = -CarControllerParams.STEER_STEP
-    self.steer_counter: int | None = None
+    self.camera_timestamp = 0
+    self.torque_limit = 0.
+    self.eps_active_last = False
 
   def long_accel(self, CC, camera_lka: dict, standstill: bool) -> float | None:
     if not (self.CP.openpilotLongitudinalControl and CC.longActive and
@@ -38,51 +40,46 @@ class CarController(CarControllerBase):
       accel = min(accel, camera_accel)
     return accel
 
+  def update_steering(self, CC, CS, lat_active: bool):
+    angle = CS.out.steeringAngleDeg
+    target = CC.actuators.steeringAngleDeg
+    speed = CS.out.vEgoRaw
+
+    # Track the wheel until the EPS takes control. Send an inactive frame when it releases.
+    if not self.lat_active or not CS.eps_active:
+      max_angle = get_max_angle_vm(max(speed, 1.), self.VM, CarControllerParams)
+      within_limits = abs(target - angle) < CarControllerParams.TAKE_BACK_MAX_ANGLE_ERROR and abs(angle) < max_angle - 1.
+      released = self.eps_active_last and not CS.eps_active
+      lat_active = lat_active and within_limits and not released
+      target = angle
+      self.torque_limit = 0.
+
+    # A single lost frame must not put the next request two steps ahead of panda.
+    for reference in (self.apply_angle_last, self.apply_angle_prev):
+      target = apply_steer_angle_limits_vm(target, reference, speed, angle, lat_active, CarControllerParams, self.VM)
+    self.apply_angle_prev = self.apply_angle_last if lat_active else target
+    self.apply_angle_last = target
+    self.lat_active = lat_active
+    self.eps_active_last = CS.eps_active
+    self.torque_limit = min(self.torque_limit + CarControllerParams.TORQUE_DELTA_UP, CarControllerParams.TORQUE_MAX) if lat_active else 0.
+
   def update(self, CC, CS, now_nanos):
     can_sends = []
-    last = CS.steer_loopback
-    if last is not None and now_nanos - CS.steer_loopback_timestamp > CarControllerParams.STEER_TIMEOUT_NS:
-      last = None
-    unconfirmed = last is not None and self.steer_counter is not None and (last["COUNTER"] + 1) % 16 != self.steer_counter
-    # Shift the 50 Hz send by one tick after a missed echo. A new ACC request can reach panda before our packet.
-    if self.frame - self.last_steer_frame >= CarControllerParams.STEER_STEP + int(unconfirmed):
-      self.last_steer_frame = self.frame
-      camera = CS.adas_lka
-      stale = CS.camera_timestamp > 0 and now_nanos - CS.camera_timestamp >= CarControllerParams.STEER_TIMEOUT_NS
-      send_adas = not stale and not CS.camera_aeb
-      active = send_adas and CS.camera_timestamp > 0 and not CS.out.brakePressed
-      angle = CS.out.steeringAngleDeg
-      target = CC.actuators.steeringAngleDeg
-      speed = CS.out.vEgoRaw
 
-      # Rate-limit from the last command panda actually transmitted.
-      lat_active = active and CC.latActive and not CS.driver_override and last is not None
-      last_angle, last_torque = angle, 0.
-      if lat_active:
-        last_angle = last["addc_lka_steering_wheel_angle"]
-        if last["addc_lka_steer_wheel_ang_req"]:
-          lat_active = self.lat_active_last
-          last_torque = last["addc_ang_ctrl_trq_uppr_lim"]
-        else:
-          max_angle = get_max_angle_vm(max(speed, 1.), self.VM, CarControllerParams)
-          lat_active = abs(target - angle) < CarControllerParams.TAKE_BACK_MAX_ANGLE_ERROR and abs(angle) < max_angle - 1.
+    # Send once per 50 Hz camera update so ACC and steering use the same counter.
+    startup = not CS.camera_timestamp and self.frame % CarControllerParams.STEER_STEP == 0
+    if startup or CS.camera_timestamp != self.camera_timestamp:
+      timeout = CarControllerParams.STEER_TIMEOUT_NS
+      continuous = self.camera_timestamp > 0 and CS.camera_timestamp - self.camera_timestamp < timeout
+      self.camera_timestamp = CS.camera_timestamp
+      send_adas = not CS.camera_aeb and now_nanos - CS.camera_timestamp < timeout
+      active = send_adas and not startup and not CS.out.brakePressed
+      eps_fresh = CS.steering_timestamp > 0 and now_nanos - CS.steering_timestamp < timeout
+      self.update_steering(CC, CS, active and continuous and eps_fresh and CC.latActive and not CS.driver_override)
 
-        # Retry an unconfirmed step before reversing direction.
-        if self.lat_active_last and unconfirmed:
-          target = self.apply_angle_last
-
-      self.apply_angle_last = apply_steer_angle_limits_vm(target, last_angle, speed, angle, lat_active, CarControllerParams, self.VM)
-      self.lat_active_last = lat_active
-      if send_adas:
-        # Seed from the camera at startup and when taking over again after stock AEB.
-        if self.steer_counter is None:
-          self.steer_counter = CS.camera_counter
-        torque = min(last_torque + CarControllerParams.TORQUE_DELTA_UP, CarControllerParams.TORQUE_MAX) if lat_active else 0.
-        accel = self.long_accel(CC, camera, CS.out.standstill) if active and not CS.out.gasPressed else None
-        can_sends.append(leapmotorcan.create_steering_control(self.packer, camera, self.apply_angle_last, lat_active, torque, accel, self.steer_counter))
-        self.steer_counter = (self.steer_counter + 1) % 16
-      else:
-        self.steer_counter = None
+      if startup or send_adas:
+        accel = self.long_accel(CC, CS.adas_lka, CS.out.standstill) if active and not CS.out.gasPressed else None
+        can_sends.append(leapmotorcan.create_steering_control(self.packer, CS.adas_lka, self.apply_angle_last, self.lat_active, self.torque_limit, accel))
 
     if self.frame % CarControllerParams.STEER_STEP == 0 and CC.cruiseControl.cancel and CS.out.cruiseState.enabled and CS.powertrain_state is not None:
       can_sends.append(leapmotorcan.create_cancel(self.packer, CS.powertrain_state))

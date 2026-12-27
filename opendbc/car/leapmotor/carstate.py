@@ -12,7 +12,7 @@ GEARS = {0: GearShifter.park, 1: GearShifter.reverse, 2: GearShifter.neutral, 3:
 def get_adas_values(camera: dict) -> dict:
   # Stock ACC and warnings share ADDC_83 with our steering command.
   return {s: camera[s] for s in (
-    "addc_acc_fun_type", "addc_acc_mode", "addc_driveoff_request", "addc_dec_to_stop", "addc_acc_available",
+    "COUNTER", "addc_acc_fun_type", "addc_acc_mode", "addc_driveoff_request", "addc_dec_to_stop", "addc_acc_available",
     "fsc_iacc_speed_change_request", "addc_acc_target_acc", "addc_acc_target_acc_vd", "addc_acc_recording_pulse",
     "addc_vehicle_speed_ctl_vd", "addc_vehicle_speed_ctl", "addc_acc_epb_req", "addc_acc_vehicle_direct_ctl",
     "addc_acc_vehicle_direct_ctl_vd", "addc_acc_hold_sts", "addc_acc_avh_req", "addc_acc_vlc_ctl_req", "addc_acc_ovrd_sts",
@@ -30,15 +30,13 @@ class CarState(CarStateBase):
     self.steering_angle_last = 0.0
     self.steering_timestamp = 0
     self.camera_timestamp = 0
-    self.camera_counter = 0
     # Before the first camera frame, use the B10's inactive startup values.
     self.adas_lka = {
       "addc_acc_target_acc": 0, "addc_acc_target_acc_vd": 1, "addc_vehicle_speed_ctl_vd": 1,
       "addc_acc_vehicle_direct_ctl_vd": 1, "addc_aeb_target_dec": 0, "fsc_lateral_control_mode": 0,
     }
     self.camera_aeb = False
-    self.steer_loopback: dict | None = None
-    self.steer_loopback_timestamp = 0
+    self.eps_active = False
     self.lateral_available_seen = False
     self.steering_pressed = False
     self.driver_override_frames = 0
@@ -85,6 +83,7 @@ class CarState(CarStateBase):
     ret.steeringPressed = self.steering_pressed and not invalid
     self.driver_override = invalid or self.driver_override_frames >= 3 or eps['eps_lateral_not_available_reason'] == 2
     ret.steerFaultPermanent = bool(eps['eps_fault'] or eps['eps_failure_sts'])
+    self.eps_active = bool(eps['eps_lateral_active'])
     available = bool(eps['eps_lateral_available'])
     self.lateral_available_seen |= available
     ret.steerFaultTemporary = invalid or (self.lateral_available_seen and not available)
@@ -103,7 +102,6 @@ class CarState(CarStateBase):
     camera = cp_cam.vl['ADDC_83']
     self.camera_timestamp = cp_cam.ts_nanos['ADDC_83']['COUNTER']
     if self.camera_timestamp:
-      self.camera_counter = int(camera["COUNTER"])
       self.adas_lka = get_adas_values(camera)
     self.camera_aeb = leapmotorcan.stock_aeb(camera)
     ret.accFaulted = camera['addc_acc_mode'] == 7
@@ -118,10 +116,6 @@ class CarState(CarStateBase):
     ret.stockAeb = self.camera_aeb or bool(brakes['ibc_aeb_active'] or brakes['ibc_low_aeb_active'])
     ret.stockFcw = bool(cp_cam.vl['ROAD_SIGNS']['FCW'])
 
-    loopback = can_parsers[Bus.loopback]
-    self.steer_loopback_timestamp = loopback.ts_nanos['ADDC_83']['COUNTER']
-    self.steer_loopback = loopback.vl['ADDC_83'] if self.steer_loopback_timestamp else None
-
     return ret
 
   @staticmethod
@@ -130,5 +124,4 @@ class CarState(CarStateBase):
     return {
       Bus.pt: CANParser(dbc, [("BSD_LEFT", float('nan')), ("BSD_RIGHT", float('nan'))], 0),
       Bus.cam: CANParser(dbc, [("ADDC_83", 50)], 2),
-      Bus.loopback: CANParser(dbc, [("ADDC_83", float('nan'))], 128),
     }
