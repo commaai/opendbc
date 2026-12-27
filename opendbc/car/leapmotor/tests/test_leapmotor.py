@@ -182,8 +182,8 @@ class TestLeapmotorCan(unittest.TestCase):
     start = self.unpack(bytes.fromhex("5205004672007d00007d00702bb2810005f6007d000000000000000000000000"))
     peak = self.unpack(bytes.fromhex("d304004673007d00007d00702b927f004bd3007d000000000000000000000000"))
     self.assertAlmostEqual(start["addc_ang_ctrl_trq_uppr_lim"], CarControllerParams.TORQUE_DELTA_UP)
-    self.assertAlmostEqual(peak["addc_ang_ctrl_trq_uppr_lim"], CarControllerParams.TORQUE_MAX)
-    self.assertAlmostEqual(peak["addc_ang_ctrl_trq_lowr_lim"], -CarControllerParams.TORQUE_MAX)
+    self.assertAlmostEqual(peak["addc_ang_ctrl_trq_uppr_lim"], 1.85)
+    self.assertAlmostEqual(peak["addc_ang_ctrl_trq_lowr_lim"], -1.85)
 
     controller = CarController(DBC_NAMES, get_safety_CP())
     cc = structs.CarControl(latActive=True)
@@ -201,7 +201,7 @@ class TestLeapmotorCan(unittest.TestCase):
       return msg["addc_ang_ctrl_trq_uppr_lim"]
 
     for i in range(1, 25):
-      self.assertAlmostEqual(send(), min(i * 0.10, 1.85))
+      self.assertAlmostEqual(send(), min(i * 0.10, 2.30))
     cs.driver_override = True
     self.assertEqual(send(), 0.)
     cs.driver_override = False
