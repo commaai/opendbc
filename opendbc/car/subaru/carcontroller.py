@@ -1,7 +1,7 @@
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, make_tester_present_msg, rate_limit
-from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm
+from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.values import CAR, DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags
@@ -26,6 +26,7 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.apply_torque_last = 0
     self.apply_angle_last = 0
+    self.lat_ready = False
 
     self.cruise_button_prev = 0
     self.steer_rate_counter = 0
@@ -43,7 +44,8 @@ class CarController(CarControllerBase):
 
     # *** steering ***
     if (self.frame % self.p.STEER_STEP) == 0 and self.CP.flags & SubaruFlags.LKAS_ANGLE:
-      lat_active = CC.latActive
+      # the EPS faults if the driver turns past the max angle while we steer, 5 deg margin to not toggle at the limit
+      lat_active = CC.latActive and self.lat_ready and abs(CS.out.steeringAngleDeg) < self.p.ANGLE_LIMITS.STEER_ANGLE_MAX + 5
       apply_angle = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
                                                 CS.out.steeringAngleDeg, lat_active, self.p, self.VM)
 
@@ -54,6 +56,11 @@ class CarController(CarControllerBase):
 
       can_sends.append(subarucan.create_steering_control_angle(self.packer, apply_angle, lat_active))
       self.apply_angle_last = apply_angle
+
+      # only start steering when the wheel is within the limits
+      max_angle = get_max_angle_vm(max(CS.out.vEgoRaw - 1, 1), self.VM, self.p)  # same speed tolerance as panda
+      within_max = lat_active or abs(CS.out.steeringAngleDeg) < self.p.ANGLE_LIMITS.STEER_ANGLE_MAX
+      self.lat_ready = CC.latActive and within_max and abs(apply_angle) < max_angle
 
     elif (self.frame % self.p.STEER_STEP) == 0:
       apply_torque = int(round(actuators.torque * self.p.STEER_MAX))

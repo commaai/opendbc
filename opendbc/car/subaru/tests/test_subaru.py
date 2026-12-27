@@ -2,7 +2,7 @@ import unittest
 
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
-from opendbc.car.lateral import get_max_angle_delta_vm
+from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.subaru.carcontroller import get_safety_CP
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
 from opendbc.car.subaru.interface import CarInterface
@@ -50,3 +50,25 @@ class TestSubaruAngleControl(unittest.TestCase):
       self.assertLessEqual(abs(angle - last), max_angle_delta + 1e-3)
       last = angle
     self.assertGreater(last, 0)
+
+  def test_steer_request(self):
+    max_angle = get_max_angle_vm(25 - 1, self.VM, self.params)
+    for i, (v_ego, angle, lat_active, steer_req) in enumerate((
+      (25, 0, True, False),  # one inactive message first
+      (25, 0, True, True),
+      (25, 0, False, False),
+      (25, -max_angle - 0.1, True, False),  # don't start past the lateral accel limit
+      (25, max_angle - 0.1, True, False),
+      (25, max_angle - 0.1, True, True),
+      (25, max_angle + 1, True, True),  # keep steering once active
+      (35, 0, True, True),
+      (35, 0, True, False),  # let go when the speed jumps, panda would block us
+      (2, 189, True, True),
+      (2, 191, True, True),
+      (2, 191, True, True),
+      (2, -196, True, False),  # release past the max angle
+      (2, 191, True, False),  # don't start again until below it
+      (2, 189, True, False),
+      (2, 189, True, True),
+    )):
+      self.assertEqual(steer_req, self._steer(v_ego, angle, 0, lat_active)[0], f"message {i}")
