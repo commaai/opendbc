@@ -20,15 +20,6 @@ from opendbc.car.psa.values import CAR as PSA
 from opendbc.car.mg.values import CAR as MG
 from opendbc.car.leapmotor.values import CAR as LEAPMOTOR
 
-# panda safety stores angle_meas in brand-specific CAN units (angle_deg_to_can in opendbc/safety/modes/*.h).
-ANGLE_DEG_TO_CAN = {
-  "tesla": -10,
-  "toyota": 17.452007,
-  "nissan": 100,
-  "psa": 10,
-  "leapmotor": 50,
-}
-
 # FIXME: add routes for these cars
 non_tested_cars = [
   MOCK.MOCK,
@@ -56,7 +47,6 @@ class CarTestRoute(NamedTuple):
   route: str
   car_model: Platform | None
   segment: int | None = None
-  replay_can_for_tx: bool = False  # controllers that only transmit in response to incoming frames
 
 
 routes = [
@@ -375,7 +365,7 @@ routes = [
 
   CarTestRoute("5d61e2f6e1f247f3/00000054--d3dfb01b34", MG.MG_5_EV),
 
-  CarTestRoute("8ae32b57e2f9d13c/0000025f--a58bd2c2f5", LEAPMOTOR.LEAPMOTOR_B10, segment=10, replay_can_for_tx=True),
+  CarTestRoute("8ae32b57e2f9d13c/0000025f--a58bd2c2f5", LEAPMOTOR.LEAPMOTOR_B10, segment=10),
 
   # Segments that test specific issues
   # Controls mismatch due to standstill threshold

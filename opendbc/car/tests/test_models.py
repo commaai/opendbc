@@ -18,7 +18,7 @@ from opendbc.car.fingerprints import MIGRATION
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.logreader import LogReader
 from opendbc.car.structs import car
-from opendbc.car.tests.routes import ANGLE_DEG_TO_CAN, CarTestRoute, non_tested_cars, routes
+from opendbc.car.tests.routes import CarTestRoute, non_tested_cars, routes
 from opendbc.car.toyota.values import ToyotaFlags
 from opendbc.car.values import PLATFORMS, Platform
 from opendbc.car.volkswagen.values import VolkswagenFlags
@@ -28,6 +28,15 @@ from opendbc.testing import fuzzy_test
 
 SafetyModel = car.CarParams.SafetyModel
 SteerControlType = structs.CarParams.SteerControlType
+
+# panda safety stores angle_meas in brand-specific CAN units (angle_deg_to_can in opendbc/safety/modes/*.h).
+ANGLE_DEG_TO_CAN = {
+  "tesla": -10,
+  "toyota": 17.452007,
+  "nissan": 100,
+  "psa": 10,
+  "leapmotor": 50,
+}
 
 NUM_JOBS = int(os.environ.get("NUM_JOBS", "1"))
 JOB_ID = int(os.environ.get("JOB_ID", "0"))
@@ -289,11 +298,11 @@ class TestCarModelBase(unittest.TestCase):
       # Some archived MLB routes record alpha longitudinal, which current MLB safety does not support.
       controller_params = self.CarInterface.get_params(self.platform, self.fingerprint, self.CP.carFw, False, False, docs=False)
 
-    def test_car_controller(car_control):
+    def run_controller(car_control, replay=False):
       msgs_sent = 0
       CI = self.CarInterface(controller_params)
       for frame in range(round(10.0 / DT_CTRL)):
-        if self.test_route and self.test_route.replay_can_for_tx:
+        if replay:
           can = self.can_msgs[frame]
           now_nanos = can[0]
           for msg in can[1]:
@@ -308,6 +317,13 @@ class TestCarModelBase(unittest.TestCase):
         for addr, dat, bus in sendcan:
           packet = libsafety_py.make_CANPacket(addr, bus % 4, dat)
           self.assertTrue(self.safety.safety_tx_hook(packet), (addr, dat, bus))
+      return msgs_sent
+
+    def test_car_controller(car_control):
+      msgs_sent = run_controller(car_control)
+      if not msgs_sent:
+        # Some controllers only transmit in response to incoming frames.
+        msgs_sent = run_controller(car_control, replay=True)
       self.assertGreater(msgs_sent, 50)
 
     test_car_controller(structs.CarControl().as_reader())
