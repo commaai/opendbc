@@ -11,7 +11,6 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 from urllib.request import urlopen
 
-from opendbc.can import CANPacker
 from opendbc.car import DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import FRAME_FINGERPRINT, interfaces
@@ -19,7 +18,7 @@ from opendbc.car.fingerprints import MIGRATION
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.logreader import LogReader
 from opendbc.car.structs import car
-from opendbc.car.tests.routes import CarTestRoute, non_tested_cars, routes
+from opendbc.car.tests.routes import ANGLE_DEG_TO_CAN, CarTestRoute, non_tested_cars, routes
 from opendbc.car.toyota.values import ToyotaFlags
 from opendbc.car.values import PLATFORMS, Platform
 from opendbc.car.volkswagen.values import VolkswagenFlags
@@ -29,15 +28,6 @@ from opendbc.testing import fuzzy_test
 
 SafetyModel = car.CarParams.SafetyModel
 SteerControlType = structs.CarParams.SteerControlType
-
-# panda safety stores angle_meas in brand-specific CAN units (angle_deg_to_can in opendbc/safety/modes/*.h).
-ANGLE_DEG_TO_CAN = {
-  "tesla": -10,
-  "toyota": 17.452007,
-  "nissan": 100,
-  "psa": 10,
-  "leapmotor": 50,
-}
 
 NUM_JOBS = int(os.environ.get("NUM_JOBS", "1"))
 JOB_ID = int(os.environ.get("JOB_ID", "0"))
@@ -299,24 +289,21 @@ class TestCarModelBase(unittest.TestCase):
       # Some archived MLB routes record alpha longitudinal, which current MLB safety does not support.
       controller_params = self.CarInterface.get_params(self.platform, self.fingerprint, self.CP.carFw, False, False, docs=False)
 
-    # Leapmotor replaces each camera frame once and copies the VCU frame for cancel.
-    packer = CANPacker("leapmotor_b10") if self.CP.brand == "leapmotor" else None
-
     def test_car_controller(car_control):
-      now_nanos = 0
       msgs_sent = 0
       CI = self.CarInterface(controller_params)
       for frame in range(round(10.0 / DT_CTRL)):
-        can = []
-        if packer is not None and frame % 2 == 0:
-          messages = [packer.make_can_msg("ADDC_83", 2, {"addc_acc_target_acc": 0}),
-                      packer.make_can_msg("VCU_B7", 0, {"vcu_acc_active_sts": car_control.cruiseControl.cancel})]
-          for addr, dat, bus in messages:
-            self.assertTrue(self.safety.safety_rx_hook(libsafety_py.make_CANPacket(addr, bus, dat)))
-          can.append((now_nanos, [CanData(*msg) for msg in messages]))
-        CI.update(can)
+        if self.test_route and self.test_route.replay_can_for_tx:
+          can = self.can_msgs[frame]
+          now_nanos = can[0]
+          for msg in can[1]:
+            if msg.src < 64:
+              self.assertTrue(self.safety.safety_rx_hook(libsafety_py.make_CANPacket(msg.address, msg.src % 4, msg.dat)))
+          CI.update([can])
+        else:
+          now_nanos = frame * int(DT_CTRL * 1e9)
+          CI.update([])
         _, sendcan = CI.apply(car_control, now_nanos)
-        now_nanos += int(DT_CTRL * 1e9)
         msgs_sent += len(sendcan)
         for addr, dat, bus in sendcan:
           packet = libsafety_py.make_CANPacket(addr, bus % 4, dat)
