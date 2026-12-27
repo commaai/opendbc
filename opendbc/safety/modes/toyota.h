@@ -200,7 +200,6 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
     .wheelbase = 2.68986f,
   };
 
-  const int TOYOTA_LTA_MAX_MEAS_TORQUE = 1500;
   const int TOYOTA_LTA_MAX_DRIVER_TORQUE = 150;
 
   // longitudinal limits
@@ -289,12 +288,8 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
         tx = false;
       }
 
-      // check if we should wind down torque
+      // wind down torque on driver override
       if (toyota_torque_over_limit(&safety.torque_driver, TOYOTA_LTA_MAX_DRIVER_TORQUE) && (torque_wind_down != 0U)) {
-        tx = false;
-      }
-
-      if (toyota_torque_over_limit(&safety.torque_meas, TOYOTA_LTA_MAX_MEAS_TORQUE) && (torque_wind_down != 0U)) {
         tx = false;
       }
     }
