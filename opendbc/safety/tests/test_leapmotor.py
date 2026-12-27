@@ -407,18 +407,19 @@ class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAc
 
 class TestLeapmotorIgnition(common.CanIgnitionSafetyTest):
   DBC = "leapmotor_b10"
-  IGNITION_VALUES = range(4)
+  IGNITION_VALUES = range(2)
   IGNITION_ON_VALUES = {1}  # READY
   IGNITION_COUNTER_MOD = 16
 
   def _ignition_msg(self, value, counter=None, bus=0):
-    return self.packer.make_can_msg_safety("VCU_B7", bus, {"vcu_vehicle_speed_vd": value, "COUNTER": counter})
+    return self.packer.make_can_msg_safety("VCU_B7", bus, {"vcu_vehicle_sts": value, "COUNTER": counter})
 
   def test_wake_ready_shutdown(self):
+    # On route 3b speed validity changes before READY and clears after shutdown.
     self.assertFalse(self._send_first(0, 0))
-    self.assertFalse(self._send(2, 1))  # body awake, drive system off
-    self.assertTrue(self._send(1, 2))   # READY
-    self.assertFalse(self._send(2, 3))  # shutdown, still awake
+    for counter, ready in enumerate((0, 1, 0), 1):
+      msg = self.packer.make_can_msg_safety("VCU_B7", 0, {"vcu_vehicle_sts": ready, "vcu_vehicle_speed_vd": 1, "COUNTER": counter})
+      self.assertEqual(self._ignition(msg, read=True), bool(ready))
 
 
 if __name__ == "__main__":

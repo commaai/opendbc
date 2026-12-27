@@ -73,12 +73,12 @@ void ignition_can_hook(const CANPacket_t *msg) {
     prev_counter_tesla = counter;
   }
 
-  // Leapmotor B10: POWERTRAIN_STATE bits 36–37 are 1 in READY and 2 while awake before startup or after shutdown.
+  // Leapmotor B10: VCU_B7.vcu_vehicle_sts is set while the drive system is ready.
   if (msg_matches(msg, 0xB7U, 0U, 32U)) {
     uint8_t counter = msg->data[1] & 0xFU;
 
     if ((prev_counter_leapmotor != IGNITION_NO_COUNTER) && (counter == ((prev_counter_leapmotor + 1U) % 16U))) {
-      ignition_can = ((msg->data[4] >> 4U) & 0x3U) == 1U;
+      ignition_can = GET_BIT(msg, 18U);
       ignition_can_cnt = 0U;
     }
     prev_counter_leapmotor = counter;
