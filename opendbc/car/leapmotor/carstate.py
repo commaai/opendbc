@@ -1,7 +1,6 @@
-from opendbc.car import DT_CTRL, Bus, structs
+from opendbc.car import Bus, structs
 from opendbc.can.parser import CANParser
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.interfaces import CarStateBase
 from opendbc.car.leapmotor import leapmotorcan
 from opendbc.car.leapmotor.values import DBC, CarControllerParams
@@ -15,87 +14,83 @@ class CarState(CarStateBase):
     super().__init__(CP)
     self.steering_angle_last = 0.0
     self.steering_timestamp = 0
+    self.lateral_torque = 0.
+    self.camera_timestamp = 0
     self.adas_lka: dict | None = None
-    self.lka_received_seen = False
+    self.lateral_available_seen = False
+    self.steering_pressed = False
     self.driver_override_frames = 0
     self.driver_override = False
-    self.tracking_pressed_cnt = 0
-    self.tracking_override_frames = 0
-    self.driver_override_tracking = False
-    self.eps_torque_lagged = FirstOrderFilter(0., CarControllerParams.EPS_TORQUE_LAG, DT_CTRL)
     self.powertrain_state: dict | None = None
-    self.vehicle_state: dict | None = None
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
     cp_cam = can_parsers[Bus.cam]
     ret = structs.CarState()
 
-    wheel_speeds = cp.vl['WHEEL_SPEEDS']
-    self.parse_wheel_speeds(ret, wheel_speeds['WHEEL_SPEED_FL'], wheel_speeds['WHEEL_SPEED_FR'],
-                           wheel_speeds['WHEEL_SPEED_RL'], wheel_speeds['WHEEL_SPEED_RR'])
+    wheel_speeds = cp.vl['IBC_184']
+    self.parse_wheel_speeds(ret, wheel_speeds['ibc_fl_wheel_speed_kph'], wheel_speeds['ibc_fr_wheel_speed_kph'],
+                           wheel_speeds['ibc_rl_wheel_speed_kph'], wheel_speeds['ibc_rr_wheel_speed_kph'])
     ret.vEgoCluster = cp.vl['CLUSTER']['DISPLAY_SPEED'] * CV.KPH_TO_MS
     ret.standstill = ret.vEgoRaw < 0.01
-    ret.yawRate = cp.vl['IMU']['YAW_RATE'] * CV.DEG_TO_RAD
+    imu = cp.vl['ACU_233']
+    if not imu['acu_yaw_rate_valid']:
+      ret.yawRate = imu['acu_yaw_rate'] * CV.DEG_TO_RAD
 
-    vehicle = cp.vl['VEHICLE_STATE']
-    ret.gasPressed = vehicle['ACCEL_PEDAL'] > 0
-    ret.brakePressed = bool(vehicle['BRAKE_PRESSED'])
-    ret.gearShifter = GEARS.get(int(vehicle['GEAR']), GearShifter.unknown)
-    self.vehicle_state = dict(vehicle) if cp.ts_nanos['VEHICLE_STATE']['COUNTER'] > 0 else None
+    vehicle = cp.vl['VCU_B6']
+    ret.gasPressed = vehicle['vcu_throttle_position'] > 0
+    ret.brakePressed = bool(vehicle['vcu_brake_pedal_sts'])
+    ret.gearShifter = GEARS.get(int(vehicle['vcu_gear_level_pos_sts']), GearShifter.unknown)
 
     # The EPS reports unsigned steering speed.
-    eps = cp.vl['EPS_STEERING']
-    self.steering_timestamp = cp.ts_nanos['EPS_STEERING']['COUNTER']
-    angle = eps['STEER_ANGLE']
+    eps = cp.vl['EPS_18D']
+    timestamp = cp.ts_nanos['EPS_18D']['COUNTER']
+    angle = eps['eps_steer_wheel_angle']
     sign = 1.0 if angle > self.steering_angle_last else (-1.0 if angle < self.steering_angle_last else 0.0)
     ret.steeringAngleDeg = angle
-    ret.steeringRateDeg = sign * eps['STEER_SPEED_ABS']
+    ret.steeringRateDeg = sign * eps['eps_steer_wheel_rot_spd']
     self.steering_angle_last = angle
-    ret.steeringTorqueEps = eps['STEER_TORQUE_EPS']
-    driver_torque_raw = eps['STEER_TORQUE_DRIVER']
-    eps_share = self.eps_torque_lagged.update(ret.steeringTorqueEps) / CarControllerParams.EPS_TORQUE_PER_DRIVER_TORQUE
-    ret.steeringTorque = driver_torque_raw + eps_share
-    # At high speed the EPS sets its override flag even without driver input.
-    eps_override = eps['DRIVER_OVERRIDE'] and ret.vEgoRaw < 118 * CV.KPH_TO_MS
-    self.driver_override_frames = self.driver_override_frames + 1 if eps_override else 0
-    torque_pressed = self.update_steering_pressed(abs(ret.steeringTorque) > CarControllerParams.STEER_DRIVER_ALLOWANCE, 5)
-    self.driver_override = torque_pressed or self.driver_override_frames >= 2
-    ret.steeringPressed = self.driver_override
-    # While tracking the command, cap the estimate in the EPS's direction at the raw reading.
-    # Its override flag also needs corroborating torque against the EPS.
-    tracking_torque = ret.steeringTorque if ret.steeringTorque * eps_share <= 0 else \
-                      (driver_torque_raw if driver_torque_raw * eps_share > 0 else 0.)
-    pressed = abs(tracking_torque) > CarControllerParams.STEER_DRIVER_ALLOWANCE
-    self.tracking_pressed_cnt = min(max(self.tracking_pressed_cnt + (1 if pressed else -1), 0), 11)
-    opposing = tracking_torque * eps_share < 0 and abs(tracking_torque) >= CarControllerParams.OVERRIDE_OPPOSING_TORQUE
-    self.tracking_override_frames = self.tracking_override_frames + 1 if eps_override and opposing else 0
-    self.driver_override_tracking = self.tracking_override_frames >= 2 or self.tracking_pressed_cnt > 5
-    # A missing ADAS_LKA is only a fault after the EPS has received one.
-    lka_received = bool(eps['ADAS_LKA_RECEIVED'])
-    self.lka_received_seen = self.lka_received_seen or lka_received
-    ret.steerFaultTemporary = self.lka_received_seen and not lka_received
+    ret.steeringTorque = eps['eps_steering_torque']
+    self.lateral_torque = eps['eps_lateral_ctrl_hand_torq']
+    ret.steeringTorqueEps = eps['eps_motor_torque']
+    # A lane-change nudge need not disengage angle control. Bit 63 is steering mode feedback.
+    # The V35 valid-data flags are zero for valid measurements.
+    invalid = bool(eps['eps_steering_torque_valid_data'] or eps['eps_steering_angle_valid_data'])
+    if timestamp != self.steering_timestamp:
+      self.steering_timestamp = timestamp
+      torque = abs(ret.steeringTorque)
+      self.steering_pressed = self.update_steering_pressed(torque > CarControllerParams.STEER_DRIVER_ALLOWANCE, 5)
+      self.driver_override_frames = self.driver_override_frames + 1 if torque > CarControllerParams.DRIVER_OVERRIDE_TORQUE else 0
+    ret.steeringPressed = self.steering_pressed and not invalid
+    self.driver_override = invalid or self.driver_override_frames >= 3 or eps['eps_lateral_not_available_reason'] == 2
+    ret.steerFaultPermanent = bool(eps['eps_fault'] or eps['eps_failure_sts'])
+    available = bool(eps['eps_lateral_available'])
+    self.lateral_available_seen |= available
+    ret.steerFaultTemporary = invalid or (self.lateral_available_seen and not available)
 
-    body = cp.vl['BODY_CONTROL']
-    ret.leftBlinker, ret.rightBlinker = self.update_blinker_from_lamp(50, body['BLINKER_LEFT'] == 1, body['BLINKER_RIGHT'] == 1)
-    ret.doorOpen = bool(body['DRIVER_DOOR_OPEN'])
-    ret.seatbeltUnlatched = bool(cp.vl['SEATBELT']['DRIVER_SEATBELT_UNLATCHED'])
+    body = cp.vl['HPCBCM_290']
+    ret.leftBlinker, ret.rightBlinker = self.update_blinker_from_lamp(50, body['bcm_turn_left_ctrl'] == 1, body['bcm_turn_right_ctrl'] == 1)
+    ret.doorOpen = any(body[f'bcm_{door}_door_sts'] for door in ('driver', 'fl', 'fr', 'rl', 'rr', 'back'))
+    ret.seatbeltUnlatched = cp.vl['ACU_2A3']['acu_fl_seat_belt_r_st'] != 0
 
     # blind-spot radars: silent when stopped, so they are not timeout-checked (see get_can_parsers)
     ret.leftBlindspot = bool(cp.vl['BSD_LEFT']['OBJECT_DETECTED'])
     ret.rightBlindspot = bool(cp.vl['BSD_RIGHT']['OBJECT_DETECTED'])
 
-    powertrain = cp.vl['POWERTRAIN_STATE']
-    self.powertrain_state = dict(powertrain) if cp.ts_nanos['POWERTRAIN_STATE']['COUNTER'] > 0 else None
-    camera = cp_cam.vl['ADAS_LKA']
-    self.adas_lka = dict(camera) if cp_cam.ts_nanos['ADAS_LKA']['COUNTER'] > 0 else None
-    ret.cruiseState.enabled = bool(powertrain['ASSIST_ENGAGED'])
+    powertrain = cp.vl['VCU_B7']
+    self.powertrain_state = dict(powertrain) if cp.ts_nanos['VCU_B7']['COUNTER'] > 0 else None
+    camera = cp_cam.vl['ADDC_83']
+    self.camera_timestamp = cp_cam.ts_nanos['ADDC_83']['COUNTER']
+    self.adas_lka = dict(camera) if self.camera_timestamp else None
+    ret.accFaulted = camera['addc_acc_mode'] == 7
+    ret.cruiseState.enabled = bool(powertrain['vcu_acc_active_sts'])
     # Engaged ACC stays available through a camera accelerator override to avoid wrongCarMode.
-    ret.cruiseState.available = ret.cruiseState.enabled or int(camera['ACC_STATE']) in (leapmotorcan.ACC_STATE_READY, leapmotorcan.ACC_STATE_ENGAGED)
-    ret.cruiseState.speed = camera['ACC_SET_SPEED'] * CV.KPH_TO_MS
+    ret.cruiseState.available = ret.cruiseState.enabled or int(camera['addc_acc_mode']) in (leapmotorcan.ACC_STATE_READY, leapmotorcan.ACC_STATE_ENGAGED)
+    ret.cruiseState.speed = camera['addc_vehicle_speed_ctl'] * CV.KPH_TO_MS
     ret.cruiseState.speedCluster = ret.cruiseState.speed
-    # openpilot longitudinal handles resuming from the camera hold itself.
-    ret.cruiseState.standstill = ret.cruiseState.enabled and ret.standstill and not self.CP.openpilotLongitudinalControl
+    ret.cruiseState.standstill = ret.cruiseState.enabled and ret.standstill and not leapmotorcan.driveoff_allowed(camera)
+    brakes = cp.vl['IBC_185']
+    ret.stockAeb = leapmotorcan.stock_aeb(camera) or bool(brakes['ibc_aeb_active'] or brakes['ibc_low_aeb_active'])
     ret.stockFcw = bool(cp_cam.vl['ROAD_SIGNS']['FCW'])
 
     return ret

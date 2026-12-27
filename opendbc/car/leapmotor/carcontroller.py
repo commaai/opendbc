@@ -3,7 +3,7 @@ from collections import deque
 import numpy as np
 
 from opendbc.can import CANPacker
-from opendbc.car import Bus, structs
+from opendbc.car import Bus
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.lateral import apply_steer_angle_limits_vm, get_max_angle_vm
@@ -29,17 +29,14 @@ class CarController(CarControllerBase):
     self.blend_samples = 0
     self.lat_active_last = False
     self.VM = VehicleModel(get_safety_CP())
-    self.adas_lka_idle = leapmotorcan.decode_adas_lka_idle()
+    self.camera_timestamp = 0
     self.ramp_boost = 0
-    self.tap_frames = 0  # frames of the current resume tap, 0 when not tapping
-    self.tap_released_frames = 0
-    self.tap_cooldown = 0
 
   def update_ramp_boost(self, lat_active: bool, CS) -> int:
     if not lat_active or CS.out.vEgoRaw * 3.6 > CarControllerParams.RAMP_BOOST_MAX_SPEED:
       return 0
     behind = abs(self.apply_angle_last - CS.out.steeringAngleDeg)
-    eps_torque = abs(CS.out.steeringTorqueEps)
+    eps_torque = abs(CS.lateral_torque)
     boost = self.ramp_boost
     if eps_torque >= CarControllerParams.RAMP_BOOST_EPS_TORQUE_BACK or behind < CarControllerParams.RAMP_BOOST_CAUGHT_UP:
       boost -= 1
@@ -63,54 +60,27 @@ class CarController(CarControllerBase):
     self.blend_samples = min(self.blend_samples + 1, params.BLEND_MIN_SAMPLES) if departing else 0
     return eps_fresh
 
-  def long_accel(self, CC, camera_lka: dict) -> float | None:
+  def long_accel(self, CC, camera_lka: dict, standstill: bool) -> float | None:
     # Stock ACC owns engagement and accelerator override.
-    if not (self.CP.openpilotLongitudinalControl and CC.longActive and int(camera_lka["ACC_STATE"]) == leapmotorcan.ACC_STATE_ENGAGED):
+    if not (self.CP.openpilotLongitudinalControl and CC.longActive and
+            int(camera_lka["addc_acc_mode"]) == leapmotorcan.ACC_STATE_ENGAGED and not camera_lka["addc_acc_target_acc_vd"] and
+            not leapmotorcan.stock_aeb(camera_lka)):
       return None
     accel = float(np.clip(CC.actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
-    camera_accel = float(camera_lka["ACC_ACCEL_REQ"])
+    camera_accel = float(camera_lka["addc_acc_target_acc"])
+    # The camera uses dec_to_stop during a hold, even when acc_hold_sts stays clear.
+    if standstill and not leapmotorcan.driveoff_allowed(camera_lka):
+      accel = min(accel, camera_accel, 0.)
     if camera_accel <= CarControllerParams.STOCK_BRAKE_PASSTHROUGH:
       accel = min(accel, camera_accel)
     return accel
 
-  def resume_tap(self, CC, CS) -> bool:
-    camera = CS.adas_lka
-    acc_state = int(camera["ACC_STATE"]) if camera is not None else None
-    can_tap = (self.CP.openpilotLongitudinalControl and CC.longActive and not CC.cruiseControl.cancel and
-               CC.actuators.accel > CarControllerParams.RESUME_TAP_MIN_ACCEL and CS.vehicle_state is not None and
-               CS.out.gearShifter == structs.CarState.GearShifter.drive and not CS.out.brakePressed and not CS.out.gasPressed)
-    if self.tap_frames > 0:
-      if acc_state == leapmotorcan.ACC_STATE_NOT_READY:
-        self.tap_released_frames += 1
-      done = (self.tap_released_frames >= CarControllerParams.RESUME_TAP_RELEASED_FRAMES or
-              self.tap_frames >= CarControllerParams.RESUME_TAP_MAX_FRAMES or
-              not can_tap or CS.out.vEgoRaw > CarControllerParams.RESUME_TAP_MAX_SPEED or
-              acc_state not in (leapmotorcan.ACC_STATE_ENGAGED, leapmotorcan.ACC_STATE_NOT_READY))
-      if done:
-        self.tap_frames = 0
-        self.tap_cooldown = CarControllerParams.RESUME_TAP_COOLDOWN_FRAMES
-        return False
-      self.tap_frames += 1
-      return True
-
-    if self.tap_cooldown > 0:
-      self.tap_cooldown -= 1
-      return False
-
-    holding = (camera is not None and acc_state == leapmotorcan.ACC_STATE_ENGAGED and
-               abs(float(camera["ACC_ACCEL_REQ"]) - CarControllerParams.CAMERA_HOLD_ACCEL) < 0.01)
-    if can_tap and holding and CS.out.standstill:
-      self.tap_frames = 1
-      self.tap_released_frames = 0
-      return True
-    return False
-
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
     can_sends = []
-    tracking = (self.lat_active_last and
-                abs(self.apply_angle_last - CS.out.steeringAngleDeg) < CarControllerParams.OVERRIDE_TRACKING_ERROR)
-    lat_active = CC.latActive and not (CS.driver_override_tracking if tracking else CS.driver_override)
+    # Panda passes the complete stock command through during emergency braking.
+    stock_aeb = CS.adas_lka is not None and leapmotorcan.stock_aeb(CS.adas_lka)
+    lat_active = CC.latActive and not CS.driver_override and not stock_aeb
     # Start re-engagement near the requested angle and within the limit panda will accept.
     if lat_active and not self.lat_active_last:
       lat_active = abs(actuators.steeringAngleDeg - CS.out.steeringAngleDeg) < CarControllerParams.TAKE_BACK_MAX_ANGLE_ERROR
@@ -118,10 +88,12 @@ class CarController(CarControllerBase):
         max_angle = get_max_angle_vm(CS.out.vEgoRaw, self.VM, CarControllerParams)
         lat_active = lat_active and abs(CS.out.steeringAngleDeg) < max_angle - 1.0
 
-    steer_frame = self.frame % CarControllerParams.STEER_STEP == 0
+    # Replace each new 50 Hz camera frame once, including its rolling counter.
+    steer_frame = CS.adas_lka is not None and CS.camera_timestamp != self.camera_timestamp
     eps_fresh = self.update_steer_blend(lat_active, CS, now_nanos)
     if steer_frame:
-      camera_lka = CS.adas_lka if CS.adas_lka is not None else self.adas_lka_idle
+      self.camera_timestamp = CS.camera_timestamp
+      camera_lka = CS.adas_lka
       self.apply_angle_last = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
                                                           CS.out.steeringAngleDeg, lat_active, CarControllerParams, self.VM)
       lat_accel = self.VM.calc_curvature(math.radians(self.apply_angle_last), CS.out.vEgoRaw, 0.) * CS.out.vEgoRaw ** 2
@@ -130,27 +102,23 @@ class CarController(CarControllerBase):
       self.lcc_ramp = leapmotorcan.lcc_ramp_next(self.lcc_ramp, lat_active, ramp_target)
       if lat_active and self.lat_active_last:
         blend_target = self.lcc_ramp
-        min_effort = leapmotorcan.LCC_RAMP_IDLE - leapmotorcan.LCC_RAMP_STEP * leapmotorcan.LCC_RAMP_STEPS_MIN
-        if self.blend_samples >= CarControllerParams.BLEND_MIN_SAMPLES and blend_target <= min_effort:
-          blend_target = min(blend_target + leapmotorcan.LCC_RAMP_STEP * CarControllerParams.BLEND_REDUCTION_STEPS, min_effort)
-        # Keep the original ramp as a reference and recover through the same effort ladder.
-        self.blended_lcc_ramp = max(self.lcc_ramp, leapmotorcan.lcc_ramp_next(self.blended_lcc_ramp, True, blend_target))
+        if self.blend_samples >= CarControllerParams.BLEND_MIN_SAMPLES:
+          blend_target = max(blend_target - CarControllerParams.BLEND_REDUCTION_STEPS, leapmotorcan.LCC_RAMP_STEPS_MIN)
+        self.blended_lcc_ramp = min(self.lcc_ramp, leapmotorcan.lcc_ramp_next(self.blended_lcc_ramp, True, blend_target))
       else:
         self.blended_lcc_ramp = self.lcc_ramp
-      can_sends.append(leapmotorcan.create_steering_control(self.packer, camera_lka, self.apply_angle_last, lat_active,
-                                                             self.blended_lcc_ramp, self.long_accel(CC, camera_lka)))
+      if not stock_aeb:
+        can_sends.append(leapmotorcan.create_steering_control(self.packer, camera_lka, self.apply_angle_last, lat_active,
+                                                               self.blended_lcc_ramp, self.long_accel(CC, camera_lka, CS.out.standstill)))
 
     if lat_active:
       self.steer_angle_history.append(self.apply_angle_last if eps_fresh else None)
 
-    if steer_frame and CC.cruiseControl.cancel and CS.powertrain_state is not None:
+    if self.frame % CarControllerParams.STEER_STEP == 0 and CC.cruiseControl.cancel and CS.powertrain_state is not None:
       can_sends.append(leapmotorcan.create_cancel(self.packer, CS.powertrain_state))
 
-    # Send resume taps at the same 100 Hz as VEHICLE_STATE.
-    if self.resume_tap(CC, CS):
-      can_sends.append(leapmotorcan.create_accel_tap(self.packer, CS.vehicle_state, CarControllerParams.RESUME_TAP_PEDAL))
-
-    self.lat_active_last = lat_active
+    if steer_frame:
+      self.lat_active_last = lat_active
     new_actuators = actuators.as_builder()
     new_actuators.steeringAngleDeg = self.apply_angle_last
 

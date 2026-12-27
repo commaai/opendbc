@@ -334,8 +334,7 @@ typedef struct {
 
   int leapmotor_camera_accel[LEAPMOTOR_CAMERA_ACCEL_HISTORY];  // the camera's recent ADAS_LKA.ACC_ACCEL_REQ, raw
   uint8_t leapmotor_camera_accel_idx;
-  bool leapmotor_tap_sent;          // openpilot has sent a resume tap (see modes/leapmotor.h)
-  uint32_t leapmotor_tap_last_ts;   // when the last one went out
+  bool leapmotor_stock_aeb;
 
   bool tesla_stock_aeb;
   // Only rising edges while controls are not allowed are considered for these systems:

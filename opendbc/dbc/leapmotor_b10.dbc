@@ -4,117 +4,387 @@ NS_ :
 
 BS_:
 
-BU_: XXX
+BU_: ADDC EPS IBC VCU HPCBCM ACU ICU XXX Vector__XXX
 
-BO_ 388 WHEEL_SPEEDS: 32 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ WHEEL_SPEED_FL : 16|16@1+ (0.01,0) [0|0] "km/h" XXX
- SG_ WHEEL_SPEED_FR : 32|16@1+ (0.01,0) [0|0] "km/h" XXX
- SG_ WHEEL_SPEED_RL : 48|16@1+ (0.01,0) [0|0] "km/h" XXX
- SG_ WHEEL_SPEED_RR : 64|16@1+ (0.01,0) [0|0] "km/h" XXX
+BO_ 131 ADDC_83: 32 ADDC
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ addc_acc_fun_type : 20|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_acc_mode : 25|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_driveoff_request : 28|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_dec_to_stop : 29|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_available : 30|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ fsc_iacc_speed_change_request : 31|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_target_acc : 32|8@1+ (0.05,-5) [-5|7.75] "" Vector__XXX
+ SG_ addc_acc_target_acc_vd : 40|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_recording_pulse : 42|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_vehicle_speed_ctl_vd : 44|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_vehicle_speed_ctl : 45|11@1+ (0.1,0) [0|180] "" Vector__XXX
+ SG_ addc_acc_epb_req : 56|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_acc_vehicle_direct_ctl : 58|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_acc_vehicle_direct_ctl_vd : 60|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_hold_sts : 61|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_avh_req : 62|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_aeb_target_dec : 64|16@1+ (0.0005,-16) [-16|16] "" Vector__XXX
+ SG_ addc_aeb_dec_ctrl : 80|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_ab_alevel : 81|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_ab_aavailable : 83|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_aw_blevel : 84|4@1+ (1,0) [0|4] "" Vector__XXX
+ SG_ addc_aw_bavailable : 88|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_aebl_vehiclehold : 89|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_esp_prefill : 90|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_aeb_mode : 91|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_aeb_available : 94|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ fsc_aeb_eba_req : 95|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_lk_amode : 96|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_lka_steer_wheel_ang_req : 99|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ fsc_lka_warning_type : 100|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ fsc_lka_escape_level : 102|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_lka_steering_wheel_angle : 104|16@1+ (-0.02,650) [-650|650] "deg" Vector__XXX
+ SG_ addc_lka_steering_wheel_rot_spd : 120|8@1+ (4,0) [0|1016] "" Vector__XXX
+ SG_ fsc_lateral_control_mode : 128|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_ang_ctrl_trq_uppr_lim : 129|7@1+ (0.05,0) [0|6] "" Vector__XXX
+ SG_ addc_ang_ctrl_trq_lowr_lim : 136|7@1+ (0.05,-6) [-6|0] "" Vector__XXX
+ SG_ fsc_lka_recording_pulse : 143|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_lka_func_type : 144|3@1+ (1,0) [0|5] "" Vector__XXX
+ SG_ addc_lka_dil_mode : 147|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_ess_tq_req : 148|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_ess_tq : 149|11@1+ (0.008,-8) [-8|8] "" Vector__XXX
+ SG_ fsc_lka_func_type : 160|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_laeb_mode : 162|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_raeb_mode : 165|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_fctb_mode : 168|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_rctb_mode : 171|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_aeb_de_mode : 174|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_ldw_req : 176|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_acc_vlc_ctl_req : 178|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_ovrd_sts : 179|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_rctb_available : 180|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_rctb_dec_req : 181|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_target_decel : 182|10@1+ (0.05,-16) [-16|16] "" Vector__XXX
+ SG_ addc_raeb_available : 192|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_raeb_dec_req : 193|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_meb_available : 194|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_meb_dec_req : 195|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ fsc_alc_lat_direction : 196|4@1+ (1,0) [0|10] "" Vector__XXX
+ SG_ fsc_alc_mode : 200|4@1+ (1,0) [0|9] "" Vector__XXX
+ SG_ fsc_alc_not_avaliable_reason : 204|4@1+ (1,0) [0|11] "" Vector__XXX
+ SG_ fsc_alc_box_distance : 208|9@1+ (0.0625,-15) [-15|15] "" Vector__XXX
+ SG_ fsc_alc_warming_req : 217|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ addc_mai_warn_trq_ctrl_flg : 224|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ addc_acc_target_trq_brk : 227|13@1+ (1,-8000) [-8000|0] "" Vector__XXX
+ SG_ addc_acc_target_trq_brk_vd : 240|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_target_trq_vd : 241|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ addc_acc_target_trq : 242|14@1+ (1,-8000) [-8000|8000] "" Vector__XXX
+ SG_ RESERVED_12 : 12|8@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_22 : 22|3@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_41 : 41|1@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_63 : 63|1@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_161 : 161|1@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_219 : 219|5@1+ (1,0) [0|0] "" Vector__XXX
 
-BO_ 563 IMU: 8 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ YAW_RATE : 41|13@1+ (0.02,-81.92) [0|0] "deg/s" XXX
+BO_ 182 VCU_B6: 16 VCU
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ vcu_m_drv_request_torque : 16|16@1+ (0.1,-500) [-500|500] "" ADDC
+ SG_ vcu_s_drv_request_torque : 48|16@1+ (0.1,-500) [-500|500] "" ADDC
+ SG_ vcu_throttle_position : 88|8@1+ (0.393,0) [0|99.822] "" ADDC
+ SG_ vcu_acc_pedal_valid : 96|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_brake_sys_fault : 97|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_brake_light_req : 98|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_brake_pedal_sts : 99|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_brake_pedal_sts_valid : 100|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_gear_level_pos_sts : 101|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_gear_lever_valid : 103|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_delivery_mode_sts : 105|1@1+ (1,0) [0|1] "" ADDC
+ SG_ RESERVED_12 : 12|4@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_32 : 32|16@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_64 : 64|24@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_104 : 104|1@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_106 : 106|22@1+ (1,0) [0|0] "" Vector__XXX
 
-BO_ 397 EPS_STEERING: 32 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ STEER_ANGLE : 24|16@1+ (-0.02,649.8) [-661|650] "deg" XXX
- SG_ STEER_SPEED_ABS : 40|8@1+ (4,0) [0|1020] "deg/s" XXX
- SG_ DRIVER_OVERRIDE : 63|1@1+ (1,0) [0|1] "" XXX
- SG_ ADAS_LKA_RECEIVED : 66|1@1+ (1,0) [0|1] "" XXX
- SG_ LCC_STEERING_ACTIVE : 67|1@1+ (1,0) [0|1] "" XXX
- SG_ ADAS_LKA_TIMEOUT : 120|2@1+ (1,0) [0|3] "" XXX
- SG_ STEER_TORQUE_DRIVER : 80|8@1+ (-1,78) [0|0] "raw" XXX
- SG_ STEER_TORQUE_EPS : 168|12@1+ (1,-1000) [0|0] "raw" XXX
- SG_ EPS_STATUS_180 : 180|1@1+ (1,0) [0|1] "" XXX
+BO_ 183 VCU_B7: 32 VCU
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ vcu_vehicle_warning : 16|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_vehicle_sts : 18|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_power_reduce_req : 19|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_parking_req_to_epb_vd : 24|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_parking_req_to_epb : 26|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_acc_available : 28|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_acc_active_sts : 30|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_active_aps : 31|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_available_aps : 32|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_esc_active : 33|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_esc_torq_req_availability : 34|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_auto_hold_ibit : 35|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_vehicle_speed_vd : 36|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_ccs_status : 38|2@1+ (1,0) [0|2] "" ADDC
+ SG_ vcu_auto_drive_request : 40|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_ccs_allow : 42|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_vlc_hold_sts : 43|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_hold_req_sts : 44|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_driver_assist_prohibit_sts : 46|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_speed_limited_sts : 47|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_speed_limited_value : 48|8@1+ (1,0) [0|254] "" ADDC
+ SG_ vcu_theo_acce_pedal_percent : 56|8@1+ (0.393,0) [0|99.822] "" ADDC
+ SG_ vcu_recu_brake_torque_cap : 64|15@1+ (1,0) [0|32767] "" ADDC
+ SG_ vcu_hold_req_sts_valid : 79|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_recu_brake_torque_act : 80|15@1+ (1,0) [0|32767] "" ADDC
+ SG_ vcu_theo_acce_pedal_valid : 96|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_hydra_torq_tgt : 97|15@1+ (1,0) [0|32767] "" ADDC
+ SG_ vcu_recu_brake_torque_act_drag : 112|15@1+ (1,0) [0|32767] "" ADDC
+ SG_ vcu_recu_brake_torque_cap_q : 128|2@1+ (1,0) [0|2] "" ADDC
+ SG_ vcu_recu_brake_torque_act_q : 130|2@1+ (1,0) [0|2] "" ADDC
+ SG_ vcu_hydra_torq_tgt_q : 132|2@1+ (1,0) [0|2] "" ADDC
+ SG_ vcu_recu_brake_torque_act_drag_q : 134|2@1+ (1,0) [0|2] "" ADDC
+ SG_ vcu_recu_brake_torque_target_drag : 136|15@1+ (1,0) [0|32767] "" ADDC
+ SG_ vcu_prevent_veh_slip_sts : 151|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_recu_brake_torque_target_drag_q : 152|2@1+ (1,0) [0|2] "" ADDC
+ SG_ vcu_all_mot_whl_trq_fb : 154|14@1+ (1,-6000) [-6000|10000] "" ADDC
+ SG_ vcu_all_mot_whl_trq_fb_vd : 168|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_adas_pos_torque_cap : 169|14@1+ (1,0) [0|10000] "" ADDC
+ SG_ vcu_adas_pos_torque_cap_vd : 183|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_lsfc_allow : 186|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_lsfc_active : 187|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_mgcu_work_mode_c : 188|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_mai_available : 190|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_mai_active : 191|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_escape_mode_sts : 207|1@1+ (1,0) [0|1] "" ADDC
+ SG_ vcu_mcus_work_fail_msg : 208|3@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_escape_work_fail_msg : 211|3@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_re_clutch_flt_msg : 214|2@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_boost_mode_fail_c : 216|3@1+ (1,0) [0|3] "" ADDC
+ SG_ vcu_boost_mode_sts_c : 219|2@1+ (1,0) [0|2] "" ADDC
+ SG_ RESERVED_12 : 12|4@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_21 : 21|3@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_95 : 95|1@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_127 : 127|1@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_184 : 184|2@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_192 : 192|15@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_221 : 221|32@1+ (1,0) [0|0] "" Vector__XXX
+ SG_ RESERVED_253 : 253|3@1+ (1,0) [0|0] "" Vector__XXX
 
-BO_ 131 ADAS_LKA: 32 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ ACC_STATE : 25|2@1+ (1,0) [0|3] "" XXX
- SG_ UNKNOWN_27 : 27|3@1+ (1,0) [0|7] "" XXX
- SG_ UNKNOWN_30 : 30|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_31 : 31|1@1+ (1,0) [0|1] "" XXX
- SG_ ACC_ACCEL_REQ : 32|8@1+ (0.05,-5) [-5|7.75] "m/s^2" XXX
- SG_ ASSIST_OFF : 40|1@1+ (1,0) [0|1] "" XXX
- SG_ ASSIST_OFF_2 : 44|1@1+ (1,0) [0|1] "" XXX
- SG_ ACC_SET_SPEED : 46|11@1+ (0.2,0) [0|409.4] "km/h" XXX
- SG_ UNKNOWN_60 : 60|1@1+ (1,0) [0|1] "" XXX
- SG_ CONSTANT_72 : 72|8@1+ (1,0) [0|255] "" XXX
- SG_ UNKNOWN_81 : 81|4@1+ (1,0) [0|15] "" XXX
- SG_ UNKNOWN_88 : 88|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_90 : 90|5@1+ (1,0) [0|31] "" XXX
- SG_ UNKNOWN_96 : 96|3@1+ (1,0) [0|7] "" XXX
- SG_ LCC_STEERING_ACTIVE_COPY : 99|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_100 : 100|2@1+ (1,0) [0|3] "" XXX
- SG_ STEER_ANGLE_REQ : 104|16@1+ (-0.02,649.8) [-661|650] "deg" XXX
- SG_ LCC_RAMP : 128|16@1+ (1,0) [0|65535] "" XXX
- SG_ UNKNOWN_147 : 147|1@1+ (1,0) [0|1] "" XXX
- SG_ CONSTANT_152 : 152|8@1+ (1,0) [0|255] "" XXX
- SG_ UNKNOWN_176 : 176|1@1+ (1,0) [0|1] "" XXX
- SG_ ACC_OVERRIDE : 179|1@1+ (1,0) [0|1] "" XXX
+BO_ 388 IBC_184: 32 IBC
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ ibc_fl_wheel_speed_kph : 16|16@1+ (0.01,0) [0|450] "" ADDC
+ SG_ ibc_fr_wheel_speed_kph : 32|16@1+ (0.01,0) [0|450] "" ADDC
+ SG_ ibc_rl_wheel_speed_kph : 48|16@1+ (0.01,0) [0|450] "" ADDC
+ SG_ ibc_rr_wheel_speed_kph : 64|16@1+ (0.01,0) [0|450] "" ADDC
+ SG_ ibc_fl_wheel_direction : 80|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_fr_wheel_direction : 82|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_rl_wheel_direction : 84|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_rr_wheel_direction : 86|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_fl_wheel_speed_vd : 88|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_fr_wheel_speed_vd : 89|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_rl_wheel_speed_vd : 90|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_rr_wheel_speed_vd : 91|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_fl_wheel_speed_rc : 92|12@1+ (1,0) [0|4094] "" ADDC
+ SG_ ibc_fr_wheel_speed_rc : 104|12@1+ (1,0) [0|4094] "" ADDC
+ SG_ ibc_rl_wheel_speed_rc : 116|12@1+ (1,0) [0|4094] "" ADDC
+ SG_ ibc_rr_wheel_speed_rc : 128|12@1+ (1,0) [0|4094] "" ADDC
+ SG_ ibc_wheel_acc_front_left_vd : 140|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_wheel_acc_front_right_vd : 141|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_wheel_acc_rear_left_vd : 142|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_wheel_acc_rear_right_vd : 143|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_wheel_acc_front_left : 144|10@1+ (0.03125,-16) [-16|15.90625] "" ADDC
+ SG_ ibc_wheel_acc_front_right : 154|10@1+ (0.03125,-16) [-16|15.90625] "" ADDC
+ SG_ ibc_wheel_acc_rear_left : 164|10@1+ (0.03125,-16) [-16|15.90625] "" ADDC
+ SG_ ibc_wheel_acc_rear_right : 174|10@1+ (0.03125,-16) [-16|15.90625] "" ADDC
+ SG_ ibc_disc_temperature_fl : 184|3@1+ (1,0) [0|5] "" ADDC
+ SG_ ibc_disc_temperature_flvd : 187|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_disc_temperature_fr : 188|3@1+ (1,0) [0|5] "" ADDC
+ SG_ ibc_disc_temperature_frvd : 191|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_disc_temperature_rl : 192|3@1+ (1,0) [0|5] "" ADDC
+ SG_ ibc_disc_temperature_rlvd : 195|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_disc_temperature_rr : 196|3@1+ (1,0) [0|5] "" ADDC
+ SG_ ibc_disc_temperature_rrvd : 199|1@1+ (1,0) [0|1] "" ADDC
+ SG_ unnamed_184_bit200 : 200|11@1+ (1,0) [0|2047] "" ADDC
+ SG_ unnamed_184_bit211 : 211|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_fl_wheel_frequency : 212|10@1+ (0.125,0) [0|127] "" ADDC
+ SG_ ibc_fr_wheel_frequency : 222|10@1+ (0.125,0) [0|127] "" ADDC
+ SG_ ibc_rl_wheel_frequency : 232|10@1+ (0.125,0) [0|127] "" ADDC
+ SG_ ibc_rr_wheel_frequency : 242|10@1+ (0.125,0) [0|127] "" ADDC
+ SG_ ibc_fl_wheel_frequency_vd : 252|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_fr_wheel_frequency_vd : 253|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_rl_wheel_frequency_vd : 254|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_rr_wheel_frequency_vd : 255|1@1+ (1,0) [0|1] "" ADDC
 
-BO_ 389 VEHICLE_ACCEL: 16 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ LONG_ACCEL : 48|10@1+ (0.03125,-16) [-16|15.97] "m/s^2" XXX
- SG_ SEATBELT_REMINDER : 83|1@1+ (1,0) [0|1] "" XXX
-
-BO_ 656 BODY_CONTROL: 8 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ BLINKER_LEFT : 24|1@1+ (1,0) [0|0] "" XXX
- SG_ BLINKER_RIGHT : 25|1@1+ (1,0) [0|0] "" XXX
- SG_ DRIVER_DOOR_OPEN : 44|1@1+ (1,0) [0|1] "" XXX
-
-BO_ 183 POWERTRAIN_STATE: 32 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ ASSIST_ENGAGED : 30|1@1+ (1,0) [0|1] "" XXX
- SG_ STALK_PUSH : 40|2@1+ (1,0) [0|3] "" XXX
- SG_ TORQUE_DEMAND : 56|8@1+ (1,0) [0|0] "raw" XXX
- SG_ UNKNOWN_18 : 18|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_26 : 26|4@1+ (1,0) [0|15] "" XXX
- SG_ UNKNOWN_33 : 33|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_36 : 36|2@1+ (1,0) [0|3] "" XXX
- SG_ UNKNOWN_42 : 42|3@1+ (1,0) [0|7] "" XXX
- SG_ UNKNOWN_50 : 50|4@1+ (1,0) [0|15] "" XXX
- SG_ UNKNOWN_55 : 55|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_64 : 64|11@1+ (1,0) [0|2047] "" XXX
- SG_ UNKNOWN_80 : 80|11@1+ (1,0) [0|2047] "" XXX
- SG_ UNKNOWN_95 : 95|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_97 : 97|10@1+ (1,0) [0|1023] "" XXX
- SG_ UNKNOWN_112 : 112|11@1+ (1,0) [0|2047] "" XXX
- SG_ UNKNOWN_128 : 128|7@1+ (1,0) [0|127] "" XXX
- SG_ UNKNOWN_136 : 136|11@1+ (1,0) [0|2047] "" XXX
- SG_ UNKNOWN_151 : 151|2@1+ (1,0) [0|3] "" XXX
- SG_ UNKNOWN_154 : 154|14@1+ (1,0) [0|16383] "" XXX
- SG_ UNKNOWN_169 : 169|12@1+ (1,0) [0|4095] "" XXX
-
-BO_ 182 VEHICLE_STATE: 16 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ ACCEL_PEDAL : 88|8@1+ (0.4,0) [0|102] "%" XXX
- SG_ BRAKE_PRESSED : 99|1@1+ (1,0) [0|1] "" XXX
- SG_ GEAR : 101|2@1+ (1,0) [0|3] "" XXX
- SG_ UNKNOWN_12 : 12|4@1+ (1,0) [0|15] "" XXX
- SG_ UNKNOWN_16 : 16|16@1+ (1,0) [0|65535] "" XXX
- SG_ UNKNOWN_32 : 32|16@1+ (1,0) [0|65535] "" XXX
- SG_ UNKNOWN_48 : 48|16@1+ (1,0) [0|65535] "" XXX
- SG_ UNKNOWN_64 : 64|16@1+ (1,0) [0|65535] "" XXX
- SG_ UNKNOWN_80 : 80|8@1+ (1,0) [0|255] "" XXX
- SG_ UNKNOWN_96 : 96|3@1+ (1,0) [0|7] "" XXX
- SG_ UNKNOWN_100 : 100|1@1+ (1,0) [0|1] "" XXX
- SG_ UNKNOWN_103 : 103|25@1+ (1,0) [0|33554431] "" XXX
+BO_ 389 IBC_185: 16 IBC
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ ibc_plunger_pressure : 16|11@1+ (0.125,0) [0|255.75] "" ADDC
+ SG_ ibc_plunger_pressure_q : 27|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_esp_failure_lamp : 40|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_abs_failure_lamp : 42|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_ebd_failure_lamp : 43|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hhc_failure_lamp : 44|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hmi_warning_on : 45|2@1+ (1,0) [0|2] "" ADDC
+ SG_ ibc_mil_warning_on : 47|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_longit_acce_act : 48|10@1+ (0.03125,-16) [-16|15.90625] "" ADDC
+ SG_ ibc_longit_acce_act_valid : 58|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_brake_fluid_warning : 59|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_rab_avatiable : 61|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_rab_active : 62|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_aba_avaliable : 63|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_aba_active : 64|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_awb_avaliable : 65|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_awb_active : 66|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_abp_aviliable : 67|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_abp_active : 68|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_scm_active : 69|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_scm_failed : 70|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_rctb_active : 71|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_rctb_aviliable : 72|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hba_active : 73|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hba_failed : 74|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hold_available : 75|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_abl_active : 76|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_ldm_blc : 77|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_cdp_available : 78|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_cdp_intervention : 79|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_aeb_active : 80|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_ae_bdec_available : 81|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_avh_status : 82|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_avh_available : 84|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hhc_active : 85|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hhc_failed : 86|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_cdd_available_apa : 87|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_cdd_active_apa : 88|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_qdcaeb : 89|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_cdd_available_acc : 90|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_cdd_active_acc : 91|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_qdcacc : 92|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_qdcaps : 93|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_hdc_status : 94|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_hdc_available : 96|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_cst_status : 97|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_cst_available : 99|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_vlc_available_acc : 100|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_vlc_active_acc : 101|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_vlc_available_apa : 102|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_vlc_active_apa : 103|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_vehicle_hold_status : 104|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_aps_precheck_sts : 106|2@1+ (1,0) [0|3] "" ADDC
+ SG_ ibc_low_aeb_available : 111|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_low_aeb_active : 112|1@1+ (1,0) [0|1] "" ADDC
+ SG_ ibc_drvr_brk_tq_at_whls_reqd : 113|15@1+ (1,0) [0|32767] "" ADDC
 
 BO_ 390 BRAKE_PRESSURE: 32 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
  SG_ BRAKE_PRESSURE : 16|8@1+ (1,0) [0|0] "raw" XXX
+
+BO_ 397 EPS_18D: 32 EPS
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ eps_fault : 16|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_calibration_sts : 17|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_failure_sts : 18|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_steering_angle_valid_data : 19|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_steering_angle_speed_valid_data : 20|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_steering_torque_valid_data : 21|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_aps_available : 22|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_aps_active : 23|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_steer_wheel_angle : 24|16@1+ (-0.02,650) [-650|650] "deg" ADDC
+ SG_ eps_steer_wheel_rot_spd : 40|8@1+ (4,0) [0|1016] "" ADDC
+ SG_ eps_steering_torque : 48|12@1+ (-0.008,8) [-8|8] "Nm" ADDC
+ SG_ eps_fault_light : 60|2@1+ (1,0) [0|3] "" ADDC
+ SG_ eps_self_check_st : 62|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_steering_mode_sw_fb : 63|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_steering_mode_sts_fb : 64|2@1+ (1,0) [0|3] "" ADDC
+ SG_ eps_lateral_available : 66|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_lateral_active : 67|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_column_torque : 72|16@1+ (-0.01,200) [-200|200] "Nm" ADDC
+ SG_ eps_lateral_not_available_reason : 120|3@1+ (1,0) [0|7] "" ADDC
+ SG_ eps_aps_ctrl_abort_feedback : 124|4@1+ (1,0) [0|8] "" ADDC
+ SG_ eps_motor_torque : 128|11@1+ (-0.01,5.2) [-5.2|5.2] "Nm" ADDC
+ SG_ eps_calib_allow : 139|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_end_stop_status : 140|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_lateral_ctrl_hand_torq : 168|12@1+ (-0.008,8) [-8|8] "Nm" ADDC
+ SG_ eps_pulse_active_sts : 180|1@1+ (1,0) [0|1] "" ADDC
+ SG_ eps_ctrl_act_mode : 183|2@1+ (1,0) [0|3] "" ADDC
+
+BO_ 563 ACU_233: 8 ACU
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ acu_lateral_acce : 16|10@1+ (0.03125,-16) [-16|15.90625] "" ADDC
+ SG_ acu_longit_acce : 26|10@1+ (0.03125,-16) [-16|15.90625] "" ADDC
+ SG_ acu_lateral_acce_valid : 36|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_longit_acce_valid : 37|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_sensor_cal_st : 38|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_yaw_rate : 40|14@1+ (0.01,-81.91) [-81.9|81.9] "" ADDC
+ SG_ acu_yaw_rate_valid : 54|1@1+ (1,0) [0|1] "" ADDC
+
+BO_ 656 HPCBCM_290: 8 HPCBCM
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ bcm_srmoc_ppd_status : 14|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_key_position_on1_a : 16|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_key_position_on1_b : 17|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_key_position_on2_a : 18|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_key_position_on2_b : 19|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_key_position_on3 : 20|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_turn_left_swt_sts : 21|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_turn_right_swt_sts : 22|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_hazard_swt_sts : 23|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_turn_left_ctrl : 24|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_turn_right_ctrl : 25|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_low_beam_ctrl : 26|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_high_beam_ctrl : 27|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_dr_oc_ppd_status : 28|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_floc_ppd_status : 30|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_froc_ppd_status : 32|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_rloc_ppd_status : 34|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_rmoc_ppd_status : 36|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_rroc_ppd_status : 38|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_srloc_ppd_status : 40|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_srroc_ppd_status : 42|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_driver_door_sts : 44|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_driver_door_sts_vd : 45|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_fl_door_sts : 46|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_fr_door_sts : 47|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_rl_door_sts : 48|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_rr_door_sts : 49|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_back_door_sts : 50|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_front_cover_sts : 51|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_hazard_swt_open_sts : 52|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_front_wiper_sts : 55|2@1+ (1,0) [0|3] "" ADDC
+ SG_ bcm_on2_b_relay_sts : 57|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_on2_c_relay_sts : 58|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_rear_fog_ctrl : 59|1@1+ (1,0) [0|1] "" ADDC
+ SG_ bcm_alarm_mode_c : 61|2@1+ (1,0) [0|3] "" ADDC
+
+BO_ 675 ACU_2A3: 16 ACU
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" ADDC
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" ADDC
+ SG_ acu_crash_output_sts : 16|8@1+ (1,0) [0|127] "" ADDC
+ SG_ acu_airbag_fail_sts : 24|3@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_ps_airbag_sw_sts : 27|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_self_check_st : 28|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_seat_belt_preload_control : 29|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_fl_seat_belt_r_st : 30|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_fr_seat_belt_r_st : 32|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_rl_seat_belt_r_st : 34|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_rm_seat_belt_r_st : 36|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_rr_seat_belt_r_st : 38|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_tl_seat_belt_r_st : 40|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_tm_seat_belt_r_st : 42|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_tr_seat_belt_r_st : 44|2@1+ (1,0) [0|3] "" ADDC
+ SG_ acu_airbag_config_sts_1 : 46|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_2 : 47|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_3 : 48|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_4 : 49|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_5 : 50|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_6 : 51|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_7 : 52|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_8 : 53|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_9 : 54|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_airbag_config_sts_10 : 55|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_warning_dtc : 64|24@1+ (1,0) [0|16777215] "" ADDC
+ SG_ acu_trigger : 88|1@1+ (1,0) [0|1] "" ADDC
+ SG_ acu_event : 89|3@1+ (1,0) [0|7] "" ADDC
 
 BO_ 322 ROAD_SIGNS: 16 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
@@ -132,11 +402,6 @@ BO_ 554 BSD_RIGHT: 32 XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
  SG_ OBJECT_DETECTED : 17|1@1+ (1,0) [0|1] "" XXX
 
-BO_ 675 SEATBELT: 16 XXX
- SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
- SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
- SG_ DRIVER_SEATBELT_UNLATCHED : 31|1@1+ (1,0) [0|1] "" XXX
-
 BO_ 589 CLUSTER: 32 XXX
  SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
  SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
@@ -144,80 +409,176 @@ BO_ 589 CLUSTER: 32 XXX
  SG_ ASSIST_ENGAGED_COPY : 131|1@1+ (1,0) [0|1] "" XXX
  SG_ LCC_ENGAGED : 132|1@1+ (1,0) [0|1] "" XXX
 
-CM_ "Leapmotor B10 (2025, global market), reverse engineered from comma rlogs. Checksums are AUTOSAR E2E Profile 2 with per-message constants (see CHECKSUM comments). Each signal comment says CONFIRMED (matched filmed actions or a dedicated test), INFERRED or WEAK.";
-CM_ SG_ 388 WHEEL_SPEED_FL "CONFIRMED: positions from filmed figure-eights: front/rear rises from 1.02 straight to 1.27 near lock, and the left wheels run faster when steering right. Scale matches GPS within 0.1 km/h at a filmed steady 30 km/h. within about 1% of GPS above 60 km/h up to 126 km/h. Width at least 14 bits; no wrap in about 11 hours of logs.";
-CM_ SG_ 388 WHEEL_SPEED_FR "CONFIRMED: positions from filmed figure-eights: front/rear rises from 1.02 straight to 1.27 near lock, and the left wheels run faster when steering right. Scale matches GPS within 0.1 km/h at a filmed steady 30 km/h. within about 1% of GPS above 60 km/h up to 126 km/h. Width at least 14 bits; no wrap in about 11 hours of logs.";
-CM_ SG_ 388 WHEEL_SPEED_RL "CONFIRMED: positions from filmed figure-eights: front/rear rises from 1.02 straight to 1.27 near lock, and the left wheels run faster when steering right. Scale matches GPS within 0.1 km/h at a filmed steady 30 km/h. within about 1% of GPS above 60 km/h up to 126 km/h. Width at least 14 bits; no wrap in about 11 hours of logs.";
-CM_ SG_ 388 WHEEL_SPEED_RR "CONFIRMED: positions from filmed figure-eights: front/rear rises from 1.02 straight to 1.27 near lock, and the left wheels run faster when steering right. Scale matches GPS within 0.1 km/h at a filmed steady 30 km/h. within about 1% of GPS above 60 km/h up to 126 km/h. Width at least 14 bits; no wrap in about 11 hours of logs.";
-CM_ SG_ 563 YAW_RATE "INFERRED scale, sign CONFIRMED: positive = turning left (openpilot convention); raw rises when turning right, r +0.994 to +1.000 against the comma gyro (livePose.angularVelocityDevice.z, positive right) on 3 traces. R2 0.993-0.999 against livePose on 5 datasets. Fit gives 0.0196; 0.02 assumed.";
-CM_ SG_ 389 LONG_ACCEL "INFERRED: R2 0.70-0.95 against livePose on 5 datasets. Same encoding as the Leapmotor T03 DBC (10 bits, offset -16), which matches the earlier 9-bit signed reading over the logged range. No wrap down to -6.8 m/s^2.";
-CM_ SG_ 589 DISPLAY_SPEED "CONFIRMED: equal to the filmed dashboard speed in 6 of 6 checks (50, 70, 100 km/h). Reads about 3.5 percent above the wheel speeds, as dashboards do.";
-CM_ SG_ 675 DRIVER_SEATBELT_UNLATCHED "CONFIRMED: 1 when the driver belt is unbuckled. Followed 4 of 4 buckle actions in a live capture (cluster warning 0x24D bit 146 0.5 s later), the filmed belt step of recording 1, and read 0 (buckled) at every seatbeltNotLatched refusal caused by the old signal. Constant over whole drives with the belt on.";
-CM_ BO_ 552 "Rear-left blind-spot radar (20 Hz, silent when stopped). Bytes 8-15 carry object data when something is detected.";
-CM_ SG_ 552 OBJECT_DETECTED "CONFIRMED on video: on 3 of 3 checked episodes a car appeared in the left lane beside the B10 in the road camera within 1 s of the flag clearing. Set in 8.5% of driving above 50 km/h, less often while signalling left (drivers wait for a clear lane).";
-CM_ BO_ 554 "Rear-right blind-spot radar, same layout as BSD_LEFT (0x228).";
-CM_ SG_ 554 OBJECT_DETECTED "INFERRED by symmetry with BSD_LEFT: same layout, set in 0.7% of driving above 50 km/h (in right-hand traffic you are rarely overtaken on the right). The one checked episode was not conclusive on video.";
-CM_ SG_ 397 DRIVER_OVERRIDE "INFERRED: the EPS flags strong driver input. Set during both filmed driver overrides of LCC (0.4-0.5 s before LCC released) even though STEER_TORQUE_DRIVER only reached 2-3; otherwise set 66% of the time when |STEER_TORQUE_DRIVER| >= 15 and under 0.4% below 8. Short bursts. Also set whenever the car is above about 121 km/h, with or without the driver (on at 121.5, off at 120.1 km/h; 99% of frames above 121 km/h on a stock drive), so it only means driver input below that. The EPS still follows the steering request up there: openpilot steered at up to 134 km/h with it set.";
-CM_ SG_ 397 ADAS_LKA_RECEIVED "CONFIRMED by the camera-unplug test: 1 while the EPS receives ADAS_LKA (0x83) from the camera, 0 with the camera unplugged (and for the first 0.2 s after ignition, before the camera starts). Bit 60 sets at the same time. Used as a temporary steering fault: the EPS is not receiving a valid steering frame.";
-CM_ SG_ 397 ADAS_LKA_TIMEOUT "CONFIRMED by the camera-unplug test: 3 with the camera unplugged (no ADAS_LKA), 0 when it is received; also 3 for the first second after ignition.";
-CM_ SG_ 397 STEER_ANGLE "CONFIRMED by filmed holds: raw moves about 4450 per 90 deg and 9000 per 180 deg. Sign CONFIRMED: positive = left (openpilot convention); raw rises to the right (r +0.98 against the comma gyro in the figure-eights). Factor is negative so openpilot reads left-positive. Lock is about -515/+522 deg, or 2.9 turns, which the driver confirmed. Centre 32490 from the filmed centre holds; a few counts may remain.";
-CM_ SG_ 397 STEER_SPEED_ABS "INFERRED: one count is about 202 raw per second, or 4.04 deg/s, R2 0.99 or better on 5 datasets; 4 assumed, the same as the Leapmotor T03 DBC. Magnitude only, no sign.";
-CM_ SG_ 397 STEER_TORQUE_DRIVER "INFERRED: driver steering torque, positive = left (openpilot convention). Raw 57 and 100 while held still at left and right lock, exactly 78 hands off; raw rises when steering right (r +0.54 to +0.81 with the steering rate on 3 traces). Hands-off LCC never exceeds 3, manual steering while moving reaches 7 (p90) to 20. Unit unknown.";
-CM_ BO_ 131 "Layout INFERRED from 396,908 frames on 16 traces (5 days): 166 of 256 bits never change; every bit that is not always zero is defined here, so unpack-then-pack reproduces recorded frames exactly. 50 Hz, sent by the ADAS unit.";
-CM_ SG_ 131 ACC_STATE "INFERRED, strong: 3 while ACC/LCC engaged, 2 when ACC is ready, 1 when not ready (Park, brake pressed) or overridden by the accelerator while engaged (96-100% of those frames have the pedal pressed, on 8 traces).";
-CM_ SG_ 131 ACC_ACCEL_REQ "INFERRED, strong: the ACC acceleration request. Leads the measured acceleration (0x185 LONG_ACCEL) by about 250 ms, r +0.85 to +0.96 on 8 traces; fit gives zero at raw 99.9 and 0.045 m/s^2 per step (0.05 used, residual 0.08 m/s^2). Raw 100 (0) whenever not engaged.";
-CM_ SG_ 131 ACC_OVERRIDE "INFERRED: set exactly when ACC_STATE drops to 1 while engaged, i.e. accelerator override (frame-for-frame match on 8 traces).";
-CM_ SG_ 131 ASSIST_OFF_2 "INFERRED: identical to ASSIST_OFF on every frame.";
-CM_ SG_ 131 CONSTANT_72 "CONSTANT: 125 (0x7D) on every recorded frame. Meaning unknown; must be sent as-is.";
-CM_ SG_ 131 CONSTANT_152 "CONSTANT: 125 (0x7D) on every recorded frame. Meaning unknown; must be sent as-is.";
-CM_ SG_ 131 UNKNOWN_90 "UNKNOWN: 28 on nearly every frame; a handful of other values. Copied from the camera frame.";
-CM_ SG_ 131 STEER_ANGLE_REQ "INFERRED, strong: the LCC steering angle request, same encoding as STEER_ANGLE (positive = left; r 1.000 with it). On 5 routes it leads the measured angle (0x18D) by 70-100 ms while LCC steers, and the request-minus-measured gap tracks the LCC torque (r +0.35 to +0.59). In manual driving it lags by 20-30 ms, so it echoes the measured angle when not steering. Sent by the ADAS unit (its own clock, with 0x142/0x229/0x2D1/0x2D5). No torque request found in this frame. The camera sends it (it vanished with the camera unplugged), and the EPS followed openpilot's copy both ways with LCC_STEERING_ACTIVE_COPY set and the LCC_RAMP word.";
-CM_ SG_ 389 SEATBELT_REMINDER "INFERRED, NOT the belt state: matches the belt only before READY. While driving it follows standstill (0 when stopped, 1 when moving) with the belt buckled, which made openpilot refuse to engage from a stop. Use SEATBELT.DRIVER_SEATBELT_UNLATCHED.";
-CM_ SG_ 656 BLINKER_LEFT "CONFIRMED by filmed step order: left, right, then hazards. Flips every 0.40 s. Both blinker bits on means hazards.";
-CM_ SG_ 656 BLINKER_RIGHT "CONFIRMED by filmed step order: left, right, then hazards. Flips every 0.40 s.";
-CM_ SG_ 656 DRIVER_DOOR_OPEN "CONFIRMED once by filmed door opening; 1 for 11.5 s. Bit 46 did the same, so one may be another door or a lamp.";
-CM_ BO_ 183 "Bits 16 and 28 set when the camera is unplugged (probably ADAS unavailable). Every bit that is not always zero is defined (UNKNOWN_* fields copied as-is), so unpack-then-pack reproduces recorded frames exactly; needed to send the camera a cancel copy of this frame.";
-CM_ SG_ 183 STALK_PUSH "CONFIRMED by stated order, parked: 1 is a single push (ACC), 2 is a double push (LCC, passing through 1 first), each held about 1 s. INFERRED: 3 is pushing the stalk up, which the driver says cancels assist. All 14 logged value-3 pushes during assist ended it within about 0.25 s.";
-CM_ SG_ 183 TORQUE_DEMAND "WEAK: rises with acceleration (r 0.78-0.84), but stayed at 0 during 3 filmed accelerator presses in Park. Probably torque demand. Drops to 0 whenever the accelerator is released, even while slowing at -1.5 m/s^2, so it carries no regen.";
-CM_ SG_ 182 ACCEL_PEDAL "CONFIRMED by 3 filmed presses in Park, peak 254 each. Scale 0.4 percent per count as in the Leapmotor T03 DBC, so 254 is about 100 percent. One-pedal mode was off for this test.";
-CM_ SG_ 182 BRAKE_PRESSED "CONFIRMED by 3 filmed presses in Park. Ends assist, as the driver says: both logged cases within 0.01 s. One-pedal mode was off for this test. Rarely on while slowing on earlier routes, which the driver says were almost always in one-pedal mode.";
-CM_ SG_ 182 GEAR "CONFIRMED by filmed shifts and the dashboard. Earlier routes agree: 1 moves only backward, 0 and 2 never move, 3 only forward.";
-CM_ SG_ 182 UNKNOWN_16 "Meaning unknown. The UNKNOWN_ fields only cover every bit of the frame, so that a copy sent to the camera keeps them all (see leapmotorcan.create_accel_tap).";
-CM_ SG_ 390 BRAKE_PRESSURE "INFERRED: bytes 2-5 are identical, peaks 51-57 on 3 filmed presses, near 0 otherwise. In filmed braking tests it stayed near 0 for much of the time the pedal was pressed, which suggests blended braking (regen first, friction later). Unit unknown.";
-CM_ SG_ 183 ASSIST_ENGAGED "INFERRED: 1 in all 15 assist periods on 5 routes, including 1 ACC-only period, 0 elsewhere while driving. Also matched a route not used in the search: on 0.6 s after the push, off 0.6 s after the cancel.";
-CM_ SG_ 589 ASSIST_ENGAGED_COPY "INFERRED: same behaviour as 0xB7 bit 30.";
-CM_ SG_ 131 ASSIST_OFF "INFERRED: exact inverse of ASSIST_ENGAGED on 5 routes. Bit 44 behaves the same.";
-CM_ SG_ 589 LCC_ENGAGED "INFERRED: on 95-100% of LCC periods, off in the ACC-only period and when not engaged. Only 1 ACC-only period tested.";
-CM_ SG_ 397 LCC_STEERING_ACTIVE "INFERRED: never on outside LCC, on for 54-100% of it, so possibly when LCC is steering. Not checked against the dashboard.";
-CM_ SG_ 131 LCC_STEERING_ACTIVE_COPY "INFERRED: same behaviour as 0x18D bit 67.";
-CM_ SG_ 397 STEER_TORQUE_EPS "INFERRED, 12 bits (bit 180 is EPS_STATUS_180): exactly 1000 raw when LCC is not steering on most routes, 939-1074 when it is, follows byte 10 (r 0.82-0.91). Possibly the torque applied by LCC. Unit unknown. Sign INFERRED: positive pushes the wheel right, negative left (stock LCC, 90,000 samples on 3 routes: the angle moves the opposite way to the value, r -0.20 to -0.37; confirmed by the stage-2 steering steps). Also moved during a probable lane-departure correction with assist off.";
-CM_ SG_ 397 EPS_STATUS_180 "INFERRED, meaning unknown: was read as bit 12 of STEER_TORQUE_EPS, which then jumped by 4096 and looked like a huge driver torque. Never set on 7 drives (1.3M frames); set twice on route 26e, for exactly 1.0 s each, while openpilot steered at 60-64 km/h with about 30-60 torque. Not a fixed hands-off timer (117 s and 68 s of steering before it).";
-CM_ SG_ 322 FCW "INFERRED, strong: forward collision warning from the front camera. On for 1.5-3.3 s at the driver's reported warnings (2 of 2, route 00000261), each time about 2 s before the driver braked hard; ACC was off. About 13 rising edges per drive on 29 earlier drives. 0x229 bit 110 switches with it.";
-CM_ SG_ 322 SPEED_LIMIT "CONFIRMED against filmed road-sign icons (90, 110): matches once a 1-2 s video timing difference is allowed. Values 20-130 in tens. A brief 50 lasting 0.6 s was not seen on the dashboard. 0 and 255 appear rarely and may mean none or invalid.";
-CM_ SG_ 131 LCC_RAMP "CONFIRMED on the car (needed to steer left, and sets the EPS torque authority), meaning INFERRED: bytes 16-17 as one word. 0x7801 on every frame without LCC steering. While LCC steers it moves along a ladder of 254 per step (one step per frame): about 31 steps when it starts (0.5-0.6 s), deeper with lateral acceleration and speed, always 25-46 steps; steps = 19.1 + 9.94 * |lateral accel m/s^2| + 0.112 * speed km/h fits 142,234 stock frames (R^2 0.83). It jumps back to 0x7801 when LCC stops. The EPS torque range grows with the step count (about +/-10 early in the ramp, +/-45 at 30, +/-70 at 42-46). Earlier read as three fields; the top 4 bits are what looked like an LCC state (7 off, 6 engaging, 5 active, 4 curve). With the idle word plus the steering bit, the EPS followed openpilot's angle to the right only; with a fixed 30 steps it steered both ways but could not hold a curve at 75 km/h (torque flat at 61).";
-CM_ SG_ 131 ACC_SET_SPEED "CONFIRMED: equal to the filmed green ACC badge in 6 of 6 checks (50, 70, 100 km/h), steps with knob rotation. Scale 0.2 km/h, unlike the 0.1 of the Leapmotor T03.";
-CM_ SG_ 388 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 388 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 563 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 563 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 397 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 397 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 131 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 131 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 389 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 389 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 656 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 656 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 183 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 183 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 182 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 182 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 390 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 390 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 322 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 322 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-CM_ SG_ 589 CHECKSUM "CONFIRMED: AUTOSAR E2E Profile 2, as opendbc volkswagen_mqb_meb_checksum: crc=0xFF; for bytes 1..end: crc=CRC8H2F[crc^b]; crc^=K[counter]; crc=CRC8H2F[crc]; checksum=crc^0xFF. K is a 16-entry table per message in checksum_constants.json, learned on route 0000022d and exact on every tested frame of 3 other routes from 2 other days.";
-CM_ SG_ 589 COUNTER "CONFIRMED: rolling 0-15, one step per frame.";
-VAL_ 182 GEAR 0 "P" 1 "R" 2 "N" 3 "D" ;
-VAL_ 183 STALK_PUSH 0 "NONE" 1 "SINGLE" 2 "DOUBLE" 3 "UP_CANCEL" ;
-VAL_ 131 ACC_STATE 1 "NOT_READY_INFERRED" 2 "READY_INFERRED" 3 "ENGAGED_INFERRED" ;
+CM_ "Leapmotor LP V35 subset adapted to B10 CAN FD lengths. Steering angle and torque are positive left. Reserved fields preserve camera and VCU payloads.";
+CM_ BO_ 322 "B10 camera warning and speed limit, absent from LP V35.";
+CM_ BO_ 552 "B10 left radar, absent from LP V35.";
+CM_ BO_ 554 "B10 right radar, absent from LP V35.";
+CM_ BO_ 589 "B10 cluster extension beyond the V35 odometer.";
+
+VAL_ 131 addc_acc_fun_type 0 "ADDC_ACC_FUNTYPE_NONE" 1 "ADDC_ACC_FUNTYPE_ACC" 2 "ADDC_ACC_FUNTYPE_URP" 3 "ADDC_ACC_FUNTYPE_HPA" ;
+
+VAL_ 131 addc_acc_mode 0 "ADDC_ACCMODE_OFF_MODE" 1 "ADDC_ACCMODE_PASSIVE_MODE" 2 "ADDC_ACCMODE_STAND_BY_MODE" 3 "ADDC_ACCMODE_ACTIVE_CONTROL_MODE" 4 "ADDC_ACCMODE_WARNING_BRAKE_ONLY_MODE" 5 "ADDC_ACCMODE_OVERRIDE" 6 "ADDC_ACCMODE_SUSPEND" 7 "ADDC_ACCMODE_FAILURE_MODE" ;
+
+VAL_ 131 addc_acc_recording_pulse 0 "ADDC_ACC_RECORDINGPULSE_NOT_TRIGGERED" 1 "ADDC_ACC_RECORDINGPULSE_ACC_D_EVENT" 2 "ADDC_ACC_RECORDINGPULSE_ACC_C_EVENT" 3 "ADDC_ACC_RECORDINGPULSE_ACC_R_EVENT" ;
+
+VAL_ 131 addc_acc_epb_req 0 "ADDC_ACC_EPBREQ_NO_REQUEST" 1 "ADDC_ACC_EPBREQ_RELEASE_BRAKE_REQUEST" 2 "ADDC_ACC_EPBREQ_LOCK_BRAKE_REQUEST" 3 "ADDC_ACC_EPBREQ_RESERVED" ;
+
+VAL_ 131 addc_acc_vehicle_direct_ctl 0 "ADDC_ACC_VEHICLEDIRECTCTL_STAND_STILL" 1 "ADDC_ACC_VEHICLEDIRECTCTL_FORWARD" 2 "ADDC_ACC_VEHICLEDIRECTCTL_BACKWARD" 3 "ADDC_ACC_VEHICLEDIRECTCTL_RESERVED" ;
+
+VAL_ 131 addc_ab_alevel 0 "ADDC_ABALEVEL_LEVEL_0" 1 "ADDC_ABALEVEL_LEVEL_1" 2 "ADDC_ABALEVEL_LEVEL_2" 3 "ADDC_ABALEVEL_LEVEL_3" ;
+
+VAL_ 131 addc_aw_blevel 0 "ADDC_AWBLEVEL_NO_LEVEL" 1 "ADDC_AWBLEVEL_LEVEL_1" 2 "ADDC_AWBLEVEL_LEVEL_2" 3 "ADDC_AWBLEVEL_LEVEL_3" 4 "ADDC_AWBLEVEL_LEVEL_4" ;
+
+VAL_ 131 addc_aeb_mode 0 "ADDC_AEBMODE_OFF" 1 "ADDC_AEBMODE_WARNING" 2 "ADDC_AEBMODE_PARTIAL_DECELERATION" 3 "ADDC_AEBMODE_FULL_DECELERATION" 4 "ADDC_AEBMODE_STOP" 5 "ADDC_AEBMODE_FUN_ON" 6 "ADDC_AEBMODE_AVAILABLE" 7 "ADDC_AEBMODE_FAILURE" ;
+
+VAL_ 131 addc_lk_amode 0 "ADDC_LKAMODE_OFF" 1 "ADDC_LKAMODE_WAITING" 2 "ADDC_LKAMODE_READY" 3 "ADDC_LKAMODE_ACTIVE" 4 "ADDC_LKAMODE_INHIBIT" 5 "ADDC_LKAMODE_RESERVED" 6 "ADDC_LKAMODE_INVENTION" 7 "ADDC_LKAMODE_FAILURE" ;
+
+VAL_ 131 fsc_lka_warning_type 0 "FSC_LKA_WARNINGTYPE_NO_WARNING" 1 "FSC_LKA_WARNINGTYPE_LEFT_SIDE_INTERVENTION_WARNING" 2 "FSC_LKA_WARNINGTYPE_RIGHT_SIDE_INTERVENTION_WARNING" 3 "FSC_LKA_WARNINGTYPE_RESERVED" ;
+
+VAL_ 131 fsc_lka_escape_level 0 "FSC_LKAESCAPELEVEL_NO_WARNING" 1 "FSC_LKAESCAPELEVEL_ESCAPE_WARN1_FIRST_LEVEL_WARNING" 2 "FSC_LKAESCAPELEVEL_ESCAPE_WARN2_SECOND_LEVEL_WARNING" 3 "FSC_LKAESCAPELEVEL_SAFETYQUIT_REQUEST_CONTROL_SOFT_EXIT" ;
+
+VAL_ 131 addc_lka_func_type 0 "ADDC_LKA_FUNCTYPE_LKA_LCC_ALC_ELK" 1 "ADDC_LKA_FUNCTYPE_HPA" 2 "ADDC_LKA_FUNCTYPE_URP" 3 "ADDC_LKA_FUNCTYPE_ESA" 4 "ADDC_LKA_FUNCTYPE_AES" 5 "ADDC_LKA_FUNCTYPE_LKA_WITHOUT_HUMAN_MACHINE_CO_DRIVING" ;
+
+VAL_ 131 addc_laeb_mode 0 "ADDC_LAEBMODE_OFF" 1 "ADDC_LAEBMODE_WARNING" 2 "ADDC_LAEBMODE_PARTIAL_DECELERATION" 3 "ADDC_LAEBMODE_FULL_DECELERATION" 4 "ADDC_LAEBMODE_STOP" 5 "ADDC_LAEBMODE_PASSIVE" 6 "ADDC_LAEBMODE_STANDBY" 7 "ADDC_LAEBMODE_FAILURE" ;
+
+VAL_ 131 addc_raeb_mode 0 "ADDC_RAEBMODE_OFF" 1 "ADDC_RAEBMODE_WARNING" 2 "ADDC_RAEBMODE_PARTIAL_DECELERATION" 3 "ADDC_RAEBMODE_FULL_DECELERATION" 4 "ADDC_RAEBMODE_STOP" 5 "ADDC_RAEBMODE_PASSIVE" 6 "ADDC_RAEBMODE_STANDBY" 7 "ADDC_RAEBMODE_FAILURE" ;
+
+VAL_ 131 addc_fctb_mode 0 "ADDC_FCTBMODE_OFF" 1 "ADDC_FCTBMODE_WARNING" 2 "ADDC_FCTBMODE_PARTIAL_DECELERATION" 3 "ADDC_FCTBMODE_FULL_DECELERATION" 4 "ADDC_FCTBMODE_STOP" 5 "ADDC_FCTBMODE_PASSIVE" 6 "ADDC_FCTBMODE_STANDBY" 7 "ADDC_FCTBMODE_FAILURE" ;
+
+VAL_ 131 addc_rctb_mode 0 "ADDC_RCTBMODE_OFF" 1 "ADDC_RCTBMODE_WARNING" 2 "ADDC_RCTBMODE_PARTIAL_DECELERATION" 3 "ADDC_RCTBMODE_FULL_DECELERATION" 4 "ADDC_RCTBMODE_STOP" 5 "ADDC_RCTBMODE_PASSIVE" 6 "ADDC_RCTBMODE_STANDBY" 7 "ADDC_RCTBMODE_FAILURE" ;
+
+VAL_ 131 addc_aeb_de_mode 0 "ADDC_AEBDEMODE_OFF" 1 "ADDC_AEBDEMODE_GENERAL_MODE" 2 "ADDC_AEBDEMODE_SPECIAL_MODE" 3 "ADDC_AEBDEMODE_RESERVED" ;
+
+VAL_ 131 addc_ldw_req 0 "ADDC_LDWREQ_NO_WARNNING" 1 "ADDC_LDWREQ_LEVEL_1_WARNING" 2 "ADDC_LDWREQ_LEVEL_2_WARNING" 3 "ADDC_LDWREQ_LEVEL_3_WARNING" ;
+
+VAL_ 131 fsc_alc_lat_direction 0 "FSC_ALC_LAT_DIRECTION_LANE_CHANGE_WAITING" 1 "FSC_ALC_LAT_DIRECTION_LEFT_LANE_CHANGE" 2 "FSC_ALC_LAT_DIRECTION_RIGHT_LANE_CHANGE" 3 "FSC_ALC_LAT_DIRECTION_ERROR" 4 "FSC_ALC_LAT_DIRECTION_LEFT_LANE_CHANGE_NOT_MET" 5 "FSC_ALC_LAT_DIRECTION_RIGHT_LANE_CHANGE_NOT_MET" 6 "FSC_ALC_LAT_DIRECTION_LANE_CHANGE_COMPLETED" 7 "FSC_ALC_LAT_DIRECTION_ADD_LEFT_LANE_CHANGE_STS" 8 "FSC_ALC_LAT_DIRECTION_ADD_RIGHT_LANE_CHANGE_STS" 9 "FSC_ALC_LAT_DIRECTION_ADD_BOTH_SIDES_LANE_CHANGE_STS" 10 "FSC_ALC_LAT_DIRECTION_ADD_ROAD_TYPE_AVAILABLE_STS" ;
+
+VAL_ 131 fsc_alc_mode 0 "FSC_ALC_MODE_OFF" 1 "FSC_ALC_MODE_UNAVAILABLE_STATE" 2 "FSC_ALC_MODE_STANDBY" 3 "FSC_ALC_MODE_ACTIVE" 4 "FSC_ALC_MODE_REJECT" 5 "FSC_ALC_MODE_ABORT" 6 "FSC_ALC_MODE_OVERRIDE" 7 "FSC_ALC_MODE_ERROR" 8 "FSC_ALC_MODE_WAIT" 9 "FSC_ALC_MODE_FINISH" ;
+
+VAL_ 131 fsc_alc_not_avaliable_reason 0 "FSC_ALC_NOTAVALIABLEREASON_NOTHING" 7 "FSC_ALC_NOTAVALIABLEREASON_FRONT_DANGEROUS_VEHICLE" 8 "FSC_ALC_NOTAVALIABLEREASON_REAR_DANGEROUS_VEHICLE" 9 "FSC_ALC_NOTAVALIABLEREASON_TURN_SIGNAL_CANCEL" 10 "FSC_ALC_NOTAVALIABLEREASON_OVERRIDE" 11 "FSC_ALC_NOTAVALIABLEREASON_OTHER_CONDITIONS" ;
+
+VAL_ 131 addc_mai_warn_trq_ctrl_flg 0 "ADDC_MAIWARNTRQCTRLFLG_INITIAL" 1 "ADDC_MAIWARNTRQCTRLFLG_NOT_ACTIVE" 2 "ADDC_MAIWARNTRQCTRLFLG_LIMIT_TORQUE" 3 "ADDC_MAIWARNTRQCTRLFLG_CLEAR_TORQUE" 4 "ADDC_MAIWARNTRQCTRLFLG_ONLY_WARNING" 5 "ADDC_MAIWARNTRQCTRLFLG_RESERVED" 6 "ADDC_MAIWARNTRQCTRLFLG_RESERVED_6" 7 "ADDC_MAIWARNTRQCTRLFLG_RESERVED_7" ;
+
+VAL_ 182 vcu_gear_level_pos_sts 0 "VCU_GEARLEVELPOSSTS_P" 1 "VCU_GEARLEVELPOSSTS_R" 2 "VCU_GEARLEVELPOSSTS_N" 3 "VCU_GEARLEVELPOSSTS_D" ;
+
+VAL_ 183 vcu_vehicle_warning 0 "VCU_VEHICLE_WARNING_NO_ERROR" 1 "VCU_VEHICLE_WARNING_LEVEL_1_ERROR_LOW" 2 "VCU_VEHICLE_WARNING_LEVEL_2_ERROR" 3 "VCU_VEHICLE_WARNING_LEVEL_3_ERROR_HIGH" ;
+
+VAL_ 183 vcu_power_reduce_req 0 "VCU_POWERREDUCEREQ_NOT_REQUEST" 1 "VCU_POWERREDUCEREQ_LEVEL_1_REQUEST_HIGH" 2 "VCU_POWERREDUCEREQ_LEVEL_2_REQUEST" 3 "VCU_POWERREDUCEREQ_LEVEL_3_REQUEST_LOW" ;
+
+VAL_ 183 vcu_parking_req_to_epb_vd 0 "VCU_PARKINGREQTOEPB_VD_ALL_VALID" 1 "VCU_PARKINGREQTOEPB_VD_ONLY_RELEASE_VALID" 2 "VCU_PARKINGREQTOEPB_VD_ONLY_PULL_VALID" 3 "VCU_PARKINGREQTOEPB_VD_ALL_INVALID" ;
+
+VAL_ 183 vcu_parking_req_to_epb 0 "VCU_PARKINGREQTOEPB_NO_REQUEST" 1 "VCU_PARKINGREQTOEPB_RELEASE_BRAKE_REQUEST" 2 "VCU_PARKINGREQTOEPB_LOCK_BRAKE_REQUEST" 3 "VCU_PARKINGREQTOEPB_NOT_USED" ;
+
+VAL_ 183 vcu_acc_available 0 "VCU_ACCAVAILABLE_ALLOW_ACC" 1 "VCU_ACCAVAILABLE_PROHIBIT_ACC" 2 "VCU_ACCAVAILABLE_OVERRIDE" 3 "VCU_ACCAVAILABLE_RESERVED" ;
+
+VAL_ 183 vcu_ccs_status 0 "VCU_CCSSTATUS_NOT_ACTIVE" 1 "VCU_CCSSTATUS_STANDBY" 2 "VCU_CCSSTATUS_ACTIVE" ;
+
+VAL_ 183 vcu_auto_drive_request 0 "VCU_AUTODRIVEREQUEST_NO_REQUEST" 1 "VCU_AUTODRIVEREQUEST_SWITCH_SINGLE_CLICK" 2 "VCU_AUTODRIVEREQUEST_SWITCH_DOUBLE_CLICK" 3 "VCU_AUTODRIVEREQUEST_CANCEL" ;
+
+VAL_ 183 vcu_hold_req_sts 0 "VCU_HOLDREQSTS_NO_REQUEST" 1 "VCU_HOLDREQSTS_APPLY_REQUEST" 2 "VCU_HOLDREQSTS_RELEASE_REQUEST" 3 "VCU_HOLDREQSTS_NOT_USED" ;
+
+VAL_ 183 vcu_recu_brake_torque_cap_q 0 "VCU_RECUBRAKETORQUECAP_Q_NOTINITIALIZED" 1 "VCU_RECUBRAKETORQUECAP_Q_NORMAL" 2 "VCU_RECUBRAKETORQUECAP_Q_FAULTY" ;
+
+VAL_ 183 vcu_recu_brake_torque_act_q 0 "VCU_RECUBRAKETORQUEACT_Q_NOTINITIALIZED" 1 "VCU_RECUBRAKETORQUEACT_Q_NORMAL" 2 "VCU_RECUBRAKETORQUEACT_Q_FAULTY" ;
+
+VAL_ 183 vcu_hydra_torq_tgt_q 0 "VCU_HYDRATORQTGT_Q_NOTINITIALIZED" 1 "VCU_HYDRATORQTGT_Q_NORMAL" 2 "VCU_HYDRATORQTGT_Q_FAULTY" ;
+
+VAL_ 183 vcu_recu_brake_torque_act_drag_q 0 "VCU_RECUBRAKETORQUEACTDRAG_Q_NOTINITIALIZED" 1 "VCU_RECUBRAKETORQUEACTDRAG_Q_NORMAL" 2 "VCU_RECUBRAKETORQUEACTDRAG_Q_FAULTY" ;
+
+VAL_ 183 vcu_recu_brake_torque_target_drag_q 0 "VCU_RECUBRAKETORQUETARGET_DRAG_Q_NOTINITIALIZED" 1 "VCU_RECUBRAKETORQUETARGET_DRAG_Q_NORMAL" 2 "VCU_RECUBRAKETORQUETARGET_DRAG_Q_FAULTY" ;
+
+VAL_ 183 vcu_mgcu_work_mode_c 0 "VCU_MGCUWORKMODE_C_DEFAULT_STS" 1 "VCU_MGCUWORKMODE_C_GENERATING_STS" 2 "VCU_MGCUWORKMODE_C_DRIVE_STS" 3 "VCU_MGCUWORKMODE_C_RESERVED" ;
+
+VAL_ 183 vcu_mcus_work_fail_msg 0 "VCU_MCUSWORKFAILMSG_DEFAULT_NO_PROMPT" 1 "VCU_MCUSWORKFAILMSG_SPEED_TOO_HIGH" 2 "VCU_MCUSWORKFAILMSG_LOW_BATTERY" 3 "VCU_MCUSWORKFAILMSG_VEHICLE_FAULT" ;
+
+VAL_ 183 vcu_escape_work_fail_msg 0 "VCU_ESCAPEWORKFAILMSG_DEFAULT_NO_PROMPT" 1 "VCU_ESCAPEWORKFAILMSG_SPEED_TOO_HIGH" 2 "VCU_ESCAPEWORKFAILMSG_LOW_BATTERY" 3 "VCU_ESCAPEWORKFAILMSG_VEHICLE_FAULT" ;
+
+VAL_ 183 vcu_boost_mode_fail_c 0 "VCU_BOOSTMODE_FAIL_C_NO_FAULT" 1 "VCU_BOOSTMODE_FAIL_C_BOOST_MODE_TIMEOUT_PLEASE_RETRY" 2 "VCU_BOOSTMODE_FAIL_C_PLEASE_MANUALLY_TURN_OFF_ESC_AND_TRY_AGAIN" 3 "VCU_BOOSTMODE_FAIL_C_CONDITION_NOT_MET_BOOST_MODE_CANNOT_ACTIVATE" ;
+
+VAL_ 183 vcu_boost_mode_sts_c 0 "VCU_BOOSTMODESTS_C_OFF" 1 "VCU_BOOSTMODESTS_C_STANDBY" 2 "VCU_BOOSTMODESTS_C_ON" ;
+
+VAL_ 388 ibc_fl_wheel_direction 0 "IBC_FLWHEELDIRECTION_STANDSTILL" 1 "IBC_FLWHEELDIRECTION_FORWARD" 2 "IBC_FLWHEELDIRECTION_BACKWARD" 3 "IBC_FLWHEELDIRECTION_INVALID" ;
+
+VAL_ 388 ibc_fr_wheel_direction 0 "IBC_FRWHEELDIRECTION_STANDSTILL" 1 "IBC_FRWHEELDIRECTION_FORWARD" 2 "IBC_FRWHEELDIRECTION_BACKWARD" 3 "IBC_FRWHEELDIRECTION_INVALID" ;
+
+VAL_ 388 ibc_rl_wheel_direction 0 "IBC_RLWHEELDIRECTION_STANDSTILL" 1 "IBC_RLWHEELDIRECTION_FORWARD" 2 "IBC_RLWHEELDIRECTION_BACKWARD" 3 "IBC_RLWHEELDIRECTION_INVALID" ;
+
+VAL_ 388 ibc_rr_wheel_direction 0 "IBC_RRWHEELDIRECTION_STANDSTILL" 1 "IBC_RRWHEELDIRECTION_FORWARD" 2 "IBC_RRWHEELDIRECTION_BACKWARD" 3 "IBC_RRWHEELDIRECTION_INVALID" ;
+
+VAL_ 388 ibc_disc_temperature_fl 0 "IBC_DISCTEMPERATUREFL_LEVEL_0_50" 1 "IBC_DISCTEMPERATUREFL_LEVEL_1_50_200" 2 "IBC_DISCTEMPERATUREFL_LEVEL_2_200_350" 3 "IBC_DISCTEMPERATUREFL_LEVEL_3_350_500" 4 "IBC_DISCTEMPERATUREFL_LEVEL_4_500" 5 "IBC_DISCTEMPERATUREFL_RESERVED" ;
+
+VAL_ 388 ibc_disc_temperature_fr 0 "IBC_DISCTEMPERATUREFR_LEVEL_0_50" 1 "IBC_DISCTEMPERATUREFR_LEVEL_1_50_200" 2 "IBC_DISCTEMPERATUREFR_LEVEL_2_200_350" 3 "IBC_DISCTEMPERATUREFR_LEVEL_3_350_500" 4 "IBC_DISCTEMPERATUREFR_LEVEL_4_500" 5 "IBC_DISCTEMPERATUREFR_RESERVED" ;
+
+VAL_ 388 ibc_disc_temperature_rl 0 "IBC_DISCTEMPERATURERL_LEVEL_0_50" 1 "IBC_DISCTEMPERATURERL_LEVEL_1_50_200" 2 "IBC_DISCTEMPERATURERL_LEVEL_2_200_350" 3 "IBC_DISCTEMPERATURERL_LEVEL_3_350_500" 4 "IBC_DISCTEMPERATURERL_LEVEL_4_500" 5 "IBC_DISCTEMPERATURERL_RESERVED" ;
+
+VAL_ 388 ibc_disc_temperature_rr 0 "IBC_DISCTEMPERATURERR_LEVEL_0_50" 1 "IBC_DISCTEMPERATURERR_LEVEL_1_50_200" 2 "IBC_DISCTEMPERATURERR_LEVEL_2_200_350" 3 "IBC_DISCTEMPERATURERR_LEVEL_3_350_500" 4 "IBC_DISCTEMPERATURERR_LEVEL_4_500" 5 "IBC_DISCTEMPERATURERR_RESERVED" ;
+
+VAL_ 389 ibc_esp_failure_lamp 0 "IBC_ESP_FAILURELAMP_OFF" 1 "IBC_ESP_FAILURELAMP_ON" 2 "IBC_ESP_FAILURELAMP_BLINK" 3 "IBC_ESP_FAILURELAMP_RESERVED" ;
+
+VAL_ 389 ibc_hmi_warning_on 0 "IBC_HMI_WARNINGON_NO_REQUEST" 1 "IBC_HMI_WARNINGON_WARNING_LAMP_LV1" 2 "IBC_HMI_WARNINGON_WARNING_LAMP_LV2" ;
+
+VAL_ 389 ibc_brake_fluid_warning 0 "IBC_BRAKEFLUIDWARNING_NORMAL" 1 "IBC_BRAKEFLUIDWARNING_EMPTYE" 2 "IBC_BRAKEFLUIDWARNING_ERROR" 3 "IBC_BRAKEFLUIDWARNING_RESERVED" ;
+
+VAL_ 389 ibc_avh_status 0 "IBC_AVHSTATUS_OFF" 1 "IBC_AVHSTATUS_ACTIVE" 2 "IBC_AVHSTATUS_STAND_BY" 3 "IBC_AVHSTATUS_ERROR" ;
+
+VAL_ 389 ibc_hdc_status 0 "IBC_HDCSTATUS_OFF" 1 "IBC_HDCSTATUS_ACTIVE" 2 "IBC_HDCSTATUS_STAND_BY" 3 "IBC_HDCSTATUS_ERROR" ;
+
+VAL_ 389 ibc_cst_status 0 "IBC_CSTSTATUS_OFF" 1 "IBC_CSTSTATUS_ACTIVE" 2 "IBC_CSTSTATUS_STAND_BY" 3 "IBC_CSTSTATUS_ERROR" ;
+
+VAL_ 389 ibc_vehicle_hold_status 0 "IBC_VEHICLEHOLDSTATUS_NO_VEHLICLE_HOLD_DUE_TO_ADAS_FUNCTION" 1 "IBC_VEHICLEHOLDSTATUS_VEHLICLE_HOLD_DUE_TO_COMFORT_FUNCTION_APA_ACC" 2 "IBC_VEHICLEHOLDSTATUS_VEHLICLE_HOLD_DUE_TO_SECURITY_FUNCTION_AEB" 3 "IBC_VEHICLEHOLDSTATUS_RESERVED" ;
+
+VAL_ 389 ibc_aps_precheck_sts 0 "IBC_APS_PRECHECKSTS_OFF" 1 "IBC_APS_PRECHECKSTS_PRECHECKING" 2 "IBC_APS_PRECHECKSTS_PRECHECK_COMPLETE" 3 "IBC_APS_PRECHECKSTS_PRECHECK_FAILED" ;
+
+VAL_ 397 eps_fault_light 0 "EPS_FAULT_LIGHT_NO_FAULT" 1 "EPS_FAULT_LIGHT_LEVEL_1_FAULT" 2 "EPS_FAULT_LIGHT_LEVEL_2_FAULT" 3 "EPS_FAULT_LIGHT_LEVEL_3_FAULT" ;
+
+VAL_ 397 eps_steering_mode_sts_fb 0 "EPS_STEERINGMODESTSFB_RESERVED" 1 "EPS_STEERINGMODESTSFB_NOMAL_MODE" 2 "EPS_STEERINGMODESTSFB_COMFORTABLE_MODE" 3 "EPS_STEERINGMODESTSFB_SPORT_MODE" ;
+
+VAL_ 397 eps_lateral_not_available_reason 0 "EPS_LATERALNOTAVAILABLEREASON_NO_ABORT_AVAILABLE" 1 "EPS_LATERALNOTAVAILABLEREASON_OVERSPEED" 2 "EPS_LATERALNOTAVAILABLEREASON_DRIVER_OVERRIDE" 3 "EPS_LATERALNOTAVAILABLEREASON_INTERNAL_FAULT" 4 "EPS_LATERALNOTAVAILABLEREASON_ABNORMAL_CAN_INPUT" 5 "EPS_LATERALNOTAVAILABLEREASON_ANGLE_GRADIENT_TOO_HIGH" 6 "EPS_LATERALNOTAVAILABLEREASON_EXCESS_ANGLE_MAX_RANGE" 7 "EPS_LATERALNOTAVAILABLEREASON_EPS_FAILURE" ;
+
+VAL_ 397 eps_aps_ctrl_abort_feedback 0 "EPS_APSCTRLABORTFEEDBACK_NORMALOPERATION" 1 "EPS_APSCTRLABORTFEEDBACK_OVER_SPEED" 2 "EPS_APSCTRLABORTFEEDBACK_DRIVER_OVERRIDE" 3 "EPS_APSCTRLABORTFEEDBACK_INTERNAL_FAULT" 4 "EPS_APSCTRLABORTFEEDBACK_ABNORMAL_CAN_INPUT" 5 "EPS_APSCTRLABORTFEEDBACK_ANGLE_GRADIENT_TOO_HIGH" 6 "EPS_APSCTRLABORTFEEDBACK_EXCESS_ANGLE_MAX_RANGE" 7 "EPS_APSCTRLABORTFEEDBACK_EXCESS_ANGLE_DEVIATION" 8 "EPS_APSCTRLABORTFEEDBACK_EPS_FAILURE" ;
+
+VAL_ 397 eps_ctrl_act_mode 0 "EPS_CTRLACTMODE_NO_ACTIVE" 1 "EPS_CTRLACTMODE_ANGLE_ACTIVE" 2 "EPS_CTRLACTMODE_TQ_ACTIVE" 3 "EPS_CTRLACTMODE_RESERVED" ;
+
+VAL_ 656 bcm_srmoc_ppd_status 0 "BCM_SRMOC_PPD_STATUS_EMPTY_OC_NOT_OCCIPIED_PPD" 1 "BCM_SRMOC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_SRMOC_PPD_STATUS_ADULT_OC_OCCIPIED_PPD" 3 "BCM_SRMOC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_dr_oc_ppd_status 0 "BCM_DROC_PPD_STATUS_EMPTY_OC_NOT_OOBCPIED_PPD" 1 "BCM_DROC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_DROC_PPD_STATUS_ADULT_OC_OOBCPIED_PPD" 3 "BCM_DROC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_floc_ppd_status 0 "BCM_FLOC_PPD_STATUS_EMPTY_OC_NOT_OOBCPIED_PPD" 1 "BCM_FLOC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_FLOC_PPD_STATUS_ADULT_OC_OOBCPIED_PPD" 3 "BCM_FLOC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_froc_ppd_status 0 "BCM_FROC_PPD_STATUS_EMPTY_OC_NOT_OOBCPIED_PPD" 1 "BCM_FROC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_FROC_PPD_STATUS_ADULT_OC_OOBCPIED_PPD" 3 "BCM_FROC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_rloc_ppd_status 0 "BCM_RLOC_PPD_STATUS_EMPTY_OC_NOT_OCCUPIED_PPD" 1 "BCM_RLOC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_RLOC_PPD_STATUS_ADULT_OC_OCCUPIED_PPD" 3 "BCM_RLOC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_rmoc_ppd_status 0 "BCM_RMOC_PPD_STATUS_EMPTY_OC_NOT_OCCUPIED_PPD" 1 "BCM_RMOC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_RMOC_PPD_STATUS_ADULT_OC_OCCUPIED_PPD" 3 "BCM_RMOC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_rroc_ppd_status 0 "BCM_RROC_PPD_STATUS_EMPTY_OC_NOT_OCCUPIED_PPD" 1 "BCM_RROC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_RROC_PPD_STATUS_ADULT_OC_OCCUPIED_PPD" 3 "BCM_RROC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_srloc_ppd_status 0 "BCM_SRLOC_PPD_STATUS_EMPTY_OC_NOT_OOBCPIED_PPD" 1 "BCM_SRLOC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_SRLOC_PPD_STATUS_ADULT_OC_OOBCPIED_PPD" 3 "BCM_SRLOC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_srroc_ppd_status 0 "BCM_SRROC_PPD_STATUS_EMPTY_OC_NOT_OOBCPIED_PPD" 1 "BCM_SRROC_PPD_STATUS_INDETERMINED_OC_FAULT_PPD" 2 "BCM_SRROC_PPD_STATUS_ADULT_OC_OOBCPIED_PPD" 3 "BCM_SRROC_PPD_STATUS_NOT_USED" ;
+
+VAL_ 656 bcm_front_wiper_sts 0 "BCM_FRONTWIPERSTS_OFF" 1 "BCM_FRONTWIPERSTS_LOW" 2 "BCM_FRONTWIPERSTS_HIGH" 3 "BCM_FRONTWIPERSTS_RESERVED" ;
+
+VAL_ 656 bcm_alarm_mode_c 0 "BCM_ALARMMODE_C_DISARMED" 1 "BCM_ALARMMODE_C_WARNING_GUARD" 2 "BCM_ALARMMODE_C_ARMED" 3 "BCM_ALARMMODE_C_WARNING" ;
+
+VAL_ 675 acu_crash_output_sts 0 "ACU_CRASHOUTPUTSTS_NO_CRASH" 1 "ACU_CRASHOUTPUTSTS_FRONT_CRASH" 2 "ACU_CRASHOUTPUTSTS_REAR_CRASH" 3 "ACU_CRASHOUTPUTSTS_LEFT_CRASH" 4 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH" 5 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH" 6 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH" 7 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH" 8 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH" 9 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH" 10 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH" 11 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH" 12 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH" 13 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH" 14 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH" 15 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH" 16 "ACU_CRASHOUTPUTSTS_ROLLOVER" 17 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_ROLLOVER" 18 "ACU_CRASHOUTPUTSTS_REAR_CRASH_ROLLOVER" 19 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_ROLLOVER" 20 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH_ROLLOVER" 21 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH_ROLLOVER" 22 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_ROLLOVER" 23 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_ROLLOVER" 24 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_ROLLOVER" 25 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH_ROLLOVER" 26 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH_ROLLOVER" 27 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_ROLLOVER" 28 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH_ROLLOVER" 29 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER" 30 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER" 31 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER" 32 "ACU_CRASHOUTPUTSTS_PPS" 33 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_PPS" 34 "ACU_CRASHOUTPUTSTS_REAR_CRASH_PPS" 35 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_PPS" 36 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH_PPS" 37 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH_PPS" 38 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_PPS" 39 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_PPS" 40 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_PPS" 41 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH_PPS" 42 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH_PPS" 43 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_PPS" 44 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH_PPS" 45 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_PPS" 46 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_PPS" 47 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH_PPS" 48 "ACU_CRASHOUTPUTSTS_ROLLOVER_PPS" 49 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_ROLLOVER_PPS" 50 "ACU_CRASHOUTPUTSTS_REAR_CRASH_ROLLOVER_PPS" 51 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_ROLLOVER_PPS" 52 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH_ROLLOVER_PPS" 53 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH_ROLLOVER_PPS" 54 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_ROLLOVER_PPS" 55 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_ROLLOVER_PPS" 56 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_ROLLOVER_PPS" 57 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH_ROLLOVER_PPS" 58 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS" 59 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_ROLLOVER_PPS" 60 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH_ROLLOVER_PPS" 61 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS" 62 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS" 63 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS" 64 "ACU_CRASHOUTPUTSTS_PITCHOVER" 65 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_PITCHOVER" 66 "ACU_CRASHOUTPUTSTS_REAR_CRASH_PITCHOVER" 67 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_PITCHOVER" 68 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH_PITCHOVER" 69 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH_PITCHOVER" 70 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_PITCHOVER" 71 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_PITCHOVER" 72 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_PITCHOVER" 73 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH_PITCHOVER" 74 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH_PITCHOVER" 75 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_PITCHOVER" 76 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH_PITCHOVER" 77 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_PITCHOVER" 78 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_PITCHOVER" 79 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH_PITCHOVER" 80 "ACU_CRASHOUTPUTSTS_ROLLOVER_PITCHOVER" 81 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_ROLLOVER_PITCHOVER" 82 "ACU_CRASHOUTPUTSTS_REAR_CRASH_ROLLOVER_PITCHOVER" 83 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_ROLLOVER_PITCHOVER" 84 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH_ROLLOVER_PITCHOVER" 85 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH_ROLLOVER_PITCHOVER" 86 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_ROLLOVER_PITCHOVER" 87 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_ROLLOVER_PITCHOVER" 88 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_ROLLOVER_PITCHOVER" 89 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH_ROLLOVER_PITCHOVER" 90 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PITCHOVER" 91 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_ROLLOVER_PITCHOVER" 92 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH_ROLLOVER_PITCHOVER" 93 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PITCHOVER" 94 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PITCHOVER" 95 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PITCHOVER" 96 "ACU_CRASHOUTPUTSTS_PPS_PITCHOVER" 97 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_PPS_PITCHOVER" 98 "ACU_CRASHOUTPUTSTS_REAR_CRASH_PPS_PITCHOVER" 99 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_PPS_PITCHOVER" 100 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH_PPS_PITCHOVER" 101 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH_PPS_PITCHOVER" 102 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_PPS_PITCHOVER" 103 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_PPS_PITCHOVER" 104 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_PPS_PITCHOVER" 105 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH_PPS_PITCHOVER" 106 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH_PPS_PITCHOVER" 107 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_PPS_PITCHOVER" 108 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH_PPS_PITCHOVER" 109 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_PPS_PITCHOVER" 110 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_PPS_PITCHOVER" 111 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH_PPS_PITCHOVER" 112 "ACU_CRASHOUTPUTSTS_ROLLOVER_PPS_PITCHOVER" 113 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_ROLLOVER_PPS_PITCHOVER" 114 "ACU_CRASHOUTPUTSTS_REAR_CRASH_ROLLOVER_PPS_PITCHOVER" 115 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_ROLLOVER_PPS_PITCHOVER" 116 "ACU_CRASHOUTPUTSTS_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" 117 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" 118 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_ROLLOVER_PPS_PITCHOVER" 119 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_ROLLOVER_PPS_PITCHOVER" 120 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_ROLLOVER_PPS_PITCHOVER" 121 "ACU_CRASHOUTPUTSTS_REAR_CRASH_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" 122 "ACU_CRASHOUTPUTSTS_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" 123 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_ROLLOVER_PPS_PITCHOVER" 124 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" 125 "ACU_CRASHOUTPUTSTS_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" 126 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_REAR_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" 127 "ACU_CRASHOUTPUTSTS_FRONT_CRASH_LEFT_CRASH_RIGHT_CRASH_ROLLOVER_PPS_PITCHOVER" ;
+
+VAL_ 675 acu_airbag_fail_sts 0 "ACU_AIRBAGFAILSTS_FAIL_NO_PRESENT_LAMP_OFF" 1 "ACU_AIRBAGFAILSTS_FAIL_NO_PRESENT_LAMP_FLASHING" 2 "ACU_AIRBAGFAILSTS_FAIL_PRESENT_LAMP_ON" 3 "ACU_AIRBAGFAILSTS_NOT_USED" ;
+
+VAL_ 675 acu_fl_seat_belt_r_st 0 "ACU_FLSEATBELTRST_BUCKLE" 1 "ACU_FLSEATBELTRST_FAULT" 2 "ACU_FLSEATBELTRST_UNBUCKLE" 3 "ACU_FLSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_fr_seat_belt_r_st 0 "ACU_FRSEATBELTRST_BUCKLE" 1 "ACU_FRSEATBELTRST_FAULT" 2 "ACU_FRSEATBELTRST_UNBUCKLE" 3 "ACU_FRSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_rl_seat_belt_r_st 0 "ACU_RLSEATBELTRST_BUCKLE" 1 "ACU_RLSEATBELTRST_FAULT" 2 "ACU_RLSEATBELTRST_UNBUCKLE" 3 "ACU_RLSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_rm_seat_belt_r_st 0 "ACU_RMSEATBELTRST_BUCKLE" 1 "ACU_RMSEATBELTRST_FAULT" 2 "ACU_RMSEATBELTRST_UNBUCKLE" 3 "ACU_RMSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_rr_seat_belt_r_st 0 "ACU_RRSEATBELTRST_BUCKLE" 1 "ACU_RRSEATBELTRST_FAULT" 2 "ACU_RRSEATBELTRST_UNBUCKLE" 3 "ACU_RRSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_tl_seat_belt_r_st 0 "ACU_TLSEATBELTRST_BUCKLE" 1 "ACU_TLSEATBELTRST_FAULT" 2 "ACU_TLSEATBELTRST_UNBUCKLE" 3 "ACU_TLSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_tm_seat_belt_r_st 0 "ACU_TMSEATBELTRST_BUCKLE" 1 "ACU_TMSEATBELTRST_FAULT" 2 "ACU_TMSEATBELTRST_UNBUCKLE" 3 "ACU_TMSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_tr_seat_belt_r_st 0 "ACU_TRSEATBELTRST_BUCKLE" 1 "ACU_TRSEATBELTRST_FAULT" 2 "ACU_TRSEATBELTRST_UNBUCKLE" 3 "ACU_TRSEATBELTRST_NOT_USED" ;
+
+VAL_ 675 acu_event 0 "ACU_EVENT_NOEVENT" 1 "ACU_EVENT_1EVENT" 2 "ACU_EVENT_2EVENTS" 3 "ACU_EVENT_3EVENTS" 4 "ACU_EVENT_4EVENTS" 5 "ACU_EVENT_5EVENTS" 6 "ACU_EVENT_6EVENTS" 7 "ACU_EVENT_OVER6EVENTS" ;

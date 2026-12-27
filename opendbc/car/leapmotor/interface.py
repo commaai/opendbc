@@ -14,7 +14,7 @@ class CarInterface(CarInterfaceBase):
     ret.brand = 'leapmotor'
 
     ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.leapmotor)]
-    # The camera's angle request (ADAS_LKA.STEER_ANGLE_REQ) leads the measured angle by 70-100 ms during LCC
+    # The camera's angle request (ADDC_83.addc_lka_steering_wheel_angle) leads the measured angle by 70-100 ms during LCC
     ret.steerControlType = structs.CarParams.SteerControlType.angle
     ret.steerActuatorDelay = 0.15
     ret.steerLimitTimer = 0.4
@@ -23,7 +23,7 @@ class CarInterface(CarInterfaceBase):
     ret.radarUnavailable = True
 
     # Alpha longitudinal: the stock ACC keeps engagement, set speed (knob), cancel and the standstill hold; openpilot
-    # only replaces its acceleration request in ADAS_LKA, which openpilot already sends for steering.
+    # only replaces its acceleration request in ADDC_83, which openpilot already sends for steering.
     ret.alphaLongitudinalAvailable = True
     if alpha_long:
       ret.openpilotLongitudinalControl = True

@@ -55,13 +55,12 @@ def leapmotor_checksum(address: int, sig, d: bytearray) -> int:
   return crc ^ 0xFF
 
 
-ACC_STATE_NOT_READY = 1  # includes accelerator override
 ACC_STATE_READY = 2
 ACC_STATE_ENGAGED = 3
 
 # Each step increases EPS authority. Stock LCC settles between 25 and 46 steps.
-LCC_RAMP_IDLE = 0x7801
-LCC_RAMP_STEP = 254
+LCC_RAMP_IDLE = 0
+TORQUE_STEP = 0.05  # Nm
 LCC_RAMP_STEPS_MIN = 25
 LCC_RAMP_STEPS_MAX = 46
 # Ramp in faster than stock to reduce steering lag immediately after engagement.
@@ -71,56 +70,49 @@ LCC_RAMP_IN_STEPS_PER_FRAME = 2
 def lcc_ramp_target(lat_accel: float, v_ego_kph: float, extra_steps: int = 0) -> int:
   """Fit to stock LCC effort, with optional boost within the stock limit."""
   steps = min(max(round(19.1 + 9.94 * abs(lat_accel) + 0.112 * v_ego_kph), LCC_RAMP_STEPS_MIN), LCC_RAMP_STEPS_MAX)
-  return LCC_RAMP_IDLE - LCC_RAMP_STEP * min(steps + max(extra_steps, 0), LCC_RAMP_STEPS_MAX)
+  return min(steps + max(extra_steps, 0), LCC_RAMP_STEPS_MAX)
 
 
-def lcc_ramp_next(word: int, lat_active: bool, target: int) -> int:
+def lcc_ramp_next(steps: int, lat_active: bool, target: int) -> int:
   if not lat_active:
     return LCC_RAMP_IDLE
-  if word > target:
-    ramping_in = word > LCC_RAMP_IDLE - LCC_RAMP_STEP * LCC_RAMP_STEPS_MIN
-    return max(word - LCC_RAMP_STEP * (LCC_RAMP_IN_STEPS_PER_FRAME if ramping_in else 1), target)
-  if word < target:
-    return word + LCC_RAMP_STEP
-  return word
+  rate = LCC_RAMP_IN_STEPS_PER_FRAME if steps < LCC_RAMP_STEPS_MIN else 1
+  return min(steps + rate, max(steps - 1, target))
+
+
+def driveoff_allowed(camera: dict) -> bool:
+  return bool(camera["addc_driveoff_request"] and not camera["addc_dec_to_stop"] and not camera["addc_acc_hold_sts"])
+
+
+def stock_aeb(camera: dict) -> bool:
+  # Match leapmotor_aeb_active in panda. Forwarding is independent of openpilot engagement.
+  modes = ("addc_aeb_mode", "addc_laeb_mode", "addc_raeb_mode", "addc_fctb_mode", "addc_rctb_mode")
+  return (any(camera[field] in (2, 3, 4) for field in modes) or
+          any(camera[field] for field in ("addc_aeb_dec_ctrl", "addc_aebl_vehiclehold", "fsc_aeb_eba_req",
+                                          "addc_rctb_dec_req", "addc_raeb_dec_req", "addc_meb_dec_req")))
 
 
 def create_steering_control(packer, camera_lka: dict, apply_angle: float, lat_active: bool, lcc_ramp: int = LCC_RAMP_IDLE,
                             accel: float | None = None):
-  # With camera forwarding blocked, the packer manages the counter and checksum.
-  values = {k: v for k, v in camera_lka.items() if k not in ("CHECKSUM", "COUNTER")}
+  # Preserve the camera counter across panda handoffs to and from stock emergency braking.
+  values = {k: v for k, v in camera_lka.items() if k != "CHECKSUM"}
   if accel is not None:
-    values["ACC_ACCEL_REQ"] = accel
-  values["STEER_ANGLE_REQ"] = apply_angle
-  values["LCC_STEERING_ACTIVE_COPY"] = 1 if lat_active else 0
+    values["addc_acc_target_acc"] = accel
+  values["addc_lka_steering_wheel_angle"] = apply_angle
+  values["addc_lka_steer_wheel_ang_req"] = 1 if lat_active else 0
   if lat_active:
-    values["LCC_RAMP"] = lcc_ramp
-  return packer.make_can_msg("ADAS_LKA", 0, values)
+    values["fsc_lateral_control_mode"] = 1
+    values["addc_ang_ctrl_trq_uppr_lim"] = lcc_ramp * TORQUE_STEP
+    values["addc_ang_ctrl_trq_lowr_lim"] = -lcc_ramp * TORQUE_STEP
+  return packer.make_can_msg("ADDC_83", 0, values)
 
 
 STALK_PUSH_UP_CANCEL = 3
-
-# A real ADAS_LKA frame from the camera with ACC and LCC off, used until the camera's first frame is received
-ADAS_LKA_IDLE = bytes.fromhex("260500446411E100007D00700043E4000178007D000000000000000000000000")
-
-
-def decode_adas_lka_idle() -> dict:
-  from opendbc.can.dbc import DBC  # imported here: opendbc.can.dbc imports this module for the checksum
-  msg = DBC("leapmotor_b10").addr_to_msg[0x83]
-  return {name: sig.get_raw_value(ADAS_LKA_IDLE) * sig.factor + sig.offset for name, sig in msg.sigs.items()}
 
 
 def create_cancel(packer, powertrain_state: dict):
   # The camera reads a stalk-up as cancel. Use the counter of the next VCU frame.
   values = {k: v for k, v in powertrain_state.items() if k != "CHECKSUM"}
-  values["STALK_PUSH"] = STALK_PUSH_UP_CANCEL
+  values["vcu_auto_drive_request"] = STALK_PUSH_UP_CANCEL
   values["COUNTER"] = (int(powertrain_state["COUNTER"]) + 1) % 16
-  return packer.make_can_msg("POWERTRAIN_STATE", 2, values)
-
-
-def create_accel_tap(packer, vehicle_state: dict, pedal: float):
-  # The camera exits its hold on a pedal press. Send the copy to the camera only.
-  values = {k: v for k, v in vehicle_state.items() if k != "CHECKSUM"}
-  values["ACCEL_PEDAL"] = pedal
-  values["COUNTER"] = (int(vehicle_state["COUNTER"]) + 1) % 16
-  return packer.make_can_msg("VEHICLE_STATE", 2, values)
+  return packer.make_can_msg("VCU_B7", 2, values)
