@@ -1,4 +1,4 @@
-from opendbc.car.crc import CRC8H2F
+from opendbc.car.crc import autosar_e2e_p02_checksum
 
 
 def create_steering_control(packer, bus, apply_torque, lkas_enabled):
@@ -173,35 +173,14 @@ def create_aeb_hud(packer, aeb_supported, fcw_active):
 
 
 def volkswagen_mqb_meb_checksum(address: int, sig, d: bytearray) -> int:
-  crc = 0xFF
-  for i in range(1, len(d)):
-    crc ^= d[i]
-    crc = CRC8H2F[crc]
-  counter = d[1] & 0x0F
-  const = VOLKSWAGEN_MQB_MEB_CONSTANTS.get(address)
-  if const:
-    crc ^= const[counter]
-    crc = CRC8H2F[crc]
-  return crc ^ 0xFF
-
-
-def volkswagen_mqb_meb_dyn_len_checksum(address: int, sig, d: bytearray, length: int, const: list[int]) -> int:
-  d = d[:length]
-  crc = 0xFF
-  for i in range(1, len(d)):
-    crc ^= d[i]
-    crc = CRC8H2F[crc]
-  counter = d[1] & 0x0F
-  crc ^= const[counter]
-  crc = CRC8H2F[crc]
-  return crc ^ 0xFF
+  return autosar_e2e_p02_checksum(d, VOLKSWAGEN_MQB_MEB_CONSTANTS.get(address))
 
 
 def volkswagen_meb_alt_crc_checksum(address: int, sig, d: bytearray) -> int:
   entry = VOLKSWAGEN_MEB_ALT_CRC_CONSTANTS.get(address)
   if entry:
     length, const = entry
-    checksum = volkswagen_mqb_meb_dyn_len_checksum(address, sig, d, length, const)
+    checksum = autosar_e2e_p02_checksum(d[:length], const)
     if checksum == d[0]:
       return checksum
 

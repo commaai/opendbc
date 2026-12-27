@@ -1,10 +1,10 @@
 from dataclasses import dataclass, field
 from enum import IntFlag
 
-from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms
+from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms, uds
 from opendbc.car.docs_definitions import CarDocs, CarHarness, CarParts
 from opendbc.car.lateral import AngleSteeringLimitsVM
-from opendbc.car.fw_query_definitions import FwQueryConfig, Request
+from opendbc.car.fw_query_definitions import FwQueryConfig, Request, p16
 from opendbc.car.structs import CarParams
 
 Ecu = CarParams.Ecu
@@ -60,8 +60,9 @@ class CAR(Platforms):
 
 
 # Query part numbers directly. The camera fails to respond when preceded by tester present.
-PART_NUMBER_REQUEST = bytes([0x22, 0xF1, 0x87])
-PART_NUMBER_RESPONSE = bytes([0x62, 0xF1, 0x87])
+PART_NUMBER_DID = p16(uds.DATA_IDENTIFIER_TYPE.VEHICLE_MANUFACTURER_SPARE_PART_NUMBER)
+PART_NUMBER_REQUEST = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER]) + PART_NUMBER_DID
+PART_NUMBER_RESPONSE = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER + 0x40]) + PART_NUMBER_DID
 
 FW_QUERY_CONFIG = FwQueryConfig(
   requests=[

@@ -44,14 +44,6 @@ typedef struct {
   uint8_t constants[16];
 } LeapmotorE2EConstants;
 
-static uint32_t leapmotor_get_checksum(const CANPacket_t *msg) {
-  return (uint8_t)msg->data[0];
-}
-
-static uint8_t leapmotor_get_counter(const CANPacket_t *msg) {
-  return (uint8_t)msg->data[1] & 0xFU;
-}
-
 // AUTOSAR E2E Profile 2, the same CRC as Volkswagen MQB/MEB, with a per-message constant chosen by the counter
 static uint32_t leapmotor_compute_checksum(const CANPacket_t *msg) {
   static const LeapmotorE2EConstants E2E[LEAPMOTOR_E2E_COUNT] = {
@@ -64,7 +56,7 @@ static uint32_t leapmotor_compute_checksum(const CANPacket_t *msg) {
 
   uint8_t constant = 0U;
   for (uint8_t i = 0U; i < LEAPMOTOR_E2E_COUNT; i++) {
-    constant = (E2E[i].addr == msg->addr) ? E2E[i].constants[leapmotor_get_counter(msg)] : constant;
+    constant = (E2E[i].addr == msg->addr) ? E2E[i].constants[volkswagen_mxb_get_counter(msg)] : constant;
   }
   return volkswagen_compute_crc(msg, GET_LEN(msg), constant);
 }
@@ -180,7 +172,7 @@ static bool leapmotor_tx_hook(const CANPacket_t *msg) {
   if (msg->addr == LEAPMOTOR_POWERTRAIN_STATE) {
     bool cancel = (msg->data[5] & 0x3U) == 3U;
     uint8_t next_counter = (safety.leapmotor_vcu[1] + 1U) & 0xFU;
-    tx = cancel && safety.cruise_engaged_prev && safety.leapmotor_vcu_pending && (leapmotor_get_counter(msg) == next_counter);
+    tx = cancel && safety.cruise_engaged_prev && safety.leapmotor_vcu_pending && (volkswagen_mxb_get_counter(msg) == next_counter);
     for (uint8_t i = 1U; i < 32U; i++) {
       uint8_t mask = (i == 1U) ? 0xF0U : ((i == 5U) ? 0xFCU : 0xFFU);
       if (((msg->data[i] ^ safety.leapmotor_vcu[i]) & mask) != 0U) {
@@ -223,7 +215,7 @@ const safety_hooks leapmotor_hooks = {
   .rx = leapmotor_rx_hook,
   .tx = leapmotor_tx_hook,
   .fwd = leapmotor_fwd_hook,
-  .get_counter = leapmotor_get_counter,
-  .get_checksum = leapmotor_get_checksum,
+  .get_counter = volkswagen_mxb_get_counter,
+  .get_checksum = volkswagen_mxb_get_checksum,
   .compute_checksum = leapmotor_compute_checksum,
 };

@@ -1,4 +1,4 @@
-from opendbc.car.crc import CRC8H2F
+from opendbc.car.crc import autosar_e2e_p02_checksum
 
 # AUTOSAR E2E Profile 2 uses one CRC constant per message and counter value.
 LEAPMOTOR_E2E_CONSTANTS: dict[int, list[int]] = {
@@ -48,11 +48,7 @@ def leapmotor_checksum(address: int, sig, d: bytearray) -> int:
   constants = LEAPMOTOR_E2E_CONSTANTS.get(address)
   if constants is None:
     return -1  # unknown message: never matches, so the frame is rejected rather than trusted
-  crc = 0xFF
-  for b in d[1:]:
-    crc = CRC8H2F[crc ^ b]
-  crc = CRC8H2F[crc ^ constants[d[1] & 0x0F]]
-  return crc ^ 0xFF
+  return autosar_e2e_p02_checksum(d, constants)
 
 
 ACC_STATE_READY = 2

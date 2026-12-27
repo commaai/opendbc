@@ -40,3 +40,13 @@ def mk_crc8_fun(table: list[int], init_crc: int = 0x00, xor_out: int = 0x00):
       crc = table[crc ^ b]
     return crc ^ xor_out
   return crc
+
+
+def autosar_e2e_p02_checksum(data: bytearray, data_ids: list[int] | None) -> int:
+  # CRC byte first, rolling counter in the low nibble of byte 1.
+  crc = 0xFF
+  for b in data[1:]:
+    crc = CRC8H2F[crc ^ b]
+  if data_ids is not None:
+    crc = CRC8H2F[crc ^ data_ids[data[1] & 0xF]]
+  return crc ^ 0xFF
