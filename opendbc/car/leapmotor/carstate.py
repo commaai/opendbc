@@ -1,4 +1,4 @@
-from opendbc.car import Bus, structs
+from opendbc.car import Bus, DT_CTRL, structs
 from opendbc.can.parser import CANParser
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
@@ -16,6 +16,7 @@ class CarState(CarStateBase):
     self.steering_timestamp = 0
     self.camera_timestamp = 0
     self.adas_lka: dict | None = None
+    self.steer_loopback: dict | None = None
     self.lateral_available_seen = False
     self.steering_pressed = False
     self.driver_override_frames = 0
@@ -31,7 +32,7 @@ class CarState(CarStateBase):
     self.parse_wheel_speeds(ret, wheel_speeds['ibc_fl_wheel_speed_kph'], wheel_speeds['ibc_fr_wheel_speed_kph'],
                            wheel_speeds['ibc_rl_wheel_speed_kph'], wheel_speeds['ibc_rr_wheel_speed_kph'])
     ret.vEgoCluster = cp.vl['CLUSTER']['DISPLAY_SPEED'] * CV.KPH_TO_MS
-    ret.standstill = ret.vEgoRaw < 0.01
+    ret.standstill = ret.vEgoRaw == 0
     imu = cp.vl['ACU_233']
     if not imu['acu_yaw_rate_valid']:
       ret.yawRate = imu['acu_yaw_rate'] * CV.DEG_TO_RAD
@@ -91,11 +92,19 @@ class CarState(CarStateBase):
     ret.stockAeb = leapmotorcan.stock_aeb(camera) or bool(brakes['ibc_aeb_active'] or brakes['ibc_low_aeb_active'])
     ret.stockFcw = bool(cp_cam.vl['ROAD_SIGNS']['FCW'])
 
+    # Allow one missed transmission before requiring a new steering reference.
+    loopback = can_parsers[Bus.loopback]
+    ts = loopback.ts_nanos['ADDC_83']['COUNTER']
+    recent = self.camera_timestamp - ts <= 2 * CarControllerParams.STEER_STEP * DT_CTRL * 1e9
+    self.steer_loopback = loopback.vl['ADDC_83'] if ts and recent else None
+
     return ret
 
   @staticmethod
   def get_can_parsers(CP):
+    dbc = DBC[CP.carFingerprint][Bus.pt]
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [("BSD_LEFT", float('nan')), ("BSD_RIGHT", float('nan'))], 0),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
+      Bus.pt: CANParser(dbc, [("BSD_LEFT", float('nan')), ("BSD_RIGHT", float('nan'))], 0),
+      Bus.cam: CANParser(dbc, [], 2),
+      Bus.loopback: CANParser(dbc, [("ADDC_83", float('nan'))], 128),
     }

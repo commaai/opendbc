@@ -20,7 +20,6 @@ class CarController(CarControllerBase):
     super().__init__(dbc_names, CP)
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.apply_angle_last = 0.
-    self.torque_limit = 0.
     self.lat_active_last = False
     self.VM = VehicleModel(get_safety_CP())
     self.camera_timestamp = 0
@@ -40,36 +39,47 @@ class CarController(CarControllerBase):
     return accel
 
   def update(self, CC, CS, now_nanos):
-    actuators = CC.actuators
     can_sends = []
-    # Panda passes the complete stock command through during emergency braking.
-    stock_aeb = CS.adas_lka is not None and leapmotorcan.stock_aeb(CS.adas_lka)
-    lat_active = CC.latActive and not CS.driver_override and not stock_aeb
-    if lat_active and not self.lat_active_last:
-      lat_active = abs(actuators.steeringAngleDeg - CS.out.steeringAngleDeg) < CarControllerParams.TAKE_BACK_MAX_ANGLE_ERROR
-      if CS.out.vEgoRaw > 1.:
-        max_angle = get_max_angle_vm(CS.out.vEgoRaw, self.VM, CarControllerParams)
-        lat_active = lat_active and abs(CS.out.steeringAngleDeg) < max_angle - 1.0
-
-    # Replace each new 50 Hz camera frame once, including its rolling counter.
-    steer_frame = CS.adas_lka is not None and CS.camera_timestamp != self.camera_timestamp
-    if steer_frame:
+    camera = CS.adas_lka
+    if camera is not None and CS.camera_timestamp != self.camera_timestamp:
       self.camera_timestamp = CS.camera_timestamp
-      camera_lka = CS.adas_lka
-      self.apply_angle_last = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
-                                                          CS.out.steeringAngleDeg, lat_active, CarControllerParams, self.VM)
-      # Restart the torque ramp after each handoff.
-      self.torque_limit = min(self.torque_limit + CarControllerParams.TORQUE_DELTA_UP, CarControllerParams.TORQUE_MAX) if lat_active else 0.
+      stock_aeb = leapmotorcan.stock_aeb(camera)
+      angle = CS.out.steeringAngleDeg
+      target = CC.actuators.steeringAngleDeg
+      speed = CS.out.vEgoRaw
+
+      # Advance both limits from panda's last transmitted command. Without feedback,
+      # send the measured angle with steering disabled to resynchronize.
+      last = CS.steer_loopback
+      lat_active = CC.latActive and not CS.driver_override and not stock_aeb
+      last_angle, last_torque = angle, 0.
+      if last is None:
+        lat_active = False
+      elif lat_active:
+        last_angle = last["addc_lka_steering_wheel_angle"]
+        if last["addc_lka_steer_wheel_ang_req"]:
+          # A handoff needs a confirmed inactive frame before taking back control.
+          lat_active = self.lat_active_last
+          last_torque = last["addc_ang_ctrl_trq_uppr_lim"]
+        else:
+          max_angle = get_max_angle_vm(max(speed, 1.), self.VM, CarControllerParams)
+          lat_active = abs(target - angle) < CarControllerParams.TAKE_BACK_MAX_ANGLE_ERROR and abs(angle) < max_angle - 1.
+
+        # Retry an unconfirmed step. Reversing it could move two steps if only the echo was lost.
+        if self.lat_active_last and (last["COUNTER"] + 1) % 16 != camera["COUNTER"]:
+          target = self.apply_angle_last
+
+      self.apply_angle_last = apply_steer_angle_limits_vm(target, last_angle, speed, angle, lat_active, CarControllerParams, self.VM)
       self.lat_active_last = lat_active
       if not stock_aeb:
-        accel = None if CS.out.gasPressed else self.long_accel(CC, camera_lka, CS.out.standstill)
-        can_sends.append(leapmotorcan.create_steering_control(self.packer, camera_lka, self.apply_angle_last, lat_active,
-                                                               self.torque_limit, accel))
+        torque = min(last_torque + CarControllerParams.TORQUE_DELTA_UP, CarControllerParams.TORQUE_MAX) if lat_active else 0.
+        accel = None if CS.out.gasPressed else self.long_accel(CC, camera, CS.out.standstill)
+        can_sends.append(leapmotorcan.create_steering_control(self.packer, camera, self.apply_angle_last, lat_active, torque, accel))
 
     if self.frame % CarControllerParams.STEER_STEP == 0 and CC.cruiseControl.cancel and CS.powertrain_state is not None:
       can_sends.append(leapmotorcan.create_cancel(self.packer, CS.powertrain_state))
 
-    new_actuators = actuators.as_builder()
+    new_actuators = CC.actuators.as_builder()
     new_actuators.steeringAngleDeg = self.apply_angle_last
 
     self.frame += 1
