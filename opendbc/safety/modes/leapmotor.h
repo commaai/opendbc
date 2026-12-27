@@ -111,7 +111,8 @@ static void leapmotor_rx_hook(const CANPacket_t *msg) {
     }
   }
 
-  if ((msg->bus == LEAPMOTOR_CAM_BUS) && (msg->addr == LEAPMOTOR_ADAS_LKA)) {
+  // The RX allowlist accepts ADDC_83 only from the camera bus.
+  if (msg->addr == LEAPMOTOR_ADAS_LKA) {
     safety.leapmotor_stock_aeb = leapmotor_aeb_active(msg);
     for (uint8_t i = 0U; i < 32U; i++) {
       safety.leapmotor_camera[i] = msg->data[i];

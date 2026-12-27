@@ -245,6 +245,10 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
 
   def test_stock_aeb_forwarding(self):
     self.safety.set_controls_allowed(True)
+    for mode in (0, 1, 5, 6, 7):
+      self._camera_msg(addc_aeb_mode=mode)
+      self.assertEqual(self.safety.safety_fwd_hook(2, ADDC_83), -1)
+      self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
     for field, value in (("addc_aeb_mode", 2), ("addc_aeb_mode", 3), ("addc_aeb_mode", 4), ("addc_aeb_dec_ctrl", 1),
                          ("addc_laeb_mode", 2), ("addc_raeb_mode", 3), ("addc_fctb_mode", 4), ("addc_rctb_mode", 3),
                          ("addc_aebl_vehiclehold", 1), ("fsc_aeb_eba_req", 1), ("addc_rctb_dec_req", 1),
@@ -260,17 +264,17 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
 
   def test_cancel_only(self):
-    # the camera copy of VCU_B7 may only carry the stalk-up cancel, and only while stock ACC is engaged
-    for engaged in (False, True):
-      values = {"vcu_acc_active_sts": engaged, "COUNTER": int(engaged)}
-      self.assertTrue(self._rx(self.packer.make_can_msg_safety("VCU_B7", 0, values)))
-      values["COUNTER"] += 1
-      for stalk in range(4):
-        msg = self.packer.make_can_msg_safety("VCU_B7", 2, {**values, "vcu_auto_drive_request": stalk})
-        self.assertEqual(engaged and stalk == 3, self._tx(msg), (engaged, stalk))
-
-      values.update(vcu_auto_drive_request=3, vcu_vehicle_sts=1)
-      self.assertFalse(self._tx(self.packer.make_can_msg_safety("VCU_B7", 2, values)))
+    for counter, engaged in enumerate((False, True)):
+      stock = {"vcu_acc_active_sts": engaged, "COUNTER": counter}
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("VCU_B7", 0, stock)))
+      cancel = {**stock, "COUNTER": counter + 1, "vcu_auto_drive_request": 3}
+      # Exercise each rejection while the original VCU frame is still pending.
+      for change in ({"vcu_auto_drive_request": 0}, {"vcu_auto_drive_request": 1}, {"vcu_auto_drive_request": 2},
+                     {"COUNTER": counter}, {"vcu_vehicle_sts": 1}):
+        self.assertFalse(self._tx(self.packer.make_can_msg_safety("VCU_B7", 2, {**cancel, **change})), change)
+      msg = self.packer.make_can_msg_safety("VCU_B7", 2, cancel)
+      self.assertEqual(self._tx(msg), engaged)
+      self.assertFalse(self._tx(msg))
 
   def test_rx_hook(self):
     for _ in range(10):
@@ -299,6 +303,9 @@ class TestLeapmotorSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     self.safety.set_controls_allowed(True)
     self._reset_speed_measurement(10)
     limit = CarControllerParams.TORQUE_MAX
+    # With steering disabled, neither torque limit may change independently.
+    for field, value in (("addc_ang_ctrl_trq_uppr_lim", 0.05), ("addc_ang_ctrl_trq_lowr_lim", -0.05)):
+      self.assertFalse(self._tx(self._command(**{field: value})), field)
     for active in (True, False):
       for upper, lower, mode, allowed in ((0, 0, 1, True), (limit, -limit, 1, True), (limit + 0.05, -limit - 0.05, 1, False),
                                            (3, -1, 1, False), (1, -3, 1, False), (1, -1, 0, False)):
@@ -343,7 +350,12 @@ class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAc
     self.assertTrue(self._tx(self._accel_msg(-1.)))
     self._camera_msg(addc_driveoff_request=1, addc_acc_hold_sts=1)
     self.assertFalse(self._tx(self._accel_msg(1.)))
-    self._camera_msg(addc_acc_hold_sts=0)
+    # A positive stock target alone must not authorize openpilot to drive off.
+    self._camera_msg(addc_acc_hold_sts=0, addc_dec_to_stop=1, addc_acc_target_acc=0.5)
+    self.assertTrue(self._tx(self._accel_msg(0.)))
+    self.assertFalse(self._tx(self._accel_msg(0.05)))
+    # Neither the neighboring reserved bit nor an EPB release changes drive-off authorization.
+    self._camera_msg(addc_dec_to_stop=0, RESERVED_22=4, addc_acc_epb_req=1)
     self.assertTrue(self._tx(self._accel_msg(1.)))
 
   def test_accel_override(self):
