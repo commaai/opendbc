@@ -31,12 +31,9 @@ class CarController(CarControllerBase):
             int(camera_lka["addc_acc_mode"]) == leapmotorcan.ACC_STATE_ENGAGED and not camera_lka["addc_acc_target_acc_vd"]):
       return None
     accel = float(np.clip(CC.actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
-    camera_accel = float(camera_lka["addc_acc_target_acc"])
     # The camera uses dec_to_stop during a hold, even when acc_hold_sts stays clear.
     if standstill and not leapmotorcan.driveoff_allowed(camera_lka):
-      accel = min(accel, camera_accel, 0.)
-    if camera_accel <= CarControllerParams.STOCK_BRAKE_PASSTHROUGH:
-      accel = min(accel, camera_accel)
+      accel = min(accel, camera_lka["addc_acc_target_acc"], 0.)
     return accel
 
   def update_steering(self, CC, CS, lat_active: bool):

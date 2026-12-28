@@ -21,7 +21,6 @@
 
 // ADDC_83.addc_acc_target_acc: byte 4, 0.05 m/s^2 per bit, raw 100 = 0 m/s^2. Must match CarControllerParams.
 #define LEAPMOTOR_ACCEL_ZERO 100
-#define LEAPMOTOR_ACCEL_STOCK_BRAKE 60  // -2.0 m/s^2
 #define LEAPMOTOR_FLAG_LONGITUDINAL_CONTROL 1U
 
 static bool leapmotor_accel_allowed(int accel) {
@@ -30,10 +29,9 @@ static bool leapmotor_accel_allowed(int accel) {
   bool engaged = (((camera[3] >> 1) & 7U) == 3U) && ((camera[5] & 1U) == 0U);
   bool driveoff = ((camera[3] & 0x30U) == 0x10U) && ((camera[7] & 0x20U) == 0U);
   bool hold = !safety.vehicle_moving && !driveoff;
-  bool braking_ok = (stock > LEAPMOTOR_ACCEL_STOCK_BRAKE) || (accel <= stock);
   bool hold_ok = !hold || ((accel <= stock) && (accel <= LEAPMOTOR_ACCEL_ZERO));
   bool own_request = safety_setup.leapmotor_longitudinal && get_longitudinal_allowed() && engaged &&
-                     !safety_max_limit_check(accel, 140, 30) && braking_ok && hold_ok;
+                     !safety_max_limit_check(accel, 140, 30) && hold_ok;
   return (accel == stock) || own_request;
 }
 

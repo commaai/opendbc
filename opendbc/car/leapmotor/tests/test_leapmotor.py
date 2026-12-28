@@ -267,10 +267,10 @@ class TestLeapmotorCan(unittest.TestCase):
       (False, 3, -1.0, -0.5, None),  # openpilot not in control
       (True, 2, 0.0, -0.5, None),    # stock ACC not engaged
       (True, 5, 1.5, -0.5, None),    # accelerator override
-      (True, 3, -1.0, -0.5, -0.5),   # openpilot may brake less than stock ACC's normal braking
+      (True, 3, -2.25, 0.5, 0.5),    # stock ACC braking without AEB
       (True, 3, -1.0, 5.0, limits.ACCEL_MAX),
       (True, 3, -1.0, -9.0, limits.ACCEL_MIN),
-      (True, 3, -2.0, -0.5, -2.0),   # but never less than the camera's hard braking
+      (True, 3, -2.0, -0.5, -0.5),
       (True, 3, -2.6, -3.0, -3.0),
     ]
     for long_active, acc_state, camera_accel, accel, expected in cases:

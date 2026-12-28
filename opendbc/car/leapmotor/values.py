@@ -32,7 +32,6 @@ class CarControllerParams:
   # Longitudinal limits must match leapmotor.h.
   ACCEL_MIN = -3.5  # m/s^2
   ACCEL_MAX = 2.0  # m/s^2
-  STOCK_BRAKE_PASSTHROUGH = -2.0  # m/s^2, preserve the camera's hard-braking requests
 
 
 class LeapmotorSafetyFlags(IntFlag):

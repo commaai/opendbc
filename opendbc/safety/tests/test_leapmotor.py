@@ -366,11 +366,13 @@ class TestLeapmotorLongitudinalSafety(TestLeapmotorSafety, common.LongitudinalAc
 
   def test_stock_braking_and_hold(self):
     self.safety.set_controls_allowed(True)
-    for stock in (-1.95, -2., -2.5, -4.5):
-      self._camera_msg(addc_acc_target_acc=stock)
-      self.assertTrue(self._tx(self._accel_msg(stock)))
-      self.assertEqual(stock > CarControllerParams.STOCK_BRAKE_PASSTHROUGH, self._tx(self._accel_msg(1.)))
-    self._camera_msg(addc_acc_target_acc=-0.5, addc_driveoff_request=0)
+    self._camera_msg(addc_acc_target_acc=-2.25)
+    self.assertTrue(self._tx(self._accel_msg(0.6)))
+    pending = self._accel_msg(0.6)
+    self._camera_msg(addc_aeb_dec_ctrl=1)
+    self.assertFalse(self._tx(pending))
+    self.assertEqual(self.safety.safety_fwd_hook(2, ADDC_83), 0)
+    self._camera_msg(addc_aeb_dec_ctrl=0, addc_acc_target_acc=-0.5, addc_driveoff_request=0)
     self.assertFalse(self._tx(self._accel_msg(0.)))
     self.assertTrue(self._tx(self._accel_msg(-1.)))
     self._camera_msg(addc_driveoff_request=1, addc_acc_hold_sts=1)
