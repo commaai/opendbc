@@ -42,6 +42,10 @@ class CarInterface(CarInterfaceBase):
     if not (ret.flags & SubaruFlags.LKAS_ANGLE):
       CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
 
+    # Manual cars don't send Transmission
+    if candidate == CAR.SUBARU_WRX_2024 and 0x48 not in fingerprint[0]:
+      ret.transmissionType = structs.CarParams.TransmissionType.manual
+
     if ret.flags & SubaruFlags.LKAS_ANGLE:
       ret.steerControlType = structs.CarParams.SteerControlType.angle
 

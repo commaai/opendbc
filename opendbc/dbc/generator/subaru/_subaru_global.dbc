@@ -190,6 +190,7 @@ BO_ 940 BodyInfo: 8 XXX
  SG_ DOOR_OPEN_RL : 34|1@1+ (1,0) [0|1] "" XXX
  SG_ DOOR_OPEN_RR : 35|1@1+ (1,0) [0|1] "" XXX
  SG_ DOOR_OPEN_TRUNK : 36|1@0+ (1,0) [0|1] "" XXX
+ SG_ REVERSE : 52|1@1+ (1,0) [0|1] "" XXX
  SG_ BRAKE : 54|1@1+ (1,0) [0|1] "" XXX
  SG_ DASH_BTN_LIGHTS : 56|1@0+ (1,0) [0|1] "" XXX
  SG_ LOWBEAM : 57|1@1+ (1,0) [0|1] "" XXX
