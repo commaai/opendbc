@@ -1,6 +1,7 @@
 import numpy as np
 from opendbc.can import CANPacker
-from opendbc.car import Bus, make_tester_present_msg, rate_limit
+from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, rate_limit
+from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.lateral import apply_driver_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
@@ -34,6 +35,7 @@ class CarController(CarControllerBase):
     self.p = CarControllerParams(CP)
     self.packer = CANPacker(DBC[CP.carFingerprint][Bus.pt])
     self.VM = VehicleModel(get_safety_CP())
+    self.angle_filter = FirstOrderFilter(0.0, 0.3, DT_CTRL * self.p.STEER_STEP)
 
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
@@ -46,7 +48,13 @@ class CarController(CarControllerBase):
     if (self.frame % self.p.STEER_STEP) == 0 and self.CP.flags & SubaruFlags.LKAS_ANGLE:
       # the EPS faults if the driver turns past the max angle while we steer, 5 deg margin to not toggle at the limit
       lat_active = CC.latActive and self.lat_ready and abs(CS.out.steeringAngleDeg) < self.p.ANGLE_LIMITS.STEER_ANGLE_MAX + 5
-      apply_angle = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw,
+
+      # smooth the desired angle at low speed to prevent steering wheel oscillation
+      self.angle_filter.x = self.apply_angle_last
+      self.angle_filter.update_alpha(np.interp(CS.out.vEgo, [5, 10, 20], [0.3, 0.1, 0.0]))
+      self.angle_filter.update(actuators.steeringAngleDeg)
+
+      apply_angle = apply_steer_angle_limits_vm(self.angle_filter.x, self.apply_angle_last, CS.out.vEgoRaw,
                                                 CS.out.steeringAngleDeg, lat_active, self.p, self.VM)
 
       # the max angle gets smaller with speed, keep that change within the jerk limit too
