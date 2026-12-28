@@ -440,3 +440,153 @@ class TestToyotaLongitudinal(unittest.TestCase):
     CC.actuators.accel = 0.2
     act, _ = CI2.apply(CC.as_reader(), t)
     assert act.accel < 0.3, act.accel
+
+
+class TestToyotaARS510Radar(unittest.TestCase):
+  @staticmethod
+  def _make_ri():
+    from opendbc.can import CANPacker
+    from opendbc.car.toyota.radar_interface import RadarInterface
+    CP = CarInterface.get_params(CAR.TOYOTA_RAV4_TSS2_2023, {0: {}, 1: {}, 2: {}}, [], True, False, False)
+    assert not CP.radarUnavailable
+    return RadarInterface(CP), CANPacker('toyota_tss2_ars510')
+
+  @staticmethod
+  def _pack_acc(packer, cnt, ts_us, present=True, d_rel=40.0, y_rel=0.2, v_rel=-2.5, tid=3, lat_wrapped=False):
+    from opendbc.car.toyota.radar_interface import ARS510_ACC_LAT_WRAP_CRC_REM, _ars510_acc2_crc_rem
+    addr2, dat2, bus2 = packer.make_can_msg('ACC_TARGET_2', 1, {
+      'COUNTER': cnt, 'LONG_DIST': d_rel if present else 0.0, 'LAT_DIST': y_rel if present else 0.0, 'PRESENT': int(present),
+    })
+    crc2 = _ars510_acc2_crc_rem(dat2) ^ (ARS510_ACC_LAT_WRAP_CRC_REM if lat_wrapped else 0)
+    dat2 = bytes([crc2]) + dat2[1:]
+    return [
+      packer.make_can_msg('ACC_TARGET_1', 1, {
+        'COUNTER': cnt, 'STATE': 5 if present else 1, 'REL_SPEED': v_rel, 'TARGET_ID': tid if present else 63,
+      }),
+      (addr2, dat2, bus2),
+      packer.make_can_msg('ACC_TARGET_3', 1, {
+        'COUNTER': cnt, 'STATE': 1 if present else 2, 'PRESENT': int(present), 'TIMESTAMP': ts_us,
+      }),
+    ]
+
+  @staticmethod
+  def _pack_summary_burst(packer, ts_us, summaries, fault=0, cyc_cnt=0):
+    frames = [packer.make_can_msg('RADAR_CYCLE', 1, {
+      'SUMMARY_COUNT': len(summaries), 'TIMESTAMP': ts_us, 'CYCLE_COUNTER': cyc_cnt & 0xF,
+    })]
+    for idx, (info_name, pos_name) in enumerate((('TARGET_SUMMARY_A_INFO', 'TARGET_SUMMARY_A_POS'),
+                                                 ('TARGET_SUMMARY_B_INFO', 'TARGET_SUMMARY_B_POS'))):
+      if idx < len(summaries):
+        tc, age, d_rel, y_rel = summaries[idx]
+        frames.append(packer.make_can_msg(info_name, 1, {'SCORE': 98, 'AGE': age, 'TRACK_CODE': tc}))
+        frames.append(packer.make_can_msg(pos_name, 1, {'LONG_DIST': d_rel, 'LAT_DIST': y_rel}))
+      else:
+        frames.append(packer.make_can_msg(info_name, 1, {'SCORE': 127, 'AGE': 127, 'TRACK_CODE': 63}))
+        frames.append((0x192 + idx * 2, b'\x00\xff\x00\xff', 1))
+    frames.append(packer.make_can_msg('EVENT_STATE', 1, {'RADAR_FAULT': fault}))
+    return frames
+
+  def test_acc_and_summary_tracks_and_dedup(self):
+    ri, packer = self._make_ri()
+    rr = None
+    acc_tid = None
+    sum_tid = None
+
+    # Drive 8 radar cycles (60 ms each): ACC target @ 50m closing -4 m/s (also in summary A),
+    # plus second moving car in summary B @ 30m opening +3 m/s.
+    for k in range(8):
+      t_ns = int((k + 1) * 60_000_000)
+      ts_us = 1_000_000 + k * 60_000
+      d_acc = 50.0 - 4.0 * (k * 0.06)
+      d_sum = 30.0 + 3.0 * (k * 0.06)
+      burst = self._pack_summary_burst(packer, ts_us, [(12, 10 + k, d_acc, 0.2), (25, 20 + k, d_sum, 3.6)], cyc_cnt=k * 3)
+      acc = self._pack_acc(packer, k % 16, ts_us, present=True, d_rel=d_acc, y_rel=0.2, v_rel=-4.0, tid=7)
+      rr = ri.update([(t_ns, burst + acc)])
+      assert rr is not None
+      assert not rr.errors.canError
+      assert not rr.errors.radarUnavailableTemporary
+
+    # Exactly 2 points: ACC target (deduped against summary A) + converged summary B
+    assert len(rr.points) == 2
+    by_y = sorted(rr.points, key=lambda p: p.yRel)
+    assert abs(by_y[0].dRel - (50.0 - 4.0 * 7 * 0.06)) < 0.05
+    assert abs(by_y[0].vRel - (-4.0)) < 0.01
+    assert abs(by_y[1].dRel - (30.0 + 3.0 * 7 * 0.06)) < 0.15
+    assert abs(by_y[1].vRel - 3.0) < 0.35
+    acc_tid, sum_tid = by_y[0].trackId, by_y[1].trackId
+
+    # Demote ACC target to summary-only: trackId stays continuous and Doppler vRel is preserved
+    k = 8
+    t_ns = int((k + 1) * 60_000_000)
+    ts_us = 1_000_000 + k * 60_000
+    d_acc = 50.0 - 4.0 * (k * 0.06)
+    d_sum = 30.0 + 3.0 * (k * 0.06)
+    burst = self._pack_summary_burst(packer, ts_us, [(12, 10 + k, d_acc, 0.2), (25, 20 + k, d_sum, 3.6)], cyc_cnt=k * 3)
+    acc = self._pack_acc(packer, k % 16, ts_us, present=False)
+    rr = ri.update([(t_ns, burst + acc)])
+    assert rr is not None and len(rr.points) == 2
+    by_y = sorted(rr.points, key=lambda p: p.yRel)
+    assert by_y[0].trackId == acc_tid
+    assert by_y[1].trackId == sum_tid
+    assert abs(by_y[0].vRel - (-4.0)) < 0.25
+
+  def test_fault_debounce_and_sentinel_rejected(self):
+    ri, packer = self._make_ri()
+    # Single power-up fault cycle is ignored; sentinel summary slots produce 0 points
+    rr1 = ri.update([(60_000_000, self._pack_summary_burst(packer, 100_000, [], fault=1)
+                      + self._pack_acc(packer, 0, 100_000, present=False))])
+    assert rr1 is not None and not rr1.errors.radarUnavailableTemporary and len(rr1.points) == 0
+
+    # Two consecutive fault cycles raise radarUnavailableTemporary
+    rr2 = ri.update([(120_000_000, self._pack_summary_burst(packer, 160_000, [], fault=1)
+                      + self._pack_acc(packer, 1, 160_000, present=False))])
+    assert rr2 is not None and rr2.errors.radarUnavailableTemporary and len(rr2.points) == 0
+
+  def test_acc_lat_wrap_unwraps_and_dedups(self):
+    ri, packer = self._make_ri()
+    rr = None
+    # Target at +30.84 m left wraps in 0x237 to -10.12 m with CRC remainder 0x14;
+    # must unwrap back to +30.84 m and deduplicate against the non-wrapping summary at +30.81 m.
+    for k in range(6):
+      t_ns = int((k + 1) * 60_000_000)
+      ts_us = 1_000_000 + k * 60_000
+      burst = self._pack_summary_burst(packer, ts_us, [(9, 15 + k, 55.69, 30.81)], cyc_cnt=k * 3)
+      acc = self._pack_acc(packer, k % 16, ts_us, present=True, d_rel=55.7, y_rel=-10.12, v_rel=-1.0, tid=4, lat_wrapped=True)
+      rr = ri.update([(t_ns, burst + acc)])
+    assert rr is not None and len(rr.points) == 1
+    assert abs(rr.points[0].yRel - 30.84) < 0.02
+
+  def test_acc_stale_counter_wrap_rejected(self):
+    ri, packer = self._make_ri()
+    # Valid cycle at t=60 ms with counter 3
+    rr1 = ri.update([(60_000_000, self._pack_acc(packer, 3, 100_000, present=True, d_rel=40.0, y_rel=0.0, v_rel=-2.0))])
+    assert rr1 is not None and len(rr1.points) == 1
+
+    # ACC_TARGET_2 stays at t=60 ms while 0x235 & 0x239 arrive 140 ms later with matching counter 3
+    # (still within CANParser's 200 ms timeout, but beyond our 100 ms spread limit -> must be rejected).
+    acc_fresh = self._pack_acc(packer, 3, 240_000, present=True, d_rel=30.0, y_rel=0.0, v_rel=-8.0)
+    rr2 = ri.update([(200_000_000, [acc_fresh[0], acc_fresh[2]])])
+    assert ri.rcp.can_valid and rr2 is None
+
+    # Fresh complete set at t=220 ms succeeds
+    acc_ok = self._pack_acc(packer, 4, 240_000, present=True, d_rel=30.0, y_rel=0.0, v_rel=-8.0)
+    rr3 = ri.update([(220_000_000, acc_ok)])
+    assert rr3 is not None and len(rr3.points) == 1 and abs(rr3.points[0].dRel - 30.0) < 0.05
+
+  def test_high_closing_dedup_no_duplicate_track_id(self):
+    ri, packer = self._make_ri()
+    # Summary closes at -18 m/s; ACC arrives 60 ms ahead of last summary timestamp (1.08 m delta without propagation).
+    rr = None
+    for k in range(6):
+      t_ns = int((k + 1) * 60_000_000)
+      ts_sum = 1_000_000 + k * 60_000
+      d_sum = 80.0 - 18.0 * (k * 0.06)
+      burst = self._pack_summary_burst(packer, ts_sum, [(5, 10 + k, d_sum, 0.1)], cyc_cnt=k * 3)
+      # ACC target at ts_sum + 60 ms (one cycle ahead) -> 1.08 m closer than raw summary d_sum
+      ts_acc = ts_sum + 60_000
+      acc = self._pack_acc(packer, k % 16, ts_acc, present=True, d_rel=d_sum - 1.08, y_rel=0.1, v_rel=-18.0, tid=2)
+      rr = ri.update([(t_ns, burst + acc)])
+      assert rr is not None
+      tids = [p.trackId for p in rr.points]
+      assert len(tids) == len(set(tids)), f"duplicate trackIds: {tids}"
+    assert rr is not None and len(rr.points) == 1
