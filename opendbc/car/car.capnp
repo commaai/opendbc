@@ -648,6 +648,7 @@ struct CarParams {
     volvo @36;
     bmw @37;
     mg @38;
+    gac @39;  # TODO: Leapmotor #3936 and FCA Atlantis #4061 also use 39, take the next free one when rebasing
   }
 
   enum SteerControlType {
