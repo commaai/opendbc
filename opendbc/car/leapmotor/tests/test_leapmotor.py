@@ -173,15 +173,15 @@ class TestLeapmotorCan(unittest.TestCase):
     cc.actuators.steeringAngleDeg = 30.
     packer = CANPacker("leapmotor_b10")
 
-    def send(eps_active=True, override=False, aeb=False, receive=True, brake=False, angle=0.):
+    def send(eps_active=True, torque=0., aeb=False, receive=True, brake=False, angle=0., cruise=True):
       t = (controller.frame + 2) * 10_000_000
       if receive:
         camera = packer.make_can_msg("ADDC_83", 2, {"addc_aeb_dec_ctrl": aeb, "fsc_lateral_control_mode": 1})
         parsers[Bus.cam].update([(t, [camera])])
-      eps = packer.make_can_msg("EPS_18D", 0, {"eps_lateral_active": eps_active, "eps_steer_wheel_angle": angle, "eps_steering_torque": 0})
+      eps = packer.make_can_msg("EPS_18D", 0, {"eps_lateral_active": eps_active, "eps_steer_wheel_angle": angle, "eps_steering_torque": torque})
       parsers[Bus.pt].update([(t, [eps])])
       cs.out = cs.update(parsers)
-      cs.driver_override = override
+      cs.out.cruiseState.enabled = cruise
       cs.out.brakePressed = brake
       _, frames = controller.update(cc.as_reader(), cs, t)
       self.assertEqual(controller.update(cc.as_reader(), cs, t + 10_000_000)[1], [])
@@ -200,9 +200,20 @@ class TestLeapmotorCan(unittest.TestCase):
     self.assertEqual(send(), (15., 0.40))
     for i in range(5, 25):
       self.assertAlmostEqual(send()[1], min(i * 0.10, 2.30))
+    self.assertEqual(send(torque=2.), (30., 1.20))
+    self.assertEqual(send(torque=-2.), (30., 1.20))
+    self.assertEqual(send(), (30., 1.30))
+    self.assertEqual(send(torque=3.), (30., 0.10))
+    self.assertEqual(send(torque=3.), (30., 0.10))
+    self.assertEqual(send(torque=3.), (0., 0.))
+    for _ in range(10):
+      self.assertEqual(send(eps_active=False, angle=30.), (30., 0.))
+    self.assertEqual(send(eps_active=False, angle=25.), (25., 0.))
+    self.assertEqual(send(eps_active=False, angle=30.), (30., 0.10))
+    self.assertEqual(send(), (30., 0.20))
     self.assertEqual(send(eps_active=False, angle=2.), (2., 0.))
     self.assertEqual(send(eps_active=False, angle=2.), (2., 0.10))
-    self.assertEqual(send(override=True), (0., 0.))
+    self.assertEqual(send(cruise=False), (0., 0.))
     self.assertIsNone(send(aeb=True))
     self.assertEqual(send(), (0., 0.10))
     self.assertIsNone(send(receive=False))

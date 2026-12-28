@@ -25,6 +25,7 @@ class CarController(CarControllerBase):
     self.camera_timestamp = 0
     self.torque_limit = 0.
     self.eps_active_last = False
+    self.override_until = 0
 
   def long_accel(self, CC, camera_lka: dict, standstill: bool) -> float | None:
     if not (self.CP.openpilotLongitudinalControl and CC.longActive and
@@ -41,6 +42,10 @@ class CarController(CarControllerBase):
     target = CC.actuators.steeringAngleDeg
     speed = CS.out.vEgoRaw
 
+    if self.override_until:
+      aligned = abs(target - angle) < CarControllerParams.DRIVER_RELEASE_ANGLE
+      lat_active = lat_active and aligned and CS.steering_timestamp >= self.override_until
+
     # Track the wheel until the EPS takes control. Send an inactive frame when it releases.
     if not self.lat_active or not CS.eps_active:
       max_angle = get_max_angle_vm(max(speed, 1.), self.VM, CarControllerParams)
@@ -50,24 +55,38 @@ class CarController(CarControllerBase):
       target = angle
       self.torque_limit = 0.
 
+    if lat_active:
+      self.override_until = 0
     self.apply_angle_last = apply_steer_angle_limits_vm(target, self.apply_angle_last, speed, angle, lat_active, CarControllerParams, self.VM)
     self.lat_active = lat_active
     self.eps_active_last = CS.eps_active
-    self.torque_limit = min(self.torque_limit + CarControllerParams.TORQUE_DELTA_UP, CarControllerParams.TORQUE_MAX) if lat_active else 0.
+
+    # Yield as the driver adds torque, then ramp assistance back in.
+    limit = np.interp(abs(CS.out.steeringTorque), [CarControllerParams.STEER_DRIVER_ALLOWANCE, CarControllerParams.DRIVER_OVERRIDE_TORQUE],
+                      [CarControllerParams.TORQUE_MAX, CarControllerParams.TORQUE_MIN])
+    self.torque_limit = min(self.torque_limit + CarControllerParams.TORQUE_DELTA_UP, limit) if lat_active else 0.
 
   def update(self, CC, CS, now_nanos):
     can_sends = []
 
+    timeout = CarControllerParams.STEER_TIMEOUT_NS
+    eps_fresh = CS.steering_timestamp > 0 and now_nanos - CS.steering_timestamp < timeout
+
+    # Check every EPS sample, including those between camera frames.
+    released = eps_fresh and abs(CS.out.steeringTorque) <= CarControllerParams.STEER_DRIVER_ALLOWANCE
+    if not CC.latActive:
+      self.override_until = 0
+    elif CS.driver_override or (self.override_until and not released):
+      self.override_until = now_nanos + CarControllerParams.DRIVER_RELEASE_TIME_NS
+
     # Send once per 50 Hz camera update so ACC and steering use the same counter.
     startup = not CS.camera_timestamp and self.frame % CarControllerParams.STEER_STEP == 0
     if startup or CS.camera_timestamp != self.camera_timestamp:
-      timeout = CarControllerParams.STEER_TIMEOUT_NS
       continuous = self.camera_timestamp > 0 and CS.camera_timestamp - self.camera_timestamp < timeout
       self.camera_timestamp = CS.camera_timestamp
       send_adas = not CS.camera_aeb and now_nanos - CS.camera_timestamp < timeout
-      active = send_adas and not startup and not CS.out.brakePressed
-      eps_fresh = CS.steering_timestamp > 0 and now_nanos - CS.steering_timestamp < timeout
-      self.update_steering(CC, CS, active and continuous and eps_fresh and CC.latActive and not CS.driver_override)
+      active = send_adas and not startup and CS.out.cruiseState.enabled and not CS.out.brakePressed
+      self.update_steering(CC, CS, active and continuous and eps_fresh and CC.latActive)
 
       if startup or send_adas:
         accel = self.long_accel(CC, CS.adas_lka, CS.out.standstill) if active and not CS.out.gasPressed else None

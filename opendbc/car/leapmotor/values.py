@@ -23,9 +23,12 @@ class CarControllerParams:
 
   STEER_DRIVER_ALLOWANCE = 1.5  # Nm, sustained input for a lane-change nudge
   DRIVER_OVERRIDE_TORQUE = 2.5  # Nm, release lateral control
+  DRIVER_RELEASE_TIME_NS = 200_000_000  # 200 ms below STEER_DRIVER_ALLOWANCE
+  DRIVER_RELEASE_ANGLE = 5.  # deg, align with the wheel after a takeover
   TAKE_BACK_MAX_ANGLE_ERROR = 45.  # deg, to avoid large wheel movements on re-engagement
 
   # Symmetric angle-control ceiling, separate from the requested steering angle.
+  TORQUE_MIN = 0.10  # Nm, lowest active request observed from the camera
   TORQUE_MAX = 2.30  # Nm, matches leapmotor.h
   TORQUE_DELTA_UP = 0.10  # Nm per 50 Hz camera frame
 
