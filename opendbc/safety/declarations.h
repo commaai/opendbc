@@ -42,6 +42,7 @@
 #define SAFETY_PSA 31U
 #define SAFETY_BYD 35U
 #define SAFETY_MG 38U
+#define SAFETY_LEAPMOTOR 39U
 #endif
 
 #define GET_FLAG(value, mask) (((value) & (mask)) == (mask))
@@ -328,6 +329,15 @@ typedef struct {
 
   uint8_t hyundai_last_button_interaction;  // button messages since the user pressed an enable button
 
+  uint8_t leapmotor_camera[32];
+  uint8_t leapmotor_vcu[32];
+  uint32_t leapmotor_camera_ts;
+  uint32_t leapmotor_camera_prev_ts;
+  bool leapmotor_camera_seen;
+  uint8_t leapmotor_camera_pending;
+  bool leapmotor_vcu_pending;
+  bool leapmotor_stock_aeb;
+
   bool tesla_stock_aeb;
   // Only rising edges while controls are not allowed are considered for these systems:
   // TODO: Only LKAS (non-emergency) is currently supported since we've only seen it
@@ -373,6 +383,8 @@ typedef struct {
   bool hyundai_legacy;
   bool hyundai_canfd_alt_buttons;
   bool hyundai_canfd_lka_steer_msg_alt;
+
+  bool leapmotor_longitudinal;
 
   bool nissan_alt_eps;
 
@@ -420,5 +432,6 @@ extern const safety_hooks volkswagen_pq_hooks;
 extern const safety_hooks psa_hooks;
 extern const safety_hooks byd_hooks;
 extern const safety_hooks mg_hooks;
+extern const safety_hooks leapmotor_hooks;
 
 #endif  // SAFETY_DECLARATIONS_H

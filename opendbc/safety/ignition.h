@@ -22,6 +22,7 @@ uint32_t ignition_can_cnt = 0U;
 // previous message counter per ignition message, IGNITION_NO_COUNTER if none was seen yet
 static uint8_t prev_counter_rivian = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_tesla = IGNITION_NO_COUNTER;
+static uint8_t prev_counter_leapmotor = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_vw_meb = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_psa[3] = {IGNITION_NO_COUNTER, IGNITION_NO_COUNTER, IGNITION_NO_COUNTER};
 
@@ -30,6 +31,7 @@ void ignition_can_reset(void) {
   ignition_can_cnt = 0U;
   prev_counter_rivian = IGNITION_NO_COUNTER;
   prev_counter_tesla = IGNITION_NO_COUNTER;
+  prev_counter_leapmotor = IGNITION_NO_COUNTER;
   prev_counter_vw_meb = IGNITION_NO_COUNTER;
   for (int i = 0; i < 3; i++) {
     prev_counter_psa[i] = IGNITION_NO_COUNTER;
@@ -69,6 +71,17 @@ void ignition_can_hook(const CANPacket_t *msg) {
       ignition_can_cnt = 0U;
     }
     prev_counter_tesla = counter;
+  }
+
+  // Leapmotor B10: VCU_B7.vcu_vehicle_sts is set while the drive system is ready.
+  if (msg_matches(msg, 0xB7U, 0U, 32U)) {
+    uint8_t counter = msg->data[1] & 0xFU;
+
+    if ((prev_counter_leapmotor != IGNITION_NO_COUNTER) && (counter == ((prev_counter_leapmotor + 1U) % 16U))) {
+      ignition_can = GET_BIT(msg, 18U);
+      ignition_can_cnt = 0U;
+    }
+    prev_counter_leapmotor = counter;
   }
 
   // Mazda exception

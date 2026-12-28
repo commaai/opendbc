@@ -962,7 +962,7 @@ class CanIgnitionSafetyTest(SafetyTestBase):
   def _ign_msg(self, value: int, counter: int, bus: int = 0, length_delta: int = 0):
     msg = self._ignition_msg(value, None if self.IGNITION_COUNTER_MOD is None else counter % self.IGNITION_COUNTER_MOD, bus)
     if length_delta:
-      length = DLC_TO_LEN[msg[0].data_len_code] + length_delta
+      length = DLC_TO_LEN[msg[0].data_len_code + length_delta]
       msg = libsafety_py.make_CANPacket(msg[0].addr, msg[0].bus, bytes(msg[0].data[0:length]))
     return msg
 
@@ -1155,6 +1155,10 @@ class SafetyTest(SafetyTestBase):
             # Volkswagen MQB and Honda Bosch Radarless ACC HUD messages overlap
             if attr == 'TestVolkswagenMqbLongSafety' and current_test.startswith('TestHondaBoschRadarless'):
               tx = list(filter(lambda m: m[0] not in [0x30c, ], tx))
+
+            # Leapmotor's steering angle request overlaps Ford's Steering_Data_FD1 (buttons, not actuating)
+            if attr.startswith('TestLeapmotor') and current_test.startswith('TestFord'):
+              tx = list(filter(lambda m: m[0] not in [0x83, ], tx))
 
             # TODO: Temporary, should be fixed in panda firmware, safety_honda.h
             if attr.startswith('TestHonda'):
