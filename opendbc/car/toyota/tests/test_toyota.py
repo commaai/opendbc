@@ -537,17 +537,17 @@ class TestToyotaARS510Radar(unittest.TestCase):
 
   @staticmethod
   def _pack_acc(packer, cnt, ts_us, present=True, d_rel=40.0, y_rel=0.2, v_rel=-2.5, tid=3, lat_wrapped=False):
-    from opendbc.car.toyota.radar_interface import ARS510_ACC_LAT_WRAP_CRC_REM, _ars510_acc2_crc_rem
-    addr2, dat2, bus2 = packer.make_can_msg('ACC_TARGET_2', 1, {
+    from opendbc.car.toyota.radar_interface import _ars510_acc2_crc
+    acc2_vals = {
       'COUNTER': cnt, 'LONG_DIST': d_rel if present else 0.0, 'LAT_DIST': y_rel if present else 0.0, 'PRESENT': int(present),
-    })
-    crc2 = _ars510_acc2_crc_rem(dat2) ^ (ARS510_ACC_LAT_WRAP_CRC_REM if lat_wrapped else 0)
-    dat2 = bytes([crc2]) + dat2[1:]
+      'TRACKER_A': 0, 'TRACKER_B': 0, 'FLAGS_1': 0, 'IN_PATH': 0, 'IN_PATH_CANDIDATE': 0, 'IN_PATH_LEVEL': 0, 'FLAGS_2': 0,
+    }
+    acc2_vals['CHECK_BYTE'] = _ars510_acc2_crc(acc2_vals) ^ (0x14 if lat_wrapped else 0)
     return [
       packer.make_can_msg('ACC_TARGET_1', 1, {
         'COUNTER': cnt, 'STATE': 5 if present else 1, 'REL_SPEED': v_rel, 'TARGET_ID': tid if present else 63,
       }),
-      (addr2, dat2, bus2),
+      packer.make_can_msg('ACC_TARGET_2', 1, acc2_vals),
       packer.make_can_msg('ACC_TARGET_3', 1, {
         'COUNTER': cnt, 'STATE': 1 if present else 2, 'PRESENT': int(present), 'TIMESTAMP': ts_us,
       }),
@@ -674,3 +674,21 @@ class TestToyotaARS510Radar(unittest.TestCase):
       tids = [p.trackId for p in rr.points]
       assert len(tids) == len(set(tids)), f"duplicate trackIds: {tids}"
     assert rr is not None and len(rr.points) == 1
+
+  def test_summary_burst_split_across_acc_trigger(self):
+    ri, packer = self._make_ri()
+    rr = None
+    # Split 0x190-0x196 across an intervening 0x239 ACC trigger; summary must still update cleanly.
+    for k in range(6):
+      t_ns = int((k + 1) * 60_000_000)
+      ts_us = 1_000_000 + k * 60_000
+      d_sum = 35.0 + 2.0 * (k * 0.06)
+      burst = self._pack_summary_burst(packer, ts_us, [(11, 5 + k, d_sum, -3.5)], cyc_cnt=k * 3)
+      acc = self._pack_acc(packer, (k * 2) % 16, ts_us, present=False)
+      acc_repeat = self._pack_acc(packer, (k * 2 + 1) % 16, ts_us, present=False)
+      ri.update([(t_ns, burst[:3] + acc)])
+      ri.update([(t_ns + 2_000_000, burst[3:] + acc_repeat)])
+      rr = ri.update([(t_ns + 20_000_000, self._pack_acc(packer, (k * 2 + 1) % 16, ts_us + 20_000, present=False))])
+    assert rr is not None and len(rr.points) == 1
+    assert abs(rr.points[0].dRel - (35.0 + 2.0 * 5 * 0.06)) < 0.25
+    assert abs(rr.points[0].vRel - 2.0) < 0.35
