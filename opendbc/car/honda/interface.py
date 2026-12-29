@@ -146,7 +146,7 @@ class CarInterface(CarInterfaceBase):
     elif candidate == CAR.HONDA_ODYSSEY:
       ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.28], [0.08]]
       ret.longitudinalTuning.kiBP = [0., 5., 20., 35.]
-      ret.longitudinalTuning.kiV = [1.2, 0.8, 0.4, 0.35]
+      ret.longitudinalTuning.kiV = [1.2, 0.8, 0.35, 0.30]
 
     elif candidate == CAR.HONDA_ODYSSEY_TWN:
       ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.28], [0.08]]
