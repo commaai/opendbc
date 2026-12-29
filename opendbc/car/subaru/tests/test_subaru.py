@@ -1,14 +1,17 @@
 import unittest
 
-from opendbc.can import CANParser
+from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.subaru.carcontroller import get_safety_CP
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
 from opendbc.car.subaru.interface import CarInterface
-from opendbc.car.subaru.values import CAR, DBC, CarControllerParams, SubaruSafetyFlags
+from opendbc.car.subaru.subarucan import create_es_lkas_alert
+from opendbc.car.subaru.values import CAR, DBC, CarControllerParams, SubaruFlags, SubaruSafetyFlags
 from opendbc.car.vehicle_model import VehicleModel
+
+VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
 
 class TestSubaruFingerprint(unittest.TestCase):
@@ -97,3 +100,69 @@ class TestSubaruAngleControl(unittest.TestCase):
     # nothing to forward
     self.CI.update([])
     self.assertFalse(any(msg[0] == 0x390 for msg in self.CI.apply(CC)[1]))
+
+
+class TestSubaruAscentLkasAlert(unittest.TestCase):
+  def _decode(self, msg):
+    addr, dat, bus = msg
+    assert addr == 0x3C4 and bus == 0
+    parser = CANParser(DBC[CAR.SUBARU_ASCENT_2023][Bus.pt], [("ES_LKAS_Alert", 0)], 0)
+    parser.update([(0, [(addr, dat, 0)])])
+    return parser.vl["ES_LKAS_Alert"]
+
+  def test_flag_detection(self):
+    fp_with = {0: {}, 1: {}, 2: {0x3C4: 8}}
+    cp_with = CarInterface.get_params(CAR.SUBARU_ASCENT_2023, fp_with, [], False, False, False)
+    assert cp_with.flags & SubaruFlags.ASCENT_LKAS_ALERT
+    assert cp_with.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ASCENT_LKAS_ALERT
+
+    fp_without = {0: {}, 1: {}, 2: {}}
+    cp_without = CarInterface.get_params(CAR.SUBARU_ASCENT_2023, fp_without, [], False, False, False)
+    assert not (cp_without.flags & SubaruFlags.ASCENT_LKAS_ALERT)
+    assert not (cp_without.safetyConfigs[0].safetyParam & SubaruSafetyFlags.ASCENT_LKAS_ALERT)
+
+  def test_suppress_hands_on_and_preserve_real_alerts(self):
+    packer = CANPacker(DBC[CAR.SUBARU_ASCENT_2023][Bus.pt])
+    base = {
+      "COUNTER": 5, "Signal1": 0, "LKAS_Alert": 0, "LKAS_Alert_Msg": 1,
+      "LKAS_HUD_Lights": 4, "ACC_Lead_LED": 1, "Signal2": 0,
+    }
+
+    # Hands-on popup + yellow HUD suppressed while openpilot actively steers
+    out = self._decode(create_es_lkas_alert(packer, base, True, VisualAlert.none))
+    assert out["COUNTER"] == 5 and out["LKAS_Alert_Msg"] == 0 and out["LKAS_HUD_Lights"] == 0 and out["ACC_Lead_LED"] == 1
+
+    # Red flashing hands-on + chime suppressed while openpilot actively steers
+    flashing = dict(base, LKAS_Alert=28, LKAS_Alert_Msg=7, LKAS_HUD_Lights=48)
+    out = self._decode(create_es_lkas_alert(packer, flashing, True, VisualAlert.none))
+    assert out["LKAS_Alert"] == 0 and out["LKAS_Alert_Msg"] == 0 and out["LKAS_HUD_Lights"] == 0
+
+    # Stock LKAS-disabled chime + yellow rapid flash (observed on Ascent 2023 when EyeSight drops out) suppressed
+    lkas_off = dict(base, LKAS_Alert=27, LKAS_Alert_Msg=0, LKAS_HUD_Lights=2)
+    out = self._decode(create_es_lkas_alert(packer, lkas_off, True, VisualAlert.none))
+    assert out["LKAS_Alert"] == 0 and out["LKAS_Alert_Msg"] == 0 and out["LKAS_HUD_Lights"] == 0
+
+    # Escalated hands-on beep + red 4-LED flash (observed as (30, 0, 48) on Ascent 2023) suppressed
+    red_hands_on = dict(base, LKAS_Alert=30, LKAS_Alert_Msg=0, LKAS_HUD_Lights=48)
+    out = self._decode(create_es_lkas_alert(packer, red_hands_on, True, VisualAlert.none))
+    assert out["LKAS_Alert"] == 0 and out["LKAS_Alert_Msg"] == 0 and out["LKAS_HUD_Lights"] == 0
+
+    yellow_flash = dict(base, LKAS_Alert=0, LKAS_Alert_Msg=0, LKAS_HUD_Lights=2)
+    out = self._decode(create_es_lkas_alert(packer, yellow_flash, True, VisualAlert.none))
+    assert out["LKAS_Alert"] == 0 and out["LKAS_HUD_Lights"] == 0
+
+    # Lead car change chime (25) is preserved
+    lead_chime = dict(base, LKAS_Alert=25, LKAS_Alert_Msg=0, LKAS_HUD_Lights=0)
+    out = self._decode(create_es_lkas_alert(packer, lead_chime, True, VisualAlert.none))
+    assert out["LKAS_Alert"] == 25 and out["ACC_Lead_LED"] == 1
+
+    # Passed through unchanged when disengaged or when openpilot itself asks for steering
+    out = self._decode(create_es_lkas_alert(packer, base, False, VisualAlert.none))
+    assert out["LKAS_Alert_Msg"] == 1 and out["LKAS_HUD_Lights"] == 4
+    out = self._decode(create_es_lkas_alert(packer, base, True, VisualAlert.steerRequired))
+    assert out["LKAS_Alert_Msg"] == 1 and out["LKAS_HUD_Lights"] == 4
+
+    # Non-hands-on safety alerts (e.g., Stay_Alert / Lead_Vehicle_Start_Alert / red FCW) pass through untouched
+    real_alert = dict(base, LKAS_Alert=13, LKAS_Alert_Msg=0, LKAS_HUD_Lights=16)
+    out = self._decode(create_es_lkas_alert(packer, real_alert, True, VisualAlert.none))
+    assert out["LKAS_Alert"] == 13 and out["LKAS_HUD_Lights"] == 16

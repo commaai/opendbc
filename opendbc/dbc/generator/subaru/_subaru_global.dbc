@@ -285,6 +285,16 @@ BO_ 289 ES_STATIC_2: 8 XXX
  SG_ SET_3 : 15|2@1+ (1,0) [0|3] "" XXX
  SG_ Cruise_Fault : 18|1@0+ (1,0) [0|1] "" XXX
 
+BO_ 964 ES_LKAS_Alert: 8 XXX
+ SG_ CHECKSUM : 0|8@1+ (1,0) [0|255] "" XXX
+ SG_ COUNTER : 8|4@1+ (1,0) [0|15] "" XXX
+ SG_ Signal1 : 12|4@1+ (1,0) [0|15] "" XXX
+ SG_ LKAS_Alert : 16|8@1+ (1,0) [0|255] "" XXX
+ SG_ LKAS_Alert_Msg : 24|8@1+ (1,0) [0|255] "" XXX
+ SG_ LKAS_HUD_Lights : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ ACC_Lead_LED : 40|8@1+ (1,0) [0|255] "" XXX
+ SG_ Signal2 : 48|16@1+ (1,0) [0|65535] "" XXX
+
 CM_ SG_ 64 Throttle_Combo "Throttle Cruise + Pedal";
 CM_ SG_ 313 Brake_Lights "Driver or Cruise Brake on";
 CM_ SG_ 544 Cruise_Brake_Lights "1 = switch on brake lights";
@@ -309,3 +319,7 @@ CM_ SG_ 802 LKAS_Right_Line_Visible "0 = Off, 1 = White, 2 = Green, 3 = Orange";
 CM_ SG_ 912 UNITS "0 = Metric, 1 = Imperial";
 CM_ SG_ 912 ICY_ROAD "1 = DASHLIGHT ON, 2 = WARNING, 3 = OFF";
 VAL_ 544 AEB_Status 12 "AEB related" 8 "AEB actuation" 4 "AEB related" 0 "No AEB actuation";
+VAL_ 964 LKAS_Alert 30 "Audio_Repeated_Beep" 28 "Audio_Ding_Ding" 27 "Audio_LKAS_disabled" 26 "Audio_ACC_Disengaged" 25 "Audio_Lead_Car_Change" 24 "Audio_Beep_Chirp" 14 "Lead_Vehicle_Start_Alert" 13 "Stay_Alert" 12 "LDW_Left" 11 "LDW_Right" 0 "None";
+VAL_ 964 LKAS_Alert_Msg 7 "Keep_Hands_On_Wheel_Red_Flash" 1 "Keep_Hands_On_Wheel" 0 "None";
+VAL_ 964 LKAS_HUD_Lights 64 "Red_4_Slow_Flash" 48 "Red_4_Flash" 32 "Red_4_Rapid_Flash" 16 "Red_4_Solid" 4 "Yellow_2_Slow_Flash" 2 "Yellow_2_Rapid_Flash" 1 "Yellow_2_Solid" 0 "Off";
+VAL_ 964 ACC_Lead_LED 1 "Green_Lead_Tracked" 0 "Off";
