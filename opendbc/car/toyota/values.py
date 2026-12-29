@@ -22,8 +22,8 @@ class CarControllerParams:
 
   # Lane Tracing Assist (LTA) control limits
   ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
-    # the OEM steers up to 94.9461 deg, this matches Tesla
-    360,  # deg
+    # EPS ignores commands above this angle and causes PCS to fault
+    94.9461,  # deg
     # EPS can fault above 100 deg/s with light driver torque, see MAX_STEER_RATE
     MAX_ANGLE_RATE=1.8,  # deg/20ms frame, 90 deg/s
   )
