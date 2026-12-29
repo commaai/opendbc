@@ -41,24 +41,24 @@ BO_ 540 CRZ_CTRL: 8 XXX
 BO_ 539 CRZ_INFO: 8 XXX
 
 BO_ 865 RADAR_TRACK_361: 8 XXX
- SG_ DIST_OBJ : 7|12@0+ (1,0) [0|4095] "" XXX
- SG_ ANG_OBJ : 11|12@0- (1,0) [-2047|2047] "" XXX
- SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
+ SG_ DIST_OBJ : 7|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_OBJ : 11|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ RELV_OBJ : 31|11@0- (0.0625,0) [-64|63.9375] "m/s" XXX
 
 BO_ 866 RADAR_TRACK_362: 8 XXX
- SG_ DIST_OBJ : 7|12@0+ (1,0) [0|4095] "" XXX
- SG_ ANG_OBJ : 11|12@0- (1,0) [-2047|2047] "" XXX
- SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
+ SG_ DIST_OBJ : 7|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_OBJ : 11|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ RELV_OBJ : 31|11@0- (0.0625,0) [-64|63.9375] "m/s" XXX
 
 BO_ 867 RADAR_TRACK_363: 8 XXX
- SG_ DIST_OBJ : 7|12@0+ (1,0) [0|4095] "" XXX
- SG_ ANG_OBJ : 11|12@0- (1,0) [-2047|2047] "" XXX
- SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
+ SG_ DIST_OBJ : 7|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_OBJ : 11|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ RELV_OBJ : 31|11@0- (0.0625,0) [-64|63.9375] "m/s" XXX
 
 BO_ 868 RADAR_TRACK_364: 8 XXX
- SG_ DIST_OBJ : 7|12@0+ (1,0) [0|4095] "" XXX
- SG_ ANG_OBJ : 11|12@0- (1,0) [-2047|2047] "" XXX
- SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
+ SG_ DIST_OBJ : 7|12@0+ (0.0625,0) [0|255.9375] "m" XXX
+ SG_ ANG_OBJ : 11|12@0- (0.015625,0) [-32|31.984375] "deg" XXX
+ SG_ RELV_OBJ : 31|11@0- (0.0625,0) [-64|63.9375] "m/s" XXX
 
 BO_ 869 RADAR_TRACK_365: 8 XXX
  SG_ DIST_OBJ : 7|12@0+ (1,0) [0|4095] "" XXX
@@ -71,3 +71,20 @@ BO_ 870 RADAR_TRACK_366: 8 XXX
  SG_ RELV_OBJ : 31|11@0- (1,0) [-1023|1023] "" XXX
 
 BO_ 1177 RADAR_499: 8 XXX
+
+CM_ BO_ 865 "Radar track slot 1 of 4, 0x361-0x364 alike. An empty slot reads DIST_OBJ 255.9375, ANG_OBJ 31.96875 and RELV_OBJ -1";
+CM_ SG_ 865 DIST_OBJ "Distance to the tracked object";
+CM_ SG_ 865 ANG_OBJ "Angle to the tracked object, positive to the right";
+CM_ SG_ 865 RELV_OBJ "Rate of change of DIST_OBJ, negative while closing in";
+CM_ BO_ 866 "Radar track slot 2 of 4, 0x361-0x364 alike. An empty slot reads DIST_OBJ 255.9375, ANG_OBJ 31.96875 and RELV_OBJ -1";
+CM_ SG_ 866 DIST_OBJ "Distance to the tracked object";
+CM_ SG_ 866 ANG_OBJ "Angle to the tracked object, positive to the right";
+CM_ SG_ 866 RELV_OBJ "Rate of change of DIST_OBJ, negative while closing in";
+CM_ BO_ 867 "Radar track slot 3 of 4, 0x361-0x364 alike. An empty slot reads DIST_OBJ 255.9375, ANG_OBJ 31.96875 and RELV_OBJ -1";
+CM_ SG_ 867 DIST_OBJ "Distance to the tracked object";
+CM_ SG_ 867 ANG_OBJ "Angle to the tracked object, positive to the right";
+CM_ SG_ 867 RELV_OBJ "Rate of change of DIST_OBJ, negative while closing in";
+CM_ BO_ 868 "Radar track slot 4 of 4, 0x361-0x364 alike. An empty slot reads DIST_OBJ 255.9375, ANG_OBJ 31.96875 and RELV_OBJ -1";
+CM_ SG_ 868 DIST_OBJ "Distance to the tracked object";
+CM_ SG_ 868 ANG_OBJ "Angle to the tracked object, positive to the right";
+CM_ SG_ 868 RELV_OBJ "Rate of change of DIST_OBJ, negative while closing in";
