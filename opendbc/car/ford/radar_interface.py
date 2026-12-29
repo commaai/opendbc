@@ -19,6 +19,7 @@ DELPHI_MRR_RADAR_MSG_COUNT = 64
 DELPHI_MRR_RADAR_RANGE_COVERAGE = {0: 42, 1: 164, 2: 45, 3: 175}  # scan index to detection range (m)
 DELPHI_MRR_MIN_LONG_RANGE_DIST = 30  # meters
 DELPHI_MRR_CLUSTER_THRESHOLD = 5  # meters, lateral distance and relative velocity are weighted
+DELPHI_MRR_RADAR_UNAVAILABLE_HOLD_FRAMES = 33  # ~1 s hold after Reverse -> Drive scan-index un-freeze
 
 
 @dataclass
@@ -100,6 +101,8 @@ class RadarInterface(RadarInterfaceBase):
     self.scan_index_invalid_cnt = 0
     self.radar_unavailable_cnt = 0
     self.prev_headerScanIndex = 0
+    self.short_scan_seen = False
+    self.radar_unavailable_hold_frames = 0
     if CP.radarUnavailable:
       self.rcp = None
     elif self.radar == RADAR.DELPHI_ESR:
@@ -166,12 +169,26 @@ class RadarInterface(RadarInterfaceBase):
       self.pts.clear()
       self.points.clear()
       self.clusters.clear()
+      self.short_scan_seen = False
+      ret.errors.radarUnavailableTemporary = True
+      self.radar_unavailable_hold_frames = DELPHI_MRR_RADAR_UNAVAILABLE_HOLD_FRAMES
+      return True
+
+    # After Reverse -> Drive, Delphi MRR un-freezes its scan index ~0.6-0.9 s before valid detections resume.
+    if self.radar_unavailable_hold_frames > 0:
+      self.radar_unavailable_hold_frames -= 1
+      self.pts.clear()
+      self.points.clear()
+      self.clusters.clear()
+      self.short_scan_seen = False
       ret.errors.radarUnavailableTemporary = True
       return True
 
-    # Use points with Doppler coverage of +-60 m/s, reduces similar points
-    if headerScanIndex not in (2, 3):
-      return False
+    # Publish both complete short+long scan pairs: (0, 1) [+-71 m/s Doppler] and (2, 3) [+-60 m/s Doppler]
+    # for 16.67 Hz (60 ms, matching ret.radarDelay) instead of 8.33 Hz (120 ms).
+    if headerScanIndex in (0, 2):
+      self.points.clear()
+      self.short_scan_seen = True
 
     if DELPHI_MRR_RADAR_RANGE_COVERAGE[headerScanIndex] != int(rcp.vl["MRR_Header_SensorCoverage"]["CAN_RANGE_COVERAGE"]):
       self.scan_index_invalid_cnt += 1
@@ -209,9 +226,14 @@ class RadarInterface(RadarInterfaceBase):
 
         self.points.append([dRel, yRel * 2, distRate * 2])
 
-    # Cluster and publish using stored points once we've cycled through all 4 scan modes
-    if headerScanIndex != 3:
+    # Cluster and publish after each complete short+long scan pair (0->1 and 2->3).
+    # Never publish an unpaired long-range scan (1 or 3 without 0 or 2), which would drop <30 m tracks.
+    if headerScanIndex not in (1, 3):
       return False
+    if not self.short_scan_seen:
+      self.points.clear()
+      return False
+    self.short_scan_seen = False
 
     # Cluster points from this cycle against the centroids from the previous cycle
     prev_keys = [[p.dRel, p.yRel * 2, p.vRel * 2] for p in self.clusters]
