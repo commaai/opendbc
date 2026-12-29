@@ -64,6 +64,7 @@ class SubaruSafetyFlags(IntFlag):
   LONG = 2
   PREGLOBAL_REVERSED_DRIVER_TORQUE = 4
   LKAS_ANGLE = 8
+  HYBRID = 16
 
 
 class SubaruFlags(IntFlag):
@@ -164,7 +165,7 @@ class CAR(Platforms):
   )
   # TODO: is there an XV and Impreza too?
   SUBARU_CROSSTREK_HYBRID = SubaruPlatformConfig(
-    [SubaruCarDocs("Subaru Crosstrek Hybrid 2020", car_parts=CarParts.common([CarHarness.subaru_b]))],
+    [SubaruCarDocs("Subaru Crosstrek Hybrid 2020-23", car_parts=CarParts.common([CarHarness.subaru_b]))],
     CarSpecs(wheelbase=2.67, steerRatio=17),
     flags=SubaruFlags.HYBRID,
   )

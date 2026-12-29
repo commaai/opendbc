@@ -14,11 +14,8 @@ class CarInterface(CarInterfaceBase):
   def _get_params(ret: structs.CarParams, candidate: CAR, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
     ret.brand = "subaru"
     ret.radarUnavailable = True
-    # for HYBRID CARS to be upstreamed, we need:
-    # - replacement for ES_Distance so we can cancel the cruise control
-    # - to find the Cruise_Activated bit from the car
-    # - proper panda safety setup (use the correct cruise_activated bit, throttle from Throttle_Hybrid, etc)
-    ret.dashcamOnly = bool(ret.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
+    # TODO: validate the hybrid safety and seatbelt cancel on the Forester Hybrid
+    ret.dashcamOnly = bool(ret.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.LKAS_ANGLE)) or candidate == CAR.SUBARU_FORESTER_HYBRID
     if candidate == CAR.SUBARU_CROSSTREK_2025:
       ret.dashcamOnly = is_release  # angle safety is debug only
     ret.autoResumeSng = False
@@ -39,6 +36,8 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.GEN2.value
       if ret.flags & SubaruFlags.LKAS_ANGLE:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.LKAS_ANGLE.value
+      if ret.flags & SubaruFlags.HYBRID:
+        ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.HYBRID.value
 
     ret.steerLimitTimer = 0.4
     ret.steerActuatorDelay = 0.1

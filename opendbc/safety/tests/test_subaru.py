@@ -18,8 +18,11 @@ class SubaruMsg(enum.IntEnum):
   Throttle          = 0x40
   Steering_Torque   = 0x119
   Wheel_Speeds      = 0x13a
+  Throttle_Hybrid   = 0x168
+  Brake_Hybrid      = 0x226
   ES_LKAS           = 0x122
   ES_LKAS_ANGLE     = 0x124
+  ES_Brake          = 0x220
   ES_Distance       = 0x221
   ES_DashStatus     = 0x321
   ES_LKAS_State     = 0x322
@@ -42,6 +45,14 @@ def lkas_tx_msgs(alt_bus):
 
 def fwd_blacklisted_addr():
   return {SUBARU_CAM_BUS: [SubaruMsg.ES_LKAS, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State, SubaruMsg.ES_Infotainment]}
+
+
+class TestSubaruDashlightsCancelBase(common.SafetyTestBase):
+  # ES_Distance can't cancel cruise, so openpilot sends Dashlights to the camera with an open seatbelt
+  def test_dashlights(self):
+    for controls_allowed in (False, True):
+      self.safety.set_controls_allowed(controls_allowed)
+      self.assertTrue(self._tx(self.packer.make_can_msg_safety("Dashlights", SUBARU_CAM_BUS, {})))
 
 
 class TestSubaruSafetyBase(common.CarSafetyTest):
@@ -126,7 +137,52 @@ class TestSubaruGen2TorqueStockLongitudinalSafety(TestSubaruStockLongitudinalSaf
   TX_MSGS = lkas_tx_msgs(SUBARU_ALT_BUS)
 
 
-class TestSubaruAngleSafetyBase(TestSubaruSafetyBase, common.AngleSteeringSafetyTest):
+class TestSubaruGen1HybridSafety(TestSubaruTorqueSafetyBase, TestSubaruDashlightsCancelBase):
+  DBC = "subaru_global_2020_hybrid_generated"
+  SAFETY_PARAM = SubaruSafetyFlags.HYBRID
+
+  RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_LKAS, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State,
+                                               SubaruMsg.ES_Infotainment),
+                             SUBARU_CAM_BUS: (SubaruMsg.Dashlights,)}
+  FWD_BLACKLISTED_ADDRS = {SUBARU_CAM_BUS: list(RELAY_MALFUNCTION_ADDRS[SUBARU_MAIN_BUS]), SUBARU_MAIN_BUS: [SubaruMsg.Dashlights]}
+  TX_MSGS = [[addr, SUBARU_MAIN_BUS] for addr in RELAY_MALFUNCTION_ADDRS[SUBARU_MAIN_BUS]] + [[SubaruMsg.Dashlights, SUBARU_CAM_BUS]]
+
+  def _user_brake_msg(self, brake):
+    values = {"Brake": brake}
+    return self.packer.make_can_msg_safety("Brake_Hybrid", SUBARU_ALT_BUS, values)
+
+  def _user_gas_msg(self, gas):
+    values = {"Throttle_Pedal": gas}
+    return self.packer.make_can_msg_safety("Throttle_Hybrid", SUBARU_ALT_BUS, values)
+
+  def _pcm_status_msg(self, enable):
+    values = {"Cruise_Activated": enable}
+    return self.packer.make_can_msg_safety("ES_Brake", SUBARU_CAM_BUS, values)
+
+  def test_ignore_non_hybrid_signals(self):
+    # hybrids send Throttle and Brake_Status, but they don't carry the driver's pedals, and they have no CruiseControl
+    packer = common.CANPackerSafety("subaru_global_2017_generated")
+    for msg, values in (("CruiseControl", {"Cruise_Activated": 1}), ("Throttle", {"Throttle_Pedal": 100}), ("Brake_Status", {"Brake": 1})):
+      self.safety.init_tests()
+      self._rx(packer.make_can_msg_safety(msg, SUBARU_MAIN_BUS, values))
+      self.assertFalse(self.safety.get_controls_allowed())
+      self.assertFalse(self.safety.get_cruise_engaged_prev())
+      self.assertFalse(self.safety.get_gas_pressed_prev())
+      self.assertFalse(self.safety.get_brake_pressed_prev())
+
+  def test_hybrid_signals_wrong_bus(self):
+    for bus in (SUBARU_MAIN_BUS, SUBARU_ALT_BUS):
+      self._rx(self.packer.make_can_msg_safety("ES_Brake", bus, {"Cruise_Activated": 1}))
+      self.assertFalse(self.safety.get_cruise_engaged_prev())
+
+    for bus in (SUBARU_MAIN_BUS, SUBARU_CAM_BUS):
+      self._rx(self.packer.make_can_msg_safety("Throttle_Hybrid", bus, {"Throttle_Pedal": 100}))
+      self.assertFalse(self.safety.get_gas_pressed_prev())
+      self._rx(self.packer.make_can_msg_safety("Brake_Hybrid", bus, {"Brake": 1}))
+      self.assertFalse(self.safety.get_brake_pressed_prev())
+
+
+class TestSubaruAngleSafetyBase(TestSubaruSafetyBase, common.AngleSteeringSafetyTest, TestSubaruDashlightsCancelBase):
   RELAY_MALFUNCTION_ADDRS = {SUBARU_MAIN_BUS: (SubaruMsg.ES_LKAS_ANGLE, SubaruMsg.ES_DashStatus, SubaruMsg.ES_LKAS_State,
                                                SubaruMsg.ES_Infotainment),
                              SUBARU_CAM_BUS: (SubaruMsg.Dashlights,)}
@@ -188,11 +244,6 @@ class TestSubaruAngleSafetyBase(TestSubaruSafetyBase, common.AngleSteeringSafety
       for over in (0, 1):
         angle = self.STEER_ANGLE_MAX + (1 + over) / self.DEG_TO_CAN
         self.assertEqual(not over, self._tx(self._angle_cmd_msg(sign * angle, False)))
-
-  def test_dashlights(self):
-    for controls_allowed in (False, True):
-      self.safety.set_controls_allowed(controls_allowed)
-      self.assertTrue(self._tx(self.packer.make_can_msg_safety("Dashlights", SUBARU_CAM_BUS, {})))
 
 
 class TestSubaruGen1AngleSafety(TestSubaruAngleSafetyBase):
