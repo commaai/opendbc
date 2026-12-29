@@ -298,7 +298,7 @@ BO_ 1056 CHECK_AND_TEMP: 8 XXX
  SG_ LOW_ENGINE_OIL_PRESSURE : 43|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECK_FUEL_CAP : 40|1@0+ (1,0) [0|1] "" XXX
  SG_ CHARGING_SYSTEM_MALFUNCTION : 38|1@0+ (1,0) [0|1] "" XXX
- SG_ OUTDOOR_TEMP : 63|8@0+ (0.25,-63) [0|255] "cel" XXX
+ SG_ OUTDOOR_TEMP : 63|8@0+ (0.25,0) [0|63.75] "cel" XXX
 
 BO_ 1045 TRACTION: 8 XXX
  SG_ NEW_SIGNAL_2 : 20|1@0+ (1,0) [0|3] "" XXX
@@ -784,6 +784,7 @@ CM_ SG_ 552 GEAR_BOX "0 P, 14 R, 1 though 6 D for speeds, 15 Shift";
 CM_ SG_ 540 HANDS_ON_STEER_WARN "0 no warning, b warning";
 CM_ SG_ 540 DISTANCE_SETTING "Radar distance 0: disabled, 1: 4 bars, 2: 3 bars, 3: 2 bars, 4: 1 bar";
 CM_ SG_ 1143 REAR_CT_ALERT "Rear Cross Traffic Alert";
+CM_ SG_ 1056 OUTDOOR_TEMP "Outside temperature as the cluster shows it. Checked from 9 to 14 C (48-57 F); below 0 C not yet seen";
 VAL_ 552 GEAR 1 "P" 2 "R" 3 "N" 4 "D" ;
 VAL_ 540 RADAR_HAS_LEAD 0 "NO LEAD" 1 "HAS LEAD" ;
 VAL_ 540 RADAR_LEAD_RELATIVE_DISTANCE 0 "NO LEAD" 1 "FARTHEST" 2 "4" 3 "3" 4 "2" 5 "NEAREST" ;
