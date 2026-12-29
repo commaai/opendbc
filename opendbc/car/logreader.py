@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import os
 import bz2
-import capnp
+import fastcapnp as capnp
 import urllib.parse
 import warnings
 from urllib.request import urlopen
