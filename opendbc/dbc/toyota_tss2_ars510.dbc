@@ -103,7 +103,9 @@ BO_ 567 ACC_TARGET_2: 8 XXX
  SG_ TRACKER_A : 34|8@0+ (1,0) [0|255] "" XXX
  SG_ TRACKER_B : 42|8@0+ (1,0) [0|255] "" XXX
  SG_ IN_PATH : 48|1@0+ (1,0) [0|1] "" XXX
+ SG_ FLAGS_1 : 49|1@0+ (1,0) [0|1] "" XXX
  SG_ PRESENT : 50|1@0+ (1,0) [0|1] "" XXX
+ SG_ FLAGS_2 : 59|1@0+ (1,0) [0|1] "" XXX
  SG_ IN_PATH_LEVEL : 62|3@0+ (1,0) [0|7] "" XXX
  SG_ IN_PATH_CANDIDATE : 63|1@0+ (1,0) [0|1] "" XXX
 
