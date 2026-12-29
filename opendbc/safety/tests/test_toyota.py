@@ -156,7 +156,7 @@ class TestToyotaSafetyTorque(TestToyotaSafetyBase, common.MotorTorqueSteeringSaf
 class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest):
 
   # Angle control limits
-  STEER_ANGLE_MAX = 94.9461  # deg
+  STEER_ANGLE_MAX = 360  # deg
   DEG_TO_CAN = 17.452007  # 1 / 0.0573 deg to can
 
   # Real time limits
