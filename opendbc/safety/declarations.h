@@ -228,8 +228,7 @@ typedef safety_config (*safety_hook_init)(uint16_t param);
 typedef void (*rx_hook)(const CANPacket_t *msg);
 typedef bool (*tx_hook)(const CANPacket_t *msg);  // returns true if the message is allowed
 typedef bool (*fwd_hook)(int bus_num, int addr);      // returns true if the message should be blocked from forwarding
-// data holds msg's data and becomes the reply's; returns true to send the reply at once on msg's bus
-typedef bool (*reply_hook)(const CANPacket_t *msg, uint8_t *data);
+typedef bool (*reply_hook)(CANPacket_t *msg);         // edits a copy of a received message, returns true to send it back on the same bus
 
 typedef struct {
   safety_hook_init init;
@@ -245,7 +244,7 @@ typedef struct {
 
 bool safety_rx_hook(const CANPacket_t *msg);
 bool safety_tx_hook(CANPacket_t *msg);
-bool safety_reply_hook(const CANPacket_t *msg, CANPacket_t *reply);
+bool safety_reply_hook(CANPacket_t *msg);
 bool get_longitudinal_allowed(void);
 
 // provided by the platform (firmware timer driver, or the test harness)
