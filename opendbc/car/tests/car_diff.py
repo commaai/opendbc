@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import io
 import os
 import pickle
 import re
@@ -82,6 +83,11 @@ def replay_segment(platform: str, can_msgs: list[Any]) -> tuple[structs.CarParam
   return CP, states, timestamps
 
 
+class RefUnpickler(pickle.Unpickler):
+  def find_class(self, module, name):
+    return super().find_class("fastcapnp.lib.capnp" if module == "capnp.lib.capnp" else module, name)  # older refs are from pycapnp
+
+
 def process_segment(args: tuple) -> Result:
   platform, seg, ref_path, update = args
   try:
@@ -97,7 +103,7 @@ def process_segment(args: tuple) -> Result:
     if not ref_file.exists():
       return (platform, seg, [], [], [], "no ref")
 
-    ref_data = pickle.loads(decompress_stream(ref_file.read_bytes()))
+    ref_data = RefUnpickler(io.BytesIO(decompress_stream(ref_file.read_bytes()))).load()
     cp: dict[str, Any] = ref_data["cp"]
     ref: list[Ref] = ref_data["frames"]
     diffs = []
