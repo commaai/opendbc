@@ -10,7 +10,7 @@ class TestBody(common.SafetyTest):
   SAFETY_MODEL = CarParams.SafetyModel.body
 
   TX_MSGS = [[0x250, 0], [0x251, 0],
-             [0x1, 0], [0x1, 1], [0x1, 2], [0x1, 3]]
+             [0x1, 0]]
   FWD_BUS_LOOKUP = {}
 
   def _motors_data_msg(self, speed_l, speed_r):

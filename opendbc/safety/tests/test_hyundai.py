@@ -84,6 +84,8 @@ class TestHyundaiSafetyAltLimits2(TestHyundaiSafety):
 class TestHyundaiSafetyCameraSCC(TestHyundaiSafety):
   SAFETY_PARAM = HyundaiSafetyFlags.CAMERA_SCC
 
+  TX_MSGS = [[0x340, 0], [0x4F1, 2], [0x485, 0]]
+
   BUTTONS_TX_BUS = 2  # tx on 2, rx on 0
   SCC_BUS = 2  # rx on 2
 
