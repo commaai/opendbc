@@ -192,6 +192,11 @@ BO_ 835 ACC_CONTROL: 8 DSU
  SG_ ACCEL_CMD_ALT : 47|8@0- (0.05,0) [0|0] "m/s^2" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
 
+BO_ 845 AFS1S02: 5 AFS
+ SG_ AHRR : 17|10@0+ (0.0048828125,0) [0|0] "V" Vector__XXX
+ SG_ AHVLD : 39|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AHFAIL : 38|1@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 865 CLUTCH: 8 XXX
  SG_ ACC_FAULTED : 32|1@0+ (1,0) [0|1] "" XXX
  SG_ GAS_PEDAL_ALT : 23|8@0+ (0.005,0) [0|1] "" XXX
@@ -211,6 +216,16 @@ BO_ 898 AIR_CONDITIONER: 8 XXX
  SG_ CLIMATE_SET_POINT : 5|6@0+ (1,0) [5|33] "" XXX
  SG_ AIR_CONDITIONER_STATE : 48|7@1+ (1,0) [0|127] "" XXX
 
+BO_ 913 AFS1S01: 8 AFS
+ SG_ HLLI : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AZB_ADV : 5|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HEDH_AZB : 3|1@0+ (1,0) [0|0] "" FCM
+ SG_ AZB_IND : 13|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AZB_HIND : 11|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AZB_PRE : 10|1@0+ (1,0) [0|0] "" FCM
+ SG_ LED_HLI : 9|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LPECU_PR : 24|1@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 921 PCM_CRUISE_SM: 8 XXX
  SG_ MAIN_ON : 4|1@0+ (1,0) [0|1] "" XXX
  SG_ CRUISE_CONTROL_STATE : 11|4@0+ (1,0) [0|15] "" XXX
@@ -220,6 +235,14 @@ BO_ 921 PCM_CRUISE_SM: 8 XXX
 
 BO_ 944 AIR_CONDITIONER_2: 8 XXX
  SG_ WINDSCREEN_DEFOG : 43|1@0+ (1,0) [0|1] "" XXX
+
+BO_ 945 ABG1S01: 8 CGW
+ SG_ CDT : 22|3@0+ (1,0) [0|0] "" DS1
+ SG_ AB : 19|2@0+ (1,0) [0|0] "" DS1
+ SG_ DBKLAB : 17|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PODT : 27|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PBKLAB : 25|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ EDRTRG : 44|2@0+ (1,0) [0|0] "" DS1
 
 BO_ 951 ESP_CONTROL: 8 ESP
  SG_ TC_DISABLED : 13|1@0+ (1,0) [0|1] "" XXX
@@ -470,13 +493,20 @@ CM_ SG_ 835 LEAD_VEHICLE_STOPPED "Set to 1 when lead is stopped, likely only use
 CM_ SG_ 835 ALLOW_LONG_PRESS "Enable Toyota's factory set speed increment behaviour, available on both metrics cars and imperial unit cars";
 CM_ SG_ 835 PERMIT_BRAKING "Original ACC has this going high when a car in front is detected. In openpilot and before the PERMIT_BRAKING name, this was 'SET_ME_1' and is hardcoded to be high. Unsure if only informational or has an effect though existing usage in openpilot is to always set it to 1. Originally 'PMTBRKG' in the leaked toyota_2017_ref_pt.dbc file and name expansion speculated to be PerMiT BRaKinG.";
 CM_ SG_ 835 ACCEL_CMD_ALT "Copy of main ACCEL_CMD, but across 8 bits instead of 16 bits like ACCEL_CMD. Unsure if only informational or has an effect. Likely informational as existing openpilot sets this to 0 and no loss of functionality observed. Originally 'AT_RAW' in leaked toyota_2017_ref_pt.dbc file.";
+CM_ BO_ 845 "7 bytes on the 2017-18 ES";
+CM_ SG_ 845 AHRR "Looks like a rear height sensor. Goes down as the car speeds up and squats, and up as it brakes";
 CM_ SG_ 865 GAS_PEDAL_ALT "copy of main GAS_PEDAL. Both use 8 bits. Might indicate that this message is for pedals.";
 CM_ SG_ 865 CLUTCH_RELEASED "boolean of clutch for 6MT.";
 CM_ SG_ 865 ACCEL_NET "net positive acceleration (gas) applied by the system if on flat ground, may not include creeping force";
 CM_ SG_ 865 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement. Also describes a lockout when the ACC_CONTROL->ACC_MALFUNCTION bit is set.";
 CM_ SG_ 898 AIR_CONDITIONER_STATE "very difficult to parse with some air register motors operating without user-inputs";
+CM_ BO_ 913 "2 bytes on the 2017-18 ES";
+CM_ SG_ 913 HLLI "1 for a few seconds when the car starts, only seen on cars that send AFS1S02 so far";
+CM_ SG_ 913 LED_HLI "3 for a few seconds when some cars start";
 CM_ SG_ 921 UI_SET_SPEED "set speed shown in the vehicle's UI with the vehicle's unit";
 CM_ SG_ 921 TEMP_ACC_FAULTED "1 when the UI is displaying or playing fault-related alerts or sounds. Also 1 when pressing main on.";
+CM_ SG_ 945 AB "3 for a few seconds when the car starts, then 0. Stayed at 3 for a whole minute on one 2021-22 Prius";
+CM_ SG_ 945 DBKLAB "1 when the driver's seatbelt is unlatched. 2 for up to about a second when the car starts, and the whole time on some cars";
 CM_ SG_ 951 BRAKE_LIGHTS_ACC "brake lights when ACC commands decel";
 CM_ SG_ 956 GEAR "on 6MT, only R shows.";
 CM_ SG_ 1009 UI_SET_SPEED "units seem to be whatever the car is set to";
