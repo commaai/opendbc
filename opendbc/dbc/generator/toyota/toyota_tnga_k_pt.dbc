@@ -2,9 +2,24 @@ CM_ "IMPORT _toyota_2017.dbc";
 CM_ "IMPORT _toyota_adas_standard.dbc";
 
 BO_ 550 BRAKE_MODULE: 8 XXX
+ SG_ VSCF01FG : 7|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AHCURQ : 4|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PMCF : 3|1@0+ (1,0) [0|0] "" DS1
+ SG_ PMCS : 2|1@0+ (1,0) [0|0] "" DS1
+ SG_ PMC : 1|10@0+ (0.02,0) [0|0] "Mpa" DS1
  SG_ BRAKE_PRESSURE : 0|9@0+ (1,0) [0|511] "" XXX
+ SG_ ECOEN : 23|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CCS : 22|1@0+ (1,0) [0|0] "" DS1
+ SG_ FBA : 21|1@0+ (1,0) [0|0] "" DS1
+ SG_ TRBRKSYS : 20|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ BRAKE_POSITION : 16|9@0+ (1,0) [0|511] "" XXX
+ SG_ TS : 38|1@0+ (1,0) [0|0] "" KSS,SCS
  SG_ BRAKE_PRESSED : 37|1@0+ (1,0) [0|1] "" XXX
+ SG_ VSCACT : 36|1@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ BAEX : 35|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TEM : 34|3@0+ (1,0) [0|0] "" SCS
+ SG_ FSTP : 60|1@0+ (1,0) [0|0] "" DS1
+ SG_ ABSACT : 59|1@0+ (1,0) [0|0] "" DS1,FCM,MAV
 
 BO_ 610 EPS_STATUS: 5 EPS
  SG_ IPAS_STATE : 3|4@0+ (1,0) [0|15] "" XXX
@@ -12,6 +27,7 @@ BO_ 610 EPS_STATUS: 5 EPS
  SG_ TYPE : 24|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 39|8@0+ (1,0) [0|255] "" XXX
 
+CM_ SG_ 550 PMC "Pressure from the brake pedal, not from ACC braking";
 CM_ SG_ 550 BRAKE_PRESSURE "seems prop to pedal force";
 CM_ SG_ 550 BRAKE_POSITION "seems proportional to pedal displacement, unclear the max value of 0x1c8";
 CM_ SG_ 610 TYPE "seems 1 on Corolla, 0 on all others";
