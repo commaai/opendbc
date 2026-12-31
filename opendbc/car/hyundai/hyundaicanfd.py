@@ -124,6 +124,37 @@ def create_lfahda_cluster(packer, CAN, enabled):
   return packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values)
 
 
+def create_ccnc_mdps(packer, CAN, mdps):
+  # The camera faults ("Check driver assistance system") when the MDPS reports its torque interface active
+  # for a controller other than the camera, so it gets the MDPS status with that interface idle
+  values = {k: v for k, v in mdps.items() if k != "COUNTER"}
+  values.update({
+    "MDPS_LkaToiActvSta": 0,
+    "MDPS_LkaToiUnblSta": 1,
+  })
+  return packer.make_can_msg("MDPS", CAN.CAM, values)
+
+
+def create_ccnc_hud(packer, CAN, msg_161, msg_162, lat_active):
+  # The camera's cluster HUD, with the lane keeping icons and lane lines following openpilot.
+  # Both messages keep the camera's COUNTER: with counters of our own the camera reports a fault
+  # 0.5 s after openpilot takes over, and the MDPS and ESC then fault until the car is restarted
+  values = dict(msg_161)
+  values.update({
+    "LKA_ICON": 4 if lat_active else 3,
+    "LFA_ICON": 2 if lat_active else 0,
+    "LANELINE_LEFT": 6 if lat_active else 0,
+    "LANELINE_RIGHT": 6 if lat_active else 0,
+    "CENTERLINE": 1 if lat_active else 0,
+    "LCA_LEFT_ICON": 2 if lat_active else 0,
+    "LCA_RIGHT_ICON": 2 if lat_active else 0,
+  })
+  return [
+    packer.make_can_msg("CCNC_0x161", CAN.ECAN, values),
+    packer.make_can_msg("CCNC_0x162", CAN.ECAN, msg_162),
+  ]
+
+
 def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control):
   jerk = 5
   jn = jerk / 50

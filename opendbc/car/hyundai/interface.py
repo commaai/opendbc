@@ -60,6 +60,10 @@ class CarInterface(CarInterfaceBase):
           ret.flags |= HyundaiFlags.CANFD_ALT_BUTTONS.value
         if not ret.flags & HyundaiFlags.CANFD_RADAR_SCC:
           ret.flags |= HyundaiFlags.CANFD_CAMERA_SCC.value
+        if candidate == CAR.KIA_CARNIVAL_2025:
+          ret.flags |= HyundaiFlags.CCNC.value
+          # TODO: openpilot longitudinal, the cruise HUD in the ccNC messages has to follow openpilot
+          ret.alphaLongitudinalAvailable = False
 
       # Some LKA steering cars have alternative messages for gear checks
       # ICE cars do not have 0x130; GEARS message on 0x40 or 0x70 instead
@@ -82,6 +86,8 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
       if ret.flags & HyundaiFlags.CANFD_CAMERA_SCC:
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+      if ret.flags & HyundaiFlags.CCNC:
+        ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_CCNC.value
 
     else:
       # Shared configuration for non CAN-FD cars
@@ -150,6 +156,11 @@ class CarInterface(CarInterfaceBase):
     # Dashcam cars are missing a test route, or otherwise need validation
     # TODO: Optima Hybrid 2017 uses a different SCC12 checksum
     if candidate in (CAR.KIA_OPTIMA_H,):
+      ret.dashcamOnly = True
+
+    # TODO: the 2025 Carnival with HDA II (LKA steering) only has the alt buttons message, which LKA steering
+    # doesn't support yet, see https://github.com/commaai/opendbc/pull/3377
+    if candidate == CAR.KIA_CARNIVAL_2025 and ret.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
       ret.dashcamOnly = True
 
     return ret
