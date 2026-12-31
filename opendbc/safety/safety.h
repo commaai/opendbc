@@ -427,6 +427,27 @@ int safety_fwd_hook(int bus_num, int addr) {
   return destination_bus;
 }
 
+static bool reply_hook_copy(CANPacket_t *msg) {
+  const reply_hook reply = safety_setup.current_hooks->reply;
+  return !safety.relay_malfunction && (reply != NULL) && reply(msg);
+}
+
+// Call after safety_rx_hook with a copy of the received message. Returns true if msg, now the reply, should be sent
+bool safety_reply_hook(CANPacket_t *msg) {
+  CANPacket_t msg_b = *msg;
+  safety_ts = microsecond_timer_get();
+  current_copy = &safety_b;
+  const bool reply_b = reply_hook_copy(&msg_b);
+  current_copy = &safety_a;
+  const bool reply = reply_hook_copy(msg);
+
+  bool same = reply == reply_b;
+  for (uint32_t i = 0U; i < GET_LEN(msg); i++) {
+    same = same && (msg->data[i] == msg_b.data[i]);
+  }
+  return safety_redundancy_check(same) && reply;
+}
+
 // 1Hz safety function called by main
 void safety_tick(void) {
   safety_ts = microsecond_timer_get();

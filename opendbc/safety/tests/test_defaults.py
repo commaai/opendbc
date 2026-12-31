@@ -102,6 +102,29 @@ class TestSafetyRedundancy(common.SafetyTestBase):
     self.assertEqual(self.safety.safety_fwd_hook(0, 0x123), 2)
     self._assert_fault()
 
+  def test_reply_mismatch(self):
+    self.assertFalse(self.safety.safety_reply_hook(common.make_msg(0, 0x123, 8)))  # no reply hook in this mode
+    calls = []
+
+    @ffi.callback("bool(CANPacket_t *)")
+    def reply(msg):
+      calls.append(msg)
+      msg.data[7] = len(calls) if self.data_differs else 0
+      return len(calls) == 1 or not self.decision_differs
+
+    hooks = ffi.new("safety_hooks *", self.safety.safety_a.setup.current_hooks[0])
+    hooks.reply = reply
+    self.safety.safety_a.setup.current_hooks = self.safety.safety_b.setup.current_hooks = hooks
+    for self.data_differs, self.decision_differs in ((False, False), (True, False), (False, True)):
+      calls.clear()
+      same = not self.data_differs and not self.decision_differs
+      self.assertEqual(same, self.safety.safety_reply_hook(common.make_msg(0, 0x123, 8)))
+      if not same:
+        self._assert_fault()
+    self.safety.set_relay_malfunction(True)
+    self.assertFalse(self.safety.safety_reply_hook(common.make_msg(0, 0x123, 8)))
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, 0)
+
   def test_state_mismatch(self):
     # the tick rewrites safety_rx_checks_invalid in both copies, and a nonzero rx_checks_len makes it read the NULL rx_checks
     rewritten = ffi.offsetof("SafetyCopy", "state") + ffi.offsetof("SafetyState", "safety_rx_checks_invalid")
