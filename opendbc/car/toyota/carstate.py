@@ -81,7 +81,16 @@ class CarState(CarStateBase):
 
     wheel_speeds = [cp.vl["WHEEL_SPEEDS"][f"WHEEL_SPEED_{whl}"] for whl in ("FL", "FR", "RL", "RR")]
     self.parse_wheel_speeds(ret, *wheel_speeds)
-    ret.vEgoCluster = ret.vEgo * 1.015  # minimum of all the cars
+
+    # the meter sends its calibration every 5 to 10 seconds, use the 1.015 estimate until then
+    if cp.ts_nanos["MET1S11"]["TOLER_A"] != 0:
+      # the meter's input speed
+      meter_speed = cp.vl["SPEED_2" if self.CP.flags & ToyotaFlags.SECOC.value else "SPEED"]["SPEED"]
+
+      # the speedometer steps up 1.1 mph past its number and down 0.5 under it, so shift the hysteresis down by its gap
+      ret.vEgoCluster = (meter_speed * cp.vl["MET1S11"]["TOLER_A"] + cp.vl["MET1S11"]["TOLER_B"]) * CV.KPH_TO_MS - self.cluster_speed_hyst_gap
+    else:
+      ret.vEgoCluster = ret.vEgo * 1.015  # minimum of all the cars
 
     # moving if any wheel turns, either way, like the safety
     ret.standstill = all(abs(speed) < 1e-3 for speed in wheel_speeds)
@@ -202,6 +211,8 @@ class CarState(CarStateBase):
   def get_can_parsers(CP):
     pt_messages = [
       ("BLINKERS_STATE", float('nan')),
+      ("MET1S11", float('nan')),
+      ("SPEED_2" if CP.flags & ToyotaFlags.SECOC.value else "SPEED", float('nan')),
     ]
 
     return {
