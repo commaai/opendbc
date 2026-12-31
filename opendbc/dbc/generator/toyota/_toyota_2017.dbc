@@ -211,12 +211,113 @@ BO_ 898 AIR_CONDITIONER: 8 XXX
  SG_ CLIMATE_SET_POINT : 5|6@0+ (1,0) [5|33] "" XXX
  SG_ AIR_CONDITIONER_STATE : 48|7@1+ (1,0) [0|127] "" XXX
 
+BO_ 900 AVN1S01: 6 CGW
+ SG_ RDC : 7|4@0+ (1,0) [0|0] "" SCS
+ SG_ CONFID01 : 3|2@0+ (1,0) [0|0] "" SCS
+ SG_ CONF : 1|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LYT : 15|4@0+ (1,0) [0|0] "" SCS
+ SG_ DRVW : 9|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MWMP : 8|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ GRAD : 23|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HARSHID : 19|4@0+ (1,0) [0|0] "" SCS
+ SG_ BRANCH : 27|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HARSH : 35|2@0+ (1,0) [0|0] "" SCS
+ SG_ TOLLGATE : 33|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TUNL : 32|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LEAVEOUT : 47|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MRGLANE : 46|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LVLANE : 45|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 902 AVN1S03: 6 CGW
+ SG_ ANS : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CRS1 : 15|1@0+ (1,0) [0|0] "" SCS
+ SG_ RQAC : 14|7@0+ (0.02,0) [0|0] "G" Vector__XXX
+ SG_ GUID : 23|1@0+ (1,0) [0|0] "" SCS
+ SG_ GYRO : 22|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ NCRN : 21|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CRN6 : 20|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CRN5 : 19|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CRN3 : 18|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CRN2 : 17|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CRN1 : 16|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CONFID03 : 31|2@0+ (1,0) [0|0] "" SCS
+ SG_ CURV : 29|2@0+ (1,0) [0|0] "" SCS
+ SG_ CVST : 27|1@0+ (1,0) [0|0] "" SCS
+ SG_ NAVI_STR : 26|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MIND : 25|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ONOFF : 24|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HWPB : 39|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RAD : 38|7@0+ (5,0) [0|0] "m" SCS
+ SG_ AFS_SW : 41|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AVS_SW : 40|1@0+ (1,0) [0|0] "" SCS
+
+BO_ 905 AVN1S08: 8 CGW
+ SG_ VVSW : 7|3@0+ (1,0) [0|0] "" CSR
+ SG_ BZV : 4|3@0+ (1,0) [0|0] "" CSR
+ SG_ DFS : 1|2@0+ (1,0) [0|0] "" CSR
+ SG_ BZ_M_SW : 15|1@0+ (1,0) [0|0] "" CSR
+ SG_ VOL_SW : 14|1@0+ (1,0) [0|0] "" CSR
+ SG_ BM : 13|1@0+ (1,0) [0|0] "" CSR
+ SG_ DOFR : 12|1@0+ (1,0) [0|0] "" CSR
+ SG_ RDSW : 11|1@0+ (1,0) [0|0] "" CSR
+ SG_ FDSW : 10|1@0+ (1,0) [0|0] "" CSR
+ SG_ RBSW : 9|1@0+ (1,0) [0|0] "" CSR
+ SG_ FBSW : 8|1@0+ (1,0) [0|0] "" CSR
+ SG_ NVDP_OK : 23|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DEVICE : 22|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DISPSIZE : 31|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HPTCSW_L : 30|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HPTCSW_R : 29|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HPTCSW_E : 28|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ D_MODE : 27|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ VARBGM : 26|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ WBGM : 24|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ X_LL : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ Y_LL : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ X_RH : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ Y_RH : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 911 AVN1S07: 8 CGW
+ SG_ TOFC_RST : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ SL_CSTM : 3|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ SL_RMDG : 2|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ST_RTCOM : 1|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AVN07VLD : 0|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ST_UCST : 15|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RSCOM51 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RSCOM52 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RSCOM53 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RSCOM54 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RSCOM55 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RSCOM56 : 63|8@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 921 PCM_CRUISE_SM: 8 XXX
  SG_ MAIN_ON : 4|1@0+ (1,0) [0|1] "" XXX
  SG_ CRUISE_CONTROL_STATE : 11|4@0+ (1,0) [0|15] "" XXX
  SG_ DISTANCE_LINES : 14|2@0+ (1,0) [0|3] "" XXX
  SG_ TEMP_ACC_FAULTED : 15|1@0+ (1,0) [0|1] "" XXX
  SG_ UI_SET_SPEED : 31|8@0+ (1,0) [0|255] "" XXX
+
+BO_ 933 AVN1S13: 8 CGW
+ SG_ HUD_DISP : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRVSIDE : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DT_GP : 5|6@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DT_UNIT : 15|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DIR_TURN : 12|5@0+ (11.25,0) [0|0] "degree" Vector__XXX
+ SG_ ROTARY : 23|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ROAD_TP1 : 22|15@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ROAD_TP2 : 39|16@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ N_H_UP : 55|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ COMPASS : 54|6@0+ (11.25,0) [0|0] "degree" Vector__XXX
+ SG_ DIR : 63|6@0+ (11.25,0) [0|0] "degree" Vector__XXX
+
+BO_ 936 AVN1S16: 5 CGW
+ SG_ NDADVSRY : 7|5@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ NDCAUTON : 15|5@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ NDSSLCT : 23|5@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ NDCNFDID : 18|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ NDINDST : 25|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AVN16SUM : 39|8@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 944 AIR_CONDITIONER_2: 8 XXX
  SG_ WINDSCREEN_DEFOG : 43|1@0+ (1,0) [0|1] "" XXX
@@ -236,6 +337,46 @@ BO_ 956 GEAR_PACKET: 8 XXX
  SG_ ECON_ON : 40|1@0+ (1,0) [0|1] "" XXX
  SG_ B_GEAR_ENGAGED : 41|1@0+ (1,0) [0|1] "" XXX
  SG_ DRIVE_ENGAGED : 47|1@0+ (1,0) [0|1] "" XXX
+
+BO_ 998 AVN1S11: 5 CGW
+ SG_ SENSPFM : 7|3@0+ (1,0) [0|0] "" SCS
+ SG_ SENSFAIL : 4|3@0+ (1,0) [0|0] "" SCS
+ SG_ CONFID11 : 1|2@0+ (1,0) [0|0] "" SCS
+ SG_ CONFMMC : 15|8@0+ (1,0) [0|0] "" SCS
+ SG_ DISTERR : 23|8@0+ (1,0) [0|0] "" SCS
+ SG_ CONFLANE : 31|8@0+ (1,0) [0|0] "" SCS
+ SG_ CONFDIR : 39|8@0+ (1,0) [0|0] "" SCS
+
+BO_ 999 AVN1S17: 7 CGW
+ SG_ AVN17VLD : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANEID17 : 6|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRVLANE : 3|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DRV_SIDE : 12|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE_NS : 11|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE1FLG : 23|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE2FLG : 19|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE1DIR : 31|16@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE2DIR : 47|16@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1000 AVN1S18: 8 CGW
+ SG_ AVN18VLD : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANEID18 : 6|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE3FLG : 3|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE4FLG : 15|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE5FLG : 11|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE3DIR : 23|16@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE4DIR : 39|16@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE5DIR : 55|16@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1001 AVN1S19: 8 CGW
+ SG_ AVN19VLD : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANEID19 : 6|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE6FLG : 3|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE7FLG : 15|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE8FLG : 11|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE6DIR : 23|16@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE7DIR : 39|16@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LANE8DIR : 55|16@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 1005 REVERSE_CAMERA_STATE: 2 BGM
  SG_ REVERSE_CAMERA_GUIDELINES : 9|2@0+ (1,0) [1|3] "" XXX
@@ -316,6 +457,41 @@ BO_ 1056 VSC1S08: 8 CGW
  SG_ YRZS : 49|1@0+ (1,0) [0|0] "" DS1,FCM,MAV
  SG_ YRZKS : 48|1@0+ (1,0) [0|0] "" DS1,FCM,MAV
  SG_ VSC08SUM : 63|8@0+ (1,0) [0|0] "" DS1,FCM,MAV
+
+BO_ 1076 AVN1S20: 8 CGW
+ SG_ A_LNG_ST : 7|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LANG : 5|6@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGDB1 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGDB2 : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGDB3 : 31|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGDB4 : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGDB5 : 47|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGDB6 : 55|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGDB7 : 63|7@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_LNGCHG : 56|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1077 AVN1S21: 8 CGW
+ SG_ A_OPEN_S : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ OPENCHG : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CAPSW_S : 5|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_CLR_S : 3|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DISP_BRT : 15|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ DISP_CNT : 23|8@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MM_CLOCK : 31|11@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CLK_OFST : 36|4@0- (5,0) [0|0] "min" Vector__XXX
+ SG_ DST : 32|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CLK_TYP : 47|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_UNTTMP : 45|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_UNTSP : 43|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_UNTDST : 41|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_UNTCSP : 55|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_CLRCHG : 52|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_TMPCHG : 51|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_SPCHG : 50|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_DSTCHG : 49|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_CSPCHG : 48|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ A_SPLM : 63|6@0+ (5,0) [0|0] "" Vector__XXX
+ SG_ A_UTSPLM : 57|2@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 1083 AUTOPARK_STATUS: 8 IPAS
  SG_ STATE : 7|4@0+ (1,0) [0|15] "" XXX
@@ -475,8 +651,11 @@ CM_ SG_ 865 CLUTCH_RELEASED "boolean of clutch for 6MT.";
 CM_ SG_ 865 ACCEL_NET "net positive acceleration (gas) applied by the system if on flat ground, may not include creeping force";
 CM_ SG_ 865 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement. Also describes a lockout when the ACC_CONTROL->ACC_MALFUNCTION bit is set.";
 CM_ SG_ 898 AIR_CONDITIONER_STATE "very difficult to parse with some air register motors operating without user-inputs";
+CM_ BO_ 911 "Sent as 1 byte on the 2016-18 Avalons seen";
 CM_ SG_ 921 UI_SET_SPEED "set speed shown in the vehicle's UI with the vehicle's unit";
 CM_ SG_ 921 TEMP_ACC_FAULTED "1 when the UI is displaying or playing fault-related alerts or sounds. Also 1 when pressing main on.";
+CM_ BO_ 933 "Sent as 6 bytes on the one 2016-18 Avalon seen sending it, without N_H_UP, COMPASS, and DIR";
+CM_ SG_ 933 COMPASS "Heading, going up when the car turns right. Which way 0 points isn't confirmed. 708.75 when there is none, and stays 0 on some Lexus cars";
 CM_ SG_ 951 BRAKE_LIGHTS_ACC "brake lights when ACC commands decel";
 CM_ SG_ 956 GEAR "on 6MT, only R shows.";
 CM_ SG_ 1009 UI_SET_SPEED "units seem to be whatever the car is set to";
@@ -502,6 +681,10 @@ CM_ SG_ 1042 LANE_SWAY_FLD "Unknown signal for Lane Sway Warning System, set to 
 CM_ SG_ 1042 LANE_SWAY_BUZZER "Similar to TWO_BEEPS";
 CM_ SG_ 1042 SET_ME_X01 "empty bit on leaked dbc, always set to 1 during normal operations";
 CM_ SG_ 1042 SET_ME_X02 "empty bit on leaked dbc, always set to 2 during normal operations";
+CM_ SG_ 1076 A_LNGDB1 "Looks like the start of a list of languages, one bit each, that runs on into the other A_LNGDB signals. A_LANG is the bit's place, with 0 as the top bit here";
+CM_ SG_ 1077 A_UNTCSP "Fuel economy unit, with the same values as BODY_CONTROL_STATE_2->UNITS. 7 while the screen starts, and always on the Mirais seen so far";
+CM_ SG_ 1077 A_SPLM "Speed limit of the road, 0 when there is none. Only seen on the 2016-19 Lexus RX so far, in mph";
+CM_ SG_ 1077 A_UTSPLM "Unit of A_SPLM: 1 for mph. 3 or 0 when there is no limit";
 CM_ SG_ 1083 STATE "when the dashboard button is pressed, the value changes from zero to non-zero";
 CM_ SG_ 1161 SPDVAL1 "Numbers 0-199 is displayed, 200-254 displays circle without number and 255 is for no limit.";
 CM_ SG_ 1161 SYNCID1 "counter from 1 to f at 1 Hz";
