@@ -45,6 +45,11 @@ BO_ 37 STEER_ANGLE_SENSOR: 8 XXX
  SG_ STEER_FRACTION : 39|4@0- (0.1,0) [-0.7|0.7] "deg" XXX
  SG_ STEER_RATE : 35|12@0- (1,0) [-2000|2000] "deg/s" XXX
 
+BO_ 114 ENG1F43: 5 CGW
+ SG_ FAVLMCHL : 7|16@0- (2,0) [0|0] "N" Vector__XXX
+ SG_ FAVLMONL : 23|16@0- (2,0) [0|0] "N" Vector__XXX
+ SG_ ENGF43SM : 39|8@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 119 ENG2F41: 6 CGW
  SG_ FDRV : 7|16@0- (2,0) [0|0] "N" Vector__XXX
  SG_ FDRVREAL : 23|13@0- (10,0) [0|0] "N" Vector__XXX
@@ -79,6 +84,12 @@ BO_ 180 SPEED: 8 XXX
  SG_ SPEED : 47|16@0+ (0.01,0) [0|250] "km/h" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
 
+BO_ 238 ENG2F01: 4 CGW
+ SG_ STOFOK : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ GROWIND : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_TMP3 : 15|8@0+ (0.5,0) [0|0] "" Vector__XXX
+ SG_ IMMINJST : 23|16@0+ (1,0) [0|0] "" Vector__XXX
+
 BO_ 295 GEAR_PACKET_HYBRID: 8 XXX
  SG_ FDRVREAL : 26|11@0- (25,0) [-25600|25575] "N" XXX
  SG_ UNKNOWN : 55|8@0+ (1,0) [0|255] "" XXX
@@ -87,6 +98,16 @@ BO_ 295 GEAR_PACKET_HYBRID: 8 XXX
 
 BO_ 353 DSU_SPEED: 7 XXX
  SG_ FORWARD_SPEED : 15|16@0- (0.00390625,-30) [0|255] "km/h" XXX
+
+BO_ 355 ECO1S01: 5 CGW
+ SG_ ECOSTAON : 19|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ECOMODE : 18|3@0+ (1,0) [0|0] "" KSS,SCS
+ SG_ FCREQ : 31|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ SSVMREQ : 27|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ E2MRXMK : 26|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BPHLDRQ : 36|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BPHLDRQ2 : 35|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ECOEGSTP : 33|1@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 426 VSC1F02: 6 CGW
  SG_ VXFRF : 7|1@0+ (1,0) [0|0] "" AFS,BSR,FCM,MAV
@@ -105,14 +126,35 @@ BO_ 426 VSC1F02: 6 CGW
 
 BO_ 452 ENGINE_RPM: 8 CGW
  SG_ RPM : 7|16@0- (0.78125,0) [0|0] "rpm" SCS
+ SG_ THA1 : 23|8@0+ (2.5,-40) [0|0] "" Vector__XXX
+ SG_ THWX : 31|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ EGF : 30|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ T2ERXF : 29|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ T2ERXMK : 28|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ ENGINE_RUNNING : 27|1@0+ (1,0) [0|1] "" XXX
+ SG_ B2ERXMK : 26|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PDLF : 24|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ENTCAL2 : 39|8@0+ (12.5,0) [0|0] "rpm" Vector__XXX
+ SG_ EGFB : 46|1@0+ (1,0) [0|0] "" DS1,FCM
+ SG_ PTFB : 45|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MILREQ : 43|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_ECOL : 55|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_IECOCR : 53|6@0+ (2,0) [0|0] "" Vector__XXX
+ SG_ ENGF07SM : 63|8@0+ (1,0) [0|0] "" AFS,DS1,FCM
 
 BO_ 467 PCM_CRUISE_2: 8 XXX
+ SG_ LCCW2 : 4|1@0+ (1,0) [0|0] "" DS1,FCM
  SG_ BRAKE_PRESSED : 3|1@0+ (1,0) [0|1] "" XXX
+ SG_ LCCHK : 2|3@0+ (1,0) [0|0] "" DS1
  SG_ PCM_FOLLOW_DISTANCE : 12|2@0+ (1,0) [0|3] "" XXX
  SG_ LOW_SPEED_LOCKOUT : 14|2@0+ (1,0) [0|3] "" XXX
  SG_ MAIN_ON : 15|1@0+ (1,0) [0|1] "" XXX
+ SG_ STPSWF2 : 10|1@0+ (1,0) [0|0] "" DS1
+ SG_ CCSF : 9|1@0+ (1,0) [0|0] "" DS1
+ SG_ CCSNG : 8|1@0+ (1,0) [0|0] "" DS1
  SG_ SET_SPEED : 23|8@0+ (1,0) [0|255] "km/h" XXX
+ SG_ VM : 23|16@0+ (0.00390625,0) [0|0] "km/h" DS1
+ SG_ INTG : 39|8@0- (0.04,0) [0|0] "m/s^2" DS1
  SG_ ACC_FAULTED : 47|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
 
@@ -144,6 +186,21 @@ BO_ 614 STEERING_IPAS: 8 IPAS
  SG_ SET_ME_X40 : 47|8@0+ (1,0) [0|255] "" XXX
  SG_ SET_ME_X00_1 : 55|8@0+ (1,0) [0|255] "" XXX
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" XXX
+
+BO_ 725 ECT1S10: 2 CGW
+ SG_ VTORATIO : 7|16@0+ (0.0009765625,0) [0|0] "" Vector__XXX
+
+BO_ 737 FWM1S01: 2 CGW
+ SG_ ACTHLF : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MOT4WD : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CCANCEL : 5|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AI4WD : 4|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LOW4 : 3|1@0+ (1,0) [0|0] "" MAV,SCS
+ SG_ DLOCK : 2|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RDLOCK : 1|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ HLN : 0|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ F_SP4WD : 15|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ RQ_SP4WD : 14|7@0+ (1,73) [0|0] "km/h" Vector__XXX
 
 BO_ 742 LEAD_INFO: 8 DSU
  SG_ CHECKSUM : 63|8@0+ (1,0) [0|255] "" HCU
@@ -212,11 +269,41 @@ BO_ 898 AIR_CONDITIONER: 8 XXX
  SG_ AIR_CONDITIONER_STATE : 48|7@1+ (1,0) [0|127] "" XXX
 
 BO_ 921 PCM_CRUISE_SM: 8 XXX
+ SG_ B_LLSP2 : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TLSTBZ : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ B_ASLBZ2 : 5|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ MAIN_ON : 4|1@0+ (1,0) [0|1] "" XXX
+ SG_ ACASID1 : 3|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ACASID2 : 15|8@0+ (1,0) [0|0] "" Vector__XXX
  SG_ CRUISE_CONTROL_STATE : 11|4@0+ (1,0) [0|15] "" XXX
  SG_ DISTANCE_LINES : 14|2@0+ (1,0) [0|3] "" XXX
  SG_ TEMP_ACC_FAULTED : 15|1@0+ (1,0) [0|1] "" XXX
  SG_ UI_SET_SPEED : 31|8@0+ (1,0) [0|255] "" XXX
+ SG_ B_ASLSP2 : 39|8@0+ (1,0) [0|0] "km/h Emph" Vector__XXX
+ SG_ CACCTRN : 47|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CACCINF : 46|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CACCFR2 : 45|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CACCFR1 : 44|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CACCFLD : 43|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CACCCM3 : 42|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CACCCM2 : 41|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ CACCCM1 : 40|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 922 ECO1S90: 8 CGW
+ SG_ ECOBZR : 23|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ECOLMP : 21|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TESTECO : 30|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ OPLMPMSK : 29|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ MSTART : 28|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ECOMODE3 : 27|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ INFSSCOP : 39|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ INFSSSTL : 36|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ ECLMP : 34|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ AUTOSTA : 47|1@0+ (1,0) [0|0] "" SCS
+ SG_ INFSSFAL : 46|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ INFSSINH : 45|6@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ SSACMODE : 52|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ INFSSADV : 50|3@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 944 AIR_CONDITIONER_2: 8 XXX
  SG_ WINDSCREEN_DEFOG : 43|1@0+ (1,0) [0|1] "" XXX
@@ -236,6 +323,13 @@ BO_ 956 GEAR_PACKET: 8 XXX
  SG_ ECON_ON : 40|1@0+ (1,0) [0|1] "" XXX
  SG_ B_GEAR_ENGAGED : 41|1@0+ (1,0) [0|1] "" XXX
  SG_ DRIVE_ENGAGED : 47|1@0+ (1,0) [0|1] "" XXX
+
+BO_ 961 ENG1S23: 3 CGW
+ SG_ EKLSM : 7|8@0+ (0.625,0) [0|0] "%" Vector__XXX
+ SG_ GATHW : 15|16@0- (0.625,0) [0|0] "" Vector__XXX
+
+BO_ 979 ENG1S28: 2 CGW
+ SG_ B_FC : 7|16@0+ (0.0005,0) [0|0] "ml" Vector__XXX
 
 BO_ 1005 REVERSE_CAMERA_STATE: 2 BGM
  SG_ REVERSE_CAMERA_GUIDELINES : 9|2@0+ (1,0) [1|3] "" XXX
@@ -384,6 +478,8 @@ BO_ 1409 VIN_PART_2: 8 CGW
 
 BO_ 1410 VIN_PART_3: 8 CGW
  SG_ VIN_17 : 7|8@0+ (1,0) [0|0] "" XXX
+ SG_ VC : 52|5@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TES : 63|8@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 1552 BODY_CONTROL_STATE_2: 8 XXX
  SG_ UI_SPEED : 23|8@0+ (1,0) [0|255] "" XXX
@@ -449,17 +545,27 @@ CM_ SG_ 36 YAW_RATE "verify";
 CM_ SG_ 36 ACCEL_X "x-axis accel";
 CM_ SG_ 37 STEER_FRACTION "1/15th of the signal STEER_ANGLE, which is 1.5 deg; note that 0x8 is never set";
 CM_ SG_ 37 STEER_RATE "factor is tbd";
+CM_ SG_ 114 FAVLMCHL "Equal to FAVLMONL in first gear, and never above it";
+CM_ SG_ 114 FAVLMONL "Same as PCM_CRUISE->NEUTRAL_FORCE, and also sent on cars where that stays 0, such as the 2017-19 Lexus IS";
 CM_ SG_ 119 FDRVREAL "ICE only: force applied by wheels from the engine. includes creeping force, regen, and engine braking";
 CM_ SG_ 166 BRAKE_FORCE "hybrid only: force applied by friction brakes from user or ACC command";
+CM_ BO_ 238 "Only sent until just after the engine starts";
+CM_ SG_ 238 B_TMP3 "Engine coolant temperature";
 CM_ SG_ 295 FDRVREAL "hybrid only: force applied by wheels from the engine and/or electric motors. includes creeping force, regen, and engine braking";
+CM_ SG_ 452 THA1 "Engine intake air temperature. -40 on cars that don't report it";
+CM_ SG_ 452 ENTCAL2 "Target idle speed. 0 on cars that don't report it";
+CM_ SG_ 452 B_IECOCR "Like an eco gauge while B_ECOL is 2 or 3: rises with engine torque up to 120, and B_ECOL goes from 3 to 2 above 100. 124 and 126 aren't readings";
 CM_ SG_ 467 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement";
 CM_ SG_ 467 SET_SPEED "43 km/h are shown as 28 mph, so conversion isn't perfect";
 CM_ SG_ 467 LOW_SPEED_LOCKOUT "in low speed lockout, system would always disengage below 28mph";
+CM_ SG_ 467 VM "Set speed with its fraction. SET_SPEED is the top byte";
+CM_ SG_ 467 INTG "Acceleration while cruise is off, but not while it's on";
 CM_ SG_ 560 BRAKE_PRESSED "another brake pressed?";
 CM_ SG_ 581 GAS_PEDAL "it seems slightly filtered";
 CM_ SG_ 608 STEER_TORQUE_DRIVER "driver torque";
 CM_ SG_ 608 STEER_OVERRIDE "set when driver torque exceeds a certain value";
 CM_ SG_ 614 ANGLE "set to measured angle when ipas control isn't active";
+CM_ SG_ 725 VTORATIO "Total gear ratio, about engine speed over wheel speed with the torque converter locked. Stays 0 on one Lexus RC seen";
 CM_ SG_ 835 ACC_TYPE "if 2, car is likely to have a permanent low speed lockout. 1 is ok";
 CM_ SG_ 835 RADAR_DIRTY "Display Clean Radar Sensor message on HUD";
 CM_ SG_ 835 ACC_MALFUNCTION "display ACC fault on dash if set to 1";
@@ -479,6 +585,8 @@ CM_ SG_ 921 UI_SET_SPEED "set speed shown in the vehicle's UI with the vehicle's
 CM_ SG_ 921 TEMP_ACC_FAULTED "1 when the UI is displaying or playing fault-related alerts or sounds. Also 1 when pressing main on.";
 CM_ SG_ 951 BRAKE_LIGHTS_ACC "brake lights when ACC commands decel";
 CM_ SG_ 956 GEAR "on 6MT, only R shows.";
+CM_ SG_ 961 EKLSM "Engine load, only seen on the Lexus GS F so far";
+CM_ SG_ 979 B_FC "Fuel used since the last message, about 0.5 s";
 CM_ SG_ 1009 UI_SET_SPEED "units seem to be whatever the car is set to";
 CM_ SG_ 1041 PCS_INDICATOR "Pre-Collision System Indicator";
 CM_ SG_ 1041 PCS_SENSITIVITY "Pre-Collision System Sensitivity";
