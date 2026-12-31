@@ -2568,6 +2568,7 @@ BO_ 1112 Battery_Traction_6_FD1: 8 GWM
  SG_ HtrnClntPump_D_Stat : 6|2@0+ (1,0) [0|3] "SED"  SOBDMC_HPCM_FD1
  SG_ BattTracDelta_Te_Actl : 63|8@0+ (0.5,-60) [-60|67.5] "degC"  SOBDMC_HPCM_FD1
  SG_ BattTracClntPmp_D_Stat : 33|2@0+ (1,0) [0|3] "SED"  SOBDMC_HPCM_FD1
+ SG_ BattTrac_E_Remain : 31|12@0+ (0.05,0) [0|204.75] "kWh" Vector__XXX
 
 BO_ 139 CruiseCtrl_Strg_Data_FD1: 8 GWM
  SG_ AfsPw_B_Rq : 24|1@0+ (1,0) [0|1] "SED"  PCM
@@ -2845,6 +2846,8 @@ BO_ 588 Battery_Traction_4_FD1: 8 GWM
  SG_ BattTracSoc2_Pc_Actl : 29|14@0+ (0.01,0) [0|163.81] "%"  SOBDMC_HPCM_FD1,PCM_HEV
  SG_ BattTrac_Te_Actl : 9|10@0+ (0.5,-50) [-50|460.5] "degC"  SOBDMC_HPCM_FD1,PCM_HEV
  SG_ BattTracDiagClr_B_Rq : 30|1@0+ (1,0) [0|1] "SED" Vector__XXX
+ SG_ BattTracSoc_Pc_Dsply : 55|8@0+ (0.5,0) [0|127.5] "%" Vector__XXX
+ SG_ HvChrgr_D_Stat : 58|3@0+ (1,0) [0|7] "SED" Vector__XXX
 
 BO_ 587 Battery_Traction_3_FD1: 8 GWM
  SG_ BattTracClnt_Te_Actl : 41|8@0+ (0.5,-60) [-60|67.5] "degC"  SOBDMC_HPCM_FD1
@@ -3619,6 +3622,20 @@ BO_ 922 DCACA_Data1_FD1: 8 GWM
 BO_ 1082 INSTRUMENT_PANEL: 8 GWM
  SG_ METRIC_UNITS : 54|1@0+ (1,0) [0|1] "SED"  IPMA,PCM,PCM_HEV
 
+BO_ 123 Battery_Traction_Current_FD1: 8 GWM
+ SG_ BattTrac2_I_Actl : 4|14@0- (0.1,0) [-819.2|819.1] "Amps" Vector__XXX
+
+BO_ 748 Charger_Data_FD1: 8 GWM
+ SG_ ChrgrPwAvail_Pw_Actl : 19|12@0+ (0.05,0) [0|204.75] "kW" Vector__XXX
+
+BO_ 1092 Battery_Traction_Cells_FD1: 8 GWM
+ SG_ BattTracCellMin_Te_Actl : 15|8@0+ (1,-40) [-40|215] "degC" Vector__XXX
+ SG_ BattTracCellMax_Te_Actl : 23|8@0+ (1,-40) [-40|215] "degC" Vector__XXX
+ SG_ BattTracModMin_U_Actl : 30|13@0+ (0.001,0) [0|8.191] "Volts" Vector__XXX
+
+BO_ 1097 DC_Charge_Limits_FD1: 8 GWM
+ SG_ DcChrgMax_I_Rq : 23|16@0+ (0.025,0) [0|1638.375] "Amps" Vector__XXX
+
 BO_TX_BU_ 2612224016 : ECM_Diesel,PCM,PCM_HEV;
 BO_TX_BU_ 878 : PCM,PCM_HEV;
 BO_TX_BU_ 1085 : ECM_Diesel,PCM;
@@ -3911,6 +3928,19 @@ CM_ SG_ 390 AccStopStat_B_Rq "ABSGenSigTimeoutTime=1000";
 CM_ SG_ 942 PrkAidRdiusRight_L_Dsply "MSGDCR 679, set all signals to OnChange";
 CM_ SG_ 942 PrkAidRdiusLeft_L_Dsply "MSGDCR 679, set all signals to OnChange";
 CM_ SG_ 942 PrkAidDrvDir_D_Stat "MSGDCR 679, set all signals to OnChange";
+CM_ BO_ 123 "F-150 Lightning (2022, Extended Range). Message name is not from Ford; found by correlation with OBD PIDs.";
+CM_ SG_ 123 BattTrac2_I_Actl "HV battery current, positive = discharge. vs OBD 7E4 PID 48F9: r=0.9905 at 1 Hz, slope 0.991, no lag, 16,680 s overlap. On this truck BattTrac_I_Actl in Battery_Traction_1_FD1 (0x7A) stays at raw 0 (-750 A).";
+CM_ SG_ 588 BattTracSoc_Pc_Dsply "F-150 Lightning displayed state of charge. vs OBD 7E4 PID 4845: r=0.99999, RMSE 0.05 %.";
+CM_ SG_ 588 HvChrgr_D_Stat "F-150 Lightning HV charger status code. vs Car Scanner HV Charger Status: r=0.9997. Only values 0-3 seen; meanings unknown.";
+CM_ SG_ 1112 BattTrac_E_Remain "F-150 Lightning energy to empty. vs OBD 7E4 PID 4848: r=1.00000, RMSE 0.02 kWh.";
+CM_ BO_ 748 "F-150 Lightning (2022, Extended Range). Message name is not from Ford.";
+CM_ SG_ 748 ChrgrPwAvail_Pw_Actl "Charger input power available. vs OBD 7E2 PID 484E: r=0.9993, RMSE 1.8 kW.";
+CM_ BO_ 1092 "F-150 Lightning (2022, Extended Range). Message name is not from Ford.";
+CM_ SG_ 1092 BattTracCellMin_Te_Actl "Lowest HV battery temperature sensor. vs OBD 7E4 PID 4808 (min): r=0.99993, RMSE 0.06 degC.";
+CM_ SG_ 1092 BattTracCellMax_Te_Actl "Highest HV battery temperature sensor. vs OBD 7E4 PID 4808 (max): r=0.99995, RMSE 0.06 degC.";
+CM_ SG_ 1092 BattTracModMin_U_Actl "Lowest module voltage. vs OBD 7E4 PID 4840: r=0.9978, RMSE 0.007 V.";
+CM_ BO_ 1097 "F-150 Lightning (2022, Extended Range). Message name is not from Ford. Seen during DC fast charging.";
+CM_ SG_ 1097 DcChrgMax_I_Rq "DC charging current limit requested by the vehicle. vs Car Scanner HV DC Charger Max Current: r=0.9884 over 2 DC sessions.";
 
 BA_DEF_ BO_  "OvtpPushApplication" ENUM  "FALSE","TRUE";
 BA_DEF_ BU_  "OvtpOperationMode" ENUM  "SERVER","CLIENT";
