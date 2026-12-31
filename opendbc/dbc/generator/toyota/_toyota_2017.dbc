@@ -199,13 +199,44 @@ BO_ 865 CLUTCH: 8 XXX
  SG_ ACCEL_NET : 48|16@1+ (0.0002,-6.5536) [-6.5536|6.5534] "" XXX
 
 BO_ 869 DSU_CRUISE : 7 DSU
+ SG_ D_TRGJDG : 7|4@0+ (1,0) [0|0] "" Vector__XXX
  SG_ RES_BTN : 3|1@0+ (1,0) [0|0] "" XXX
  SG_ SET_BTN : 2|1@0+ (1,0) [0|0] "" XXX
  SG_ CANCEL_BTN : 1|1@0+ (1,0) [0|0] "" XXX
  SG_ MAIN_ON : 0|1@0+ (1,0) [0|0] "" XXX
  SG_ SET_SPEED : 15|8@0+ (1,0) [0|0] "km/h" XXX
+ SG_ D_VNCC : 23|8@0+ (1,0) [0|0] "km/h" Vector__XXX
  SG_ CRUISE_REQUEST : 31|8@0+ (100,-12800) [0|0] "N" XXX
  SG_ LEAD_DISTANCE : 39|8@0+ (1,0) [0|0] "m" XXX
+ SG_ D_VRCC : 47|8@0- (1,0) [0|0] "km/h" Vector__XXX
+ SG_ D_WSTL : 55|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ D_DSW : 54|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ D_FDJDG : 52|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ D_DSSJDG : 51|1@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 870 DS11D71: 7 DSU
+ SG_ XREQALM : 7|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ XREQABK : 6|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TGT_DIST : 5|14@0+ (0.01,0) [0|0] "m" Vector__XXX
+ SG_ XREQPBA : 23|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ XREQFPB : 22|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ XREQPB : 21|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ XREQEXT : 20|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ XREQPSB : 19|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TGT_VGAP : 18|11@0+ (0.025,-51.175) [0|0] "m/s" Vector__XXX
+ SG_ PCSDISP : 39|4@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ XPCSRDY : 35|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ TGT_NUMB : 34|3@0+ (1,1) [0|0] "" Vector__XXX
+ SG_ TGT_POSX : 47|8@0- (0.04,0) [0|0] "m" Vector__XXX
+
+BO_ 871 DS11D72: 2 FCM
+ SG_ LKADRTRG : 7|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LKADRSHR : 5|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LKADRSLK : 4|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LKADRSLD : 3|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LKADRCC : 2|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LKADRTUR : 15|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ LKADRINV : 13|1@0+ (1,0) [0|0] "" Vector__XXX
 
 BO_ 898 AIR_CONDITIONER: 8 XXX
  SG_ CLIMATE_SET_POINT : 5|6@0+ (1,0) [5|33] "" XXX
@@ -251,14 +282,28 @@ BO_ 1020 SOLAR_SENSOR: 8 XXX
 
 BO_ 1041 PCS_HUD: 8 DSU
  SG_ PCS_INDICATOR : 7|2@0+ (1,0) [0|3] "" XXX
+ SG_ PCSWM : 5|2@0+ (1,0) [0|0] "" FCM
  SG_ FCW : 4|1@0+ (1,0) [0|1] "" XXX
+ SG_ PCSFCT : 3|1@0+ (1,0) [0|0] "" FCM
+ SG_ PCSTUCT : 2|1@0+ (1,0) [0|0] "" FCM
+ SG_ DS1LCCK : 1|2@0+ (1,0) [0|0] "" FCM
  SG_ SET_ME_X20 : 15|8@0+ (1,0) [0|1] "" XXX
+ SG_ PBTUCT : 14|1@0+ (1,0) [0|0] "" FCM
+ SG_ PCSEXIST : 13|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PCSWDUCT : 11|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PCSWD : 9|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PCSDW : 39|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PCSDSRF : 36|1@0+ (1,0) [0|0] "" Vector__XXX
  SG_ PCS_DUST : 34|1@0+ (1,0) [0|0] "" XXX
  SG_ PCS_TEMP : 35|1@0+ (1,0) [0|0] "" XXX
+ SG_ PCSLCCK : 33|2@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PCSPEDW : 47|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ PCSPVSN : 44|2@0+ (1,0) [0|0] "" Vector__XXX
  SG_ PCS_DUST2 : 41|1@0+ (1,0) [0|0] "" XXX
  SG_ PCS_TEMP2 : 42|1@0+ (1,0) [0|0] "" XXX
  SG_ SET_ME_X10 : 39|8@0+ (1,0) [0|1] "" XXX
  SG_ PCS_OFF : 40|1@0+ (1,0) [0|0] "" XXX
+ SG_ PCSWDS : 55|2@0+ (1,0) [0|0] "" Vector__XXX
  SG_ FRD_ADJ : 53|3@0+ (1,0) [0|0] "" XXX
  SG_ PCS_SENSITIVITY : 55|8@0+ (1,0) [0|1] "" XXX
 
@@ -474,6 +519,12 @@ CM_ SG_ 865 GAS_PEDAL_ALT "copy of main GAS_PEDAL. Both use 8 bits. Might indica
 CM_ SG_ 865 CLUTCH_RELEASED "boolean of clutch for 6MT.";
 CM_ SG_ 865 ACCEL_NET "net positive acceleration (gas) applied by the system if on flat ground, may not include creeping force";
 CM_ SG_ 865 ACC_FAULTED "1 when ACC is faulted and the PCM disallows engagement. Also describes a lockout when the ACC_CONTROL->ACC_MALFUNCTION bit is set.";
+CM_ SG_ 869 D_VNCC "Own speed. Always 0 on most cars, but not on the 2017-19 Lexus IS and 2018-20 RC";
+CM_ SG_ 869 D_VRCC "Speed of the lead relative to ours, below 0 when closing in. Not in km/h on the 2018-20 Camry and 2017-20 C-HR, where it often sits at -128 or 127";
+CM_ BO_ 870 "Only some cars use this layout, such as the 2017-19 Corolla and 2016-18 RAV4";
+CM_ SG_ 870 TGT_DIST "Distance to the object ahead. Stops at 100.33, which it also reads when there is none";
+CM_ SG_ 870 TGT_VGAP "Speed of the object ahead relative to ours, 0 when it is not closing in";
+CM_ SG_ 871 LKADRTUR "Turn signal: 1 right and 2 left, or 1 left and 2 right on some cars such as the 2022-25 RAV4";
 CM_ SG_ 898 AIR_CONDITIONER_STATE "very difficult to parse with some air register motors operating without user-inputs";
 CM_ SG_ 921 UI_SET_SPEED "set speed shown in the vehicle's UI with the vehicle's unit";
 CM_ SG_ 921 TEMP_ACC_FAULTED "1 when the UI is displaying or playing fault-related alerts or sounds. Also 1 when pressing main on.";
