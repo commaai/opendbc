@@ -90,6 +90,10 @@ bool get_brake_pressed_prev(void){
   return safety.brake_pressed_prev;
 }
 
+void set_brake_pressed_prev(bool c){
+  SAFETY_SET(brake_pressed_prev, c);
+}
+
 bool get_regen_braking_prev(void){
   return safety.regen_braking_prev;
 }

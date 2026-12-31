@@ -165,12 +165,14 @@ typedef struct {
   const int max_accel;
   const int min_accel;
   const int inactive_accel;
+  const int zero_accel;  // 0 m/s^2, the most allowed while pre-enabled with the brake held
 
   // gas & brake cmd limits
   // inactive and min gas are 0 on most safety modes
   const int max_gas;
   const int min_gas;
   const int inactive_gas;
+  const int zero_gas;  // no propulsion, the most allowed while pre-enabled with the brake held
   const int max_brake;
 
   // transmission rpm limits
