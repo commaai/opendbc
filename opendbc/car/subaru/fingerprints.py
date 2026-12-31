@@ -37,18 +37,29 @@ FW_VERSIONS = {
   CAR.SUBARU_ASCENT_2023: {
     (Ecu.abs, 0x7b0, None): [
       b'\xa5 #\x03\x00',
+      b'\xa5 #\x03\x01',
+      b'\xa5 %\x03\x01',
     ],
     (Ecu.eps, 0x746, None): [
       b'%\xc0\xd0\x11',
+      b'U\xc0\xd0\x10',
     ],
     (Ecu.fwdCamera, 0x787, None): [
       b'\x05!\x08\x1dK\x05!\x08\x01/',
+      b'\x05!\x08\x1eL\x00\x00\x00\x00\x00',
+      b'\x05!\x08\x1eL\x0e!\x08\x018',
+      b'\x17!\x08\x01A\x00\x00\x00\x00\x00',
     ],
     (Ecu.engine, 0x7a2, None): [
+      b'\x11,\xa00\x07',
       b'\xe5,\xa0P\x07',
+      b'\xe5,\xa0p\x07',
+      b'\xfe,\xa0p\x07',
     ],
     (Ecu.transmission, 0x7a3, None): [
       b'\x04\xfe\xf3\x00\x00',
+      b'\x04\xfe\xf6\x00\x00',
+      b'\x05\xfe\xe7\x00\x00',
     ],
   },
   CAR.SUBARU_LEGACY: {
@@ -276,6 +287,7 @@ FW_VERSIONS = {
       b'\x04"cP\x07',
       b'\xe8!cp\x07',
       b'\xe8"ap\x07',
+      b'\xe8"bA\x07',
     ],
     (Ecu.transmission, 0x7a3, None): [
       b'@\x114CP',
@@ -604,22 +616,39 @@ FW_VERSIONS = {
   CAR.SUBARU_OUTBACK_2023: {
     (Ecu.abs, 0x7b0, None): [
       b'\xa1 #\x14\x00',
+      b'\xa1 #\x16\x00',
       b'\xa1 #\x17\x00',
+      b'\xa1 $\x14\x00',
+      b'\xa1 $\x14\x01',
+      b'\xa1 $\x15\x01',
+      b'\xa1 $\x16\x00',
+      b'\xa1 $\x17\x00',
     ],
     (Ecu.eps, 0x746, None): [
       b'+\xc0\x10\x11\x00',
       b'+\xc0\x12\x11\x00',
     ],
     (Ecu.fwdCamera, 0x787, None): [
+      b'\t!\x08\x046\x00\x00\x00\x00\x00',
       b'\t!\x08\x046\x05!\x08\x01/',
+      b'\x1a!\x08\x00C\x0e!\x08\x018',
     ],
     (Ecu.engine, 0x7a2, None): [
+      b'\x08"`@\x07',
+      b'\x08,\xa0q\x07',
+      b'\xed"`@\x07',
       b'\xed,\xa0q\x07',
       b'\xed,\xa2q\x07',
+      b'\xfb"`p\x07',
+      b'\xfb,\xa0q\x07',
+      b'\xfb,\xa2p\x07',
     ],
     (Ecu.transmission, 0x7a3, None): [
       b'\xa8\x8e\xf41\x00',
+      b'\xa8\xf6D0\x00',
       b'\xa8\xfe\xf41\x00',
+      b'\xeb\x127!p',
+      b'\xeb\x17w!r',
     ],
   },
 }
