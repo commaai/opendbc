@@ -755,6 +755,7 @@ FW_VERSIONS = {
       b'\xf1\x00DEev SCC F-CUP      1.00 1.02 96400-Q4000         ',
       b'\xf1\x00DEev SCC F-CUP      1.00 1.02 96400-Q4100         ',
       b'\xf1\x00DEev SCC F-CUP      1.00 1.03 96400-Q4100         ',
+      b'\xf1\x00DEev SCC FHCUP      1.00 1.00 99110-Q4510         ',
       b'\xf1\x00DEev SCC FHCUP      1.00 1.00 99110-Q4600         ',
       b'\xf1\x00DEev SCC FHCUP      1.00 1.03 96400-Q4000         ',
       b'\xf1\x00DEev SCC FNCUP      1.00 1.00 99110-Q4600         ',
@@ -765,6 +766,7 @@ FW_VERSIONS = {
       b'\xf1\x00DE  MDPS C 1.00 1.05 56310Q4100\x00 4DEEC105',
       b'\xf1\x00DE  MDPS C 1.00 1.05 56310Q4150\x00 4DEEC105',
       b'\xf1\x00DE  MDPS C 1.00 1.05 56310Q4200\x00 4DEEC105',
+      b'\xf1\x00DE  MDPS C 1.00 1.06 56310Q4200\x00 4DEEC106',
     ],
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00DEE MFC  AT EUR LHD 1.00 1.00 99211-Q4000 191211',
@@ -772,6 +774,7 @@ FW_VERSIONS = {
       b'\xf1\x00DEE MFC  AT EUR LHD 1.00 1.01 99211-Q4100 201028',
       b'\xf1\x00DEE MFC  AT EUR LHD 1.00 1.03 95740-Q4000 180821',
       b'\xf1\x00DEE MFC  AT EUR RHD 1.00 1.00 99211-Q4000 191211',
+      b'\xf1\x00DEE MFC  AT KOR LHD 1.00 1.00 99211-DB100 211206',
       b'\xf1\x00DEE MFC  AT KOR LHD 1.00 1.02 95740-Q4000 180705',
       b'\xf1\x00DEE MFC  AT KOR LHD 1.00 1.03 95740-Q4000 180821',
       b'\xf1\x00DEE MFC  AT USA LHD 1.00 1.00 99211-Q4000 191211',
