@@ -90,13 +90,12 @@ static bool safety_states_equal(void) {
   return equal;
 }
 
-// TODO: block on a mismatch
 static bool safety_redundancy_check(bool same) {
   if (!same) {
-    safety_b = safety_a;
     safety_redundancy_fault = true;
+    (void)set_safety_hooks(SAFETY_SILENT, 0U);
   }
-  return same;
+  return !safety_redundancy_fault;
 }
 
 static bool is_msg_valid(int index) {
@@ -404,8 +403,7 @@ bool safety_rx_hook(const CANPacket_t *msg) {
   bool valid_b = rx_hook_copy(msg);
   current_copy = &safety_a;
   bool valid = rx_hook_copy(msg);
-  (void)safety_redundancy_check(valid == valid_b);
-  return valid;
+  return safety_redundancy_check(valid == valid_b) && valid;
 }
 
 bool safety_tx_hook(CANPacket_t *msg) {
@@ -414,8 +412,7 @@ bool safety_tx_hook(CANPacket_t *msg) {
   bool allowed_b = tx_hook_copy(msg);
   current_copy = &safety_a;
   bool allowed = tx_hook_copy(msg);
-  (void)safety_redundancy_check(allowed == allowed_b);
-  return allowed;
+  return safety_redundancy_check(allowed == allowed_b) && allowed;
 }
 
 int safety_fwd_hook(int bus_num, int addr) {
@@ -423,8 +420,7 @@ int safety_fwd_hook(int bus_num, int addr) {
   int destination_bus_b = fwd_hook_copy(bus_num, addr);
   current_copy = &safety_a;
   int destination_bus = fwd_hook_copy(bus_num, addr);
-  (void)safety_redundancy_check(destination_bus == destination_bus_b);
-  return destination_bus;
+  return safety_redundancy_check(destination_bus == destination_bus_b) ? destination_bus : -1;
 }
 
 // 1Hz safety function called by main
