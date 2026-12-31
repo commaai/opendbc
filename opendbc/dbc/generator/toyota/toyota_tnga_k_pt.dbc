@@ -12,9 +12,15 @@ BO_ 610 EPS_STATUS: 5 EPS
  SG_ TYPE : 24|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 39|8@0+ (1,0) [0|255] "" XXX
 
+BO_ 1014 BSM: 8 XXX
+ SG_ BSD_STAT : 7|3@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BSD_SW : 15|1@0+ (1,0) [0|0] "" Vector__XXX
+ SG_ BSD_BUZ : 23|1@0+ (1,0) [0|0] "" CSR
+
 CM_ SG_ 550 BRAKE_PRESSURE "seems prop to pedal force";
 CM_ SG_ 550 BRAKE_POSITION "seems proportional to pedal displacement, unclear the max value of 0x1c8";
 CM_ SG_ 610 TYPE "seems 1 on Corolla, 0 on all others";
+CM_ SG_ 1014 BSD_STAT "1 for a few seconds at startup, then 4 while BSM is on or 0 while it's off";
 
 VAL_ 610 IPAS_STATE 5 "override" 3 "enabled" 1 "disabled";
 VAL_ 610 LKA_STATE 25 "temporary_fault" 9 "temporary_fault2" 5 "active" 1 "standby";
