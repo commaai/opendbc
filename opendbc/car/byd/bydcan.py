@@ -20,11 +20,15 @@ def create_steering_control(packer, apply_angle: float, lat_active: bool, counte
   return packer.make_can_msg("STEERING_MODULE_ADAS", 0, values)
 
 
-def create_buttons(packer, cancel: bool):
+def create_buttons(packer, counter: int, cancel: bool):
+  # The stock MCU also sends PCM_BUTTONS, at 50 Hz with a counter that steps by one (1 break in
+  # 29118 frames), so continue that sequence instead of running an independent one: ours was out
+  # of sequence on 192 of 206 frames and the car ignored every one of them.
   values = {
     "SET_ME_1_1": 1,
     "SET_ME_1_2": 1,
     "ACC_ON_BTN": 1 if cancel else 0,
+    "COUNTER": (counter + 1) % 16,
   }
   return packer.make_can_msg("PCM_BUTTONS", 0, values)
 

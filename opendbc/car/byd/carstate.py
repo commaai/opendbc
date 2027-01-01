@@ -21,30 +21,64 @@ class CarState(CarStateBase):
   def __init__(self, CP):
     super().__init__(CP)
     self.lkas_hud = {}
+    self.eps_steering = False
+    self.eps_fault_frames = 0
+    self.eps_sat_frames = 0
+    self.pcm_buttons_counter = 0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
     cp_cam = can_parsers[Bus.cam]
     ret = structs.CarState()
 
-    # speed
+    # speed. WHEELSPEED_CLEAN is 0.069 kph/bit (see the comment on 0x1F0 in the DBC); the
+    # 0.1 kph/bit it was originally decoded with overstated speed by 1.45x.
     speed_kph = cp.vl["WHEELSPEED_CLEAN"]["WHEELSPEED_CLEAN"]
     ret.vEgoRaw = speed_kph * CV.KPH_TO_MS
     ret.vEgo, ret.aEgo = self.update_speed_kf(ret.vEgoRaw)
     ret.standstill = speed_kph < 0.1
-    ret.vEgoCluster = ret.vEgo
 
-    # steering wheel
+    # The cluster reads ~7% high relative to true speed (the usual speedometer bias), so take
+    # the dash's own value rather than vEgo for the number shown to the driver. METER_SPEED is
+    # whole kph; it reads 0 whenever WHEELSPEED_CLEAN is 0.
+    ret.vEgoCluster = cp.vl["METER_SPEED"]["CLUSTER_SPEED"] * CV.KPH_TO_MS
+
+    # steering wheel. steeringTorque is the driver's and steeringTorqueEps the motor's; these were
+    # the other way round, and the override thresholds were applied to STEER_MODULE_2's
+    # DRIVER_EPS_TORQUE, which does not see a steady hold (see the comment in values.py).
+    # An override is only reported, never acted on here: the car controller drops the angle request
+    # while the driver is fighting the EPS. This also set steeringDisengage, which disengaged
+    # openpilot on driver torque - something no brand in opendbc but Tesla does.
+    eps = cp.vl["STEERING_TORQUE"]
     ret.steeringAngleDeg = cp.vl["STEER_MODULE_2"]["STEER_ANGLE_2"]
-    ret.steeringTorque = cp.vl["STEERING_TORQUE"]["MAIN_TORQUE"]
-    ret.steeringTorqueEps = cp.vl["STEER_MODULE_2"]["DRIVER_EPS_TORQUE"]
-    ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorqueEps) > CCP.STEER_DRIVER_OVERRIDE, 5)
-    ret.steeringDisengage = abs(ret.steeringTorqueEps) > CCP.STEER_DRIVER_DISENGAGE
+    ret.steeringTorque = eps["DRIVER_TORQUE"]
+    ret.steeringTorqueEps = eps["MAIN_TORQUE"]
+    ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > CCP.STEER_DRIVER_OVERRIDE, 5)
 
-    # LKAS_STATE follows the BYD TJA_STATE_* enum: 0=Off, 1=Passive, 2/3=Active, 4=Fault.
-    # LKS_PREPARED on the EPS is also 1 at route start before any engagement, so it can't be
-    # used directly as a fault flag - the camera-side fault state is the reliable indicator.
-    ret.steerFaultTemporary = int(cp_cam.vl["LKAS_HUD_ADAS"]["LKAS_STATE"]) == 4
+    # Whether the EPS is executing our angle command. LKS_PREPARED is 0 only while it is, so it is
+    # not a fault flag on its own - it is also 1 whenever we aren't requesting - but the car
+    # controller knows what it asked for and uses this to notice that the EPS has stopped.
+    was_steering = self.eps_steering
+    self.eps_steering = int(eps["LKS_PREPARED"]) == 0
+
+    # The driver overpowering the EPS looks like it dropping out of LKA having been at its
+    # MAIN_TORQUE limit; a normal disengage drops out with MAIN_TORQUE at 0. Report that for 2 s so
+    # the driver is told steering is unavailable rather than inferring it from a saturation warning.
+    # The EPS zeroes MAIN_TORQUE as it drops out, so the saturation is only visible in the frames
+    # before the transition and has to be held: testing it on the transition frame, as this first
+    # did, fired on 0 of 335969 samples over a drive that contained four such drop-outs.
+    if abs(ret.steeringTorqueEps) >= CCP.EPS_TORQUE_SATURATED:
+      self.eps_sat_frames = CCP.EPS_SAT_HOLD_FRAMES
+    self.eps_sat_frames = max(self.eps_sat_frames - 1, 0)
+    if was_steering and not self.eps_steering and self.eps_sat_frames > 0:
+      self.eps_fault_frames = CCP.EPS_FAULT_HOLD_FRAMES
+    self.eps_fault_frames = max(self.eps_fault_frames - 1, 0)
+    ret.steerFaultTemporary = self.eps_fault_frames > 0
+
+    # The stock MCU sends PCM_BUTTONS on bus 0 and our button spoof has to continue its counter
+    # (see create_buttons). Our own transmissions come back on bus 0x80, not bus 0, so this only
+    # ever sees the MCU's.
+    self.pcm_buttons_counter = int(cp.vl["PCM_BUTTONS"]["COUNTER"])
 
     # gas / brake
     ret.gasPressed = cp.vl["DRIVE_STATE"]["RAW_THROTTLE"] > 0
