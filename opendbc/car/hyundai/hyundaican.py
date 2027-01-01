@@ -118,11 +118,15 @@ def create_clu11(packer, frame, clu11, button, CP):
   return packer.make_can_msg("CLU11", bus, values)
 
 
-def create_lfahda_mfc(packer, enabled):
+def create_lfahda_mfc(packer, enabled, CP):
   values = {
     "LFA_Icon_State": 2 if enabled else 0,
   }
-  return packer.make_can_msg("LFAHDA_MFC", 0, values)
+  addr, dat, bus = packer.make_can_msg("LFAHDA_MFC", 0, values)
+  if CP.carFingerprint == CAR.HYUNDAI_I30_2026:
+    # 8 bytes on this car, the last 4 are always 0
+    dat = dat.ljust(8, b"\x00")
+  return addr, dat, bus
 
 
 def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, set_speed, stopping, long_override, use_fca, CP):

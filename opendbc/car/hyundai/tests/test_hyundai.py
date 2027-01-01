@@ -1,12 +1,14 @@
 import unittest
 
-from opendbc.car import gen_empty_fingerprint
+from opendbc.can import CANPacker
+from opendbc.car import Bus, gen_empty_fingerprint
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.hyundai.interface import CarInterface
+from opendbc.car.hyundai.hyundaican import create_lfahda_mfc
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
-from opendbc.car.hyundai.values import CAR, DATE_FW_ECUS, CANFD_FUZZY_WHITELIST, \
+from opendbc.car.hyundai.values import CAR, DBC, DATE_FW_ECUS, CANFD_FUZZY_WHITELIST, \
                                          PLATFORM_CODE_ECUS, HYUNDAI_VERSION_REQUEST_LONG, \
                                          HyundaiFlags, get_platform_codes, HyundaiSafetyFlags, match_fw_to_car_fuzzy
 from opendbc.car.hyundai.fingerprints import FW_VERSIONS
@@ -69,6 +71,13 @@ class TestHyundaiFingerprint(unittest.TestCase):
         fingerprint[1][RADAR_START_ADDR] = 8
       CP = CarInterface.get_params(CAR.HYUNDAI_SONATA, fingerprint, [], False, False, False)
       assert CP.radarUnavailable != radar
+
+  def test_lfahda_mfc_length(self):
+    # Must match the length of the stock message it replaces
+    for car, length in ((CAR.HYUNDAI_SONATA, 4), (CAR.HYUNDAI_I30_2026, 8)):
+      CP = CarInterface.get_non_essential_params(car)
+      _, dat, _ = create_lfahda_mfc(CANPacker(DBC[car][Bus.pt]), True, CP)
+      assert len(dat) == length
 
   def test_alternate_limits(self):
     # Alternate lateral control limits, for high torque cars, verify Panda safety mode flag is set
