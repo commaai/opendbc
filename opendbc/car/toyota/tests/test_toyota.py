@@ -1,11 +1,18 @@
+# math/random used by black-box longitudinal fuzzing (finite, in-bounds ACCEL_CMD across all platform classes)
+import math
+import random
 import unittest
 
+# CANPacker, CarControl, carcontroller, CarInterface, and CarControllerParams added for black-box longitudinal tests
+from opendbc.can import CANPacker
 from opendbc.car import Bus
-from opendbc.car.structs import CarParams
+from opendbc.car.structs import CarControl, CarParams
 from opendbc.car.fw_versions import build_fw_dict
+from opendbc.car.toyota import carcontroller as cc
 from opendbc.car.toyota.fingerprints import FW_VERSIONS
-from opendbc.car.toyota.values import CAR, DBC, ToyotaFlags, FW_QUERY_CONFIG, PLATFORM_CODE_ECUS, \
-                                                  FUZZY_EXCLUDED_PLATFORMS, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.car.toyota.interface import CarInterface
+from opendbc.car.toyota.values import CAR, DBC, CarControllerParams, ToyotaFlags, FW_QUERY_CONFIG, PLATFORM_CODE_ECUS, \
+                                      FUZZY_EXCLUDED_PLATFORMS, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.testing import fuzzy_test
 
 Ecu = CarParams.Ecu
@@ -35,6 +42,24 @@ class TestToyotaInterfaces(unittest.TestCase):
     for car_model in CAR:
       if car_model.config.flags & ToyotaFlags.TSS2 and not (car_model.config.flags & ToyotaFlags.SECOC):
         assert DBC[car_model][Bus.pt] == "toyota_nodsu_pt_generated"
+
+  def test_longitudinal_config(self):
+    # Universal nominal mass, SecOC neutral curve, and PI gains
+    assert 1500.0 <= cc.NOMINAL_PCM_MASS <= 2200.0
+    assert len(cc.SECOC_NEUTRAL_ACCEL_V) == len(cc.SECOC_NEUTRAL_ACCEL_BP)
+    assert cc.ACCEL_KP > 0.0 and cc.ACCEL_KI > 0.0
+
+    # Verify all four hybrid-detection paths (Ecu.hybrid FW, non-SecOC 0x2C9 fallback for OBD scanner UDS collisions on IS 300h,
+    # SecOC 0x127 fallback for missed Sienna FW queries, and Mirai FCEV unconditional flag) plus actuator delay (0.25 gas / 0.05 hybrid).
+    cp_gas = CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2)
+    cp_mirai = CarInterface.get_non_essential_params(CAR.TOYOTA_MIRAI)
+    cp_hyb_fw = CarInterface.get_params(CAR.TOYOTA_RAV4_TSS2, {0: {}, 1: {}, 2: {}},
+                                        [CarParams.CarFw(ecu=Ecu.hybrid)], False, False, False)
+    cp_hyb_2c9 = CarInterface.get_params(CAR.LEXUS_IS_TSS2, {0: {0x2C9: 8}, 1: {}, 2: {}}, [], False, False, False)
+    cp_secoc_127 = CarInterface.get_params(CAR.TOYOTA_SIENNA_4TH_GEN, {0: {0x127: 8}, 1: {}, 2: {}}, [], False, False, False)
+    assert abs(cp_gas.longitudinalActuatorDelay - 0.25) < 1e-6
+    for cp in (cp_mirai, cp_hyb_fw, cp_hyb_2c9, cp_secoc_127):
+      assert bool(cp.flags & ToyotaFlags.HYBRID.value) and abs(cp.longitudinalActuatorDelay - 0.05) < 1e-6
 
   def test_essential_ecus(self):
     # Asserts standard ECUs exist for each platform
@@ -166,3 +191,252 @@ class TestToyotaFingerprint(unittest.TestCase):
         platforms_with_shared_codes |= {str(platform), *matches}
 
     assert platforms_with_shared_codes == FUZZY_EXCLUDED_PLATFORMS, (len(platforms_with_shared_codes), len(FW_VERSIONS))
+
+
+# Kept intentionally black-box (checking only public CarParams, CarState, actuators.accel, and packed 0x343 CAN bits);
+# white-box internal-model sanity checks live outside opendbc so implementation refactors don't break upstream tests.
+class TestToyotaLongitudinal(unittest.TestCase):
+  """Black-box regression tests for Toyota longitudinal CAN parsing, limits, and standstill/engage safety."""
+  def test_can_longitudinal_parsing(self):
+    # Regression for non-TNGA hybrids (IS/NX/Alphard) where 0x1D2 NEUTRAL_FORCE is permanently 0: must parse 0x2C9 DRIVE_FORCE_HYBRID
+    # while still reading ACCEL_NET and ACC_BRAKING from 0x1D2 PCM_CRUISE.
+    cp_hyb = CarInterface.get_params(CAR.LEXUS_IS_TSS2, {0: {0x2C9: 8}, 1: {}, 2: {}},
+                                     [CarParams.CarFw(ecu=Ecu.hybrid)], False, False, False)
+    ci_hyb = CarInterface(cp_hyb)
+    packer = CANPacker(DBC[CAR.LEXUS_IS_TSS2][Bus.pt])
+    _, dat_1d2, _ = packer.make_can_msg("PCM_CRUISE", 0, {"NEUTRAL_FORCE": 0, "ACCEL_NET": -0.5, "ACC_BRAKING": 1})
+    _, dat_2c9, _ = packer.make_can_msg("DRIVE_FORCE_HYBRID", 0, {"NEUTRAL_FORCE": -872})
+    for ts in (0, 10_000_000):
+      ci_hyb.update([(ts, [(0x1D2, dat_1d2, 0), (0x2C9, dat_2c9, 0)])])
+    assert abs(ci_hyb.CS.pcm_neutral_force - (-872.0)) < 1e-3
+    assert abs(ci_hyb.CS.pcm_accel_net - (-0.5)) < 1e-2 and ci_hyb.CS.pcm_acc_braking
+
+    # Regression for Gen-2 Mirai FCEV: has HYBRID flag but broadcasts no 0x2C9 (0/9 dongles), so must read 0x1D2 NEUTRAL_FORCE
+    cp_mirai = CarInterface.get_params(CAR.TOYOTA_MIRAI, {0: {}, 1: {}, 2: {}},
+                                       [CarParams.CarFw(ecu=Ecu.hybrid)], False, False, False)
+    ci_mirai = CarInterface(cp_mirai)
+    _, dat_m, _ = CANPacker(DBC[CAR.TOYOTA_MIRAI][Bus.pt]).make_can_msg("PCM_CRUISE", 0, {"NEUTRAL_FORCE": -640})
+    for ts in (0, 10_000_000):
+      ci_mirai.update([(ts, [(0x1D2, dat_m, 0)])])
+    assert abs(ci_mirai.CS.pcm_neutral_force - (-640.0)) < 1e-3
+
+    # Regression for SecOC DBC & parsing: 0x177 PCM_CRUISE_3 carries ACCEL_NET, ACC_BRAKING, and atomic CRUISE_ACTIVE
+    # (defeating 0x177 vs 0x176 10-30 ms engage skew), and relocated 0x1A1 VSC1S07 carries GVC.
+    cp_secoc = CarInterface.get_params(CAR.TOYOTA_RAV4_PRIME, {0: {0x127: 8}, 1: {}, 2: {}}, [], False, False, False)
+    ci_secoc = CarInterface(cp_secoc)
+    packer_s = CANPacker(DBC[CAR.TOYOTA_RAV4_PRIME][Bus.pt])
+    _, dat_177, _ = packer_s.make_can_msg("PCM_CRUISE_3", 0, {"ACCEL_NET": -1.25, "ACC_BRAKING": 1, "CRUISE_ACTIVE": 1})
+    _, dat_1a1, _ = packer_s.make_can_msg("VSC1S07", 0, {"GVC": -0.64})
+    for ts in (0, 10_000_000):
+      ci_secoc.update([(ts, [(0x177, dat_177, 0), (0x1A1, dat_1a1, 0)])])
+    assert abs(ci_secoc.CS.pcm_accel_net - (-1.25)) < 1e-2 and ci_secoc.CS.pcm_acc_braking and ci_secoc.CS.pcm_cruise_active
+    assert abs(ci_secoc.CS.gvc - (-0.64)) < 1e-2
+
+  def test_commands_within_limits_and_safe(self):
+    # Fuzz across all 5 powertrain/architecture classes (gas TSS2, hybrid TSS2, default-op-long SecOC, alpha-long RADAR_ACC SecOC,
+    # and lateral-only TSS-P) to ensure finite, in-bounds accel commands and zero crashes or divide-by-zero when pcm_mass == 0.
+    cases = [
+      (CAR.TOYOTA_COROLLA_TSS2, [], {}, False),
+      (CAR.TOYOTA_RAV4_TSS2, [CarParams.CarFw(ecu=Ecu.hybrid)], {}, False),
+      (CAR.TOYOTA_RAV4_PRIME, [], {0x127: 8}, False),
+      (CAR.TOYOTA_YARIS, [], {0x127: 8}, True),
+      (CAR.TOYOTA_COROLLA, [], {}, False),  # TSS-P lateral-only must not crash or divide by zero
+    ]
+    for car, fw, fp0, alpha in cases:
+      CP = CarInterface.get_params(car, {0: fp0, 1: {}, 2: {}}, fw, alpha, False, False)
+      CI = CarInterface(CP)
+      params = CarControllerParams(CP)
+      if CP.flags & ToyotaFlags.SECOC.value:
+        CI.CS.secoc_synchronization = {'TRIP_CNT': 0, 'RESET_CNT': 0, 'AUTHENTICATOR': 0}
+        CI.CC.secoc_key = b'\x00' * 16
+      rng = random.Random(0)
+      t = 0
+      for _ in range(300):
+        v = rng.choice([0.0, rng.uniform(0, 3), rng.uniform(0, 40)])
+        CI.CS.out.vEgo, CI.CS.out.standstill = v, v == 0.0
+        CI.CS.out.aEgo = CI.CS.gvc = rng.uniform(-4, 4)
+        CI.CS.pcm_acc_braking = rng.random() < 0.5
+        CI.CS.pcm_acc_status = rng.choice([0, 7, 8, 9, 11])
+        CI.CS.pcm_neutral_force = rng.uniform(-1200, 1600)
+        CI.CS.pcm_accel_net = rng.uniform(-4, 2)
+        CI.CS.out.cruiseState.enabled = rng.random() < 0.9
+        CC = CarControl()
+        CC.enabled = CC.longActive = CI.CS.out.cruiseState.enabled
+        CC.cruiseControl.cancel = rng.random() < 0.05
+        CC.actuators.accel = rng.uniform(-5, 5)
+        CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if rng.random() < 0.3 else CarControl.Actuators.LongControlState.pid
+        CC.orientationNED = [0.0, rng.uniform(-0.15, 0.15), 0.0]
+        for _ in range(3):
+          act, _ = CI.apply(CC.as_reader(), t)
+          t += 10_000_000
+        assert math.isfinite(act.accel) and params.ACCEL_MIN - 1e-6 <= act.accel <= params.ACCEL_MAX + 1e-6
+
+  def test_standstill_hold_and_launch(self):
+    # Black-box standstill & launch regressions covering packed 0x343 PERMIT_BRAKING (byte3.bit6) and RELEASE_STANDSTILL (byte3.bit7)
+    CI = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
+    t = 0
+
+    def tick(enabled, cs, req, stopping, net, braking, pitch=0.0):
+      nonlocal t
+      CI.CS.out.vEgo, CI.CS.out.aEgo, CI.CS.out.standstill = 0.0, 0.0, True
+      CI.CS.gvc = 0.0
+      CI.CS.out.cruiseState.enabled = enabled
+      CI.CS.out.cruiseState.standstill = (cs == 7)
+      CI.CS.pcm_acc_status = cs
+      CI.CS.pcm_acc_braking = braking
+      CI.CS.pcm_neutral_force = 900.0
+      CI.CS.pcm_accel_net = net
+      CC = CarControl()
+      CC.enabled = CC.longActive = enabled
+      CC.actuators.accel = req
+      CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if stopping else CarControl.Actuators.LongControlState.pid
+      CC.orientationNED = [0.0, pitch, 0.0]
+      pb = rs = None
+      for _ in range(3):
+        act, cans = CI.apply(CC.as_reader(), t)
+        t += 10_000_000
+        for addr, dat, _ in cans:
+          if addr == 0x343:
+            pb = (dat[3] >> 6) & 1
+            rs = (dat[3] >> 7) & 1
+      return act.accel, pb, rs
+
+    # Engaged in PCM standstill (state 7, ACCEL_NET clamped to -4.55): must hold firmly at <= STANDSTILL_ACCEL (-2.0) with PB=1
+    for _ in range(15):
+      cmd, pb, _ = tick(True, 7, -0.5, True, -4.55, True)
+    assert cmd <= -2.0 + 1e-6 and pb == 1
+    # Regression for 000002d6 L1 UPLIM bug: while PCM is still in 7/11, RELEASE_STANDSTILL goes high immediately while ACCEL_CMD
+    # stays negative (<0) so 11 -> 8 never activates RH850's +1.05 m/s^3 launch ramp or poisons pcm_offset by +2.0.
+    for cs in (7, 11):
+      cmd, pb, rs = tick(True, cs, 0.6, False, -4.55, True)
+      assert rs == 1 and cmd < 0.0 and pb == 1
+    # Once PCM enters active state 8 on flat road: immediate positive drive command with PERMIT_BRAKING cleared (snappy launch)
+    cmd, pb, rs = tick(True, 8, 0.6, False, -2.0, False)
+    assert rs == 1 and cmd > 0.0 and pb == 0
+
+    # Regression for reverted b0634231 uphill PB=1 bug: steep uphill launch must drop PB immediately and command positive drive force
+    # (keeping PB=1 dropped VSC brakes anyway once ACCEL_NET > 0 while delaying drive torque ~95 ms and worsening rollback).
+    for _ in range(40):
+      tick(True, 8, -2.0, True, -2.0, True, pitch=0.12)
+    cmd, pb, _ = tick(True, 8, 0.3, False, -2.0, True, pitch=0.12)
+    assert pb == 0 and cmd > 0.5, (cmd, pb)
+
+    # Regression for b0634231 downhill PB=0 latch bug (missing else): steep downhill gentle launch keeps PB=1 to ease off brakes,
+    # drops PB=0 on a brief brisk request (1.5), and must recover PB=1 when the request drops back to gentle (0.2).
+    for _ in range(40):
+      tick(True, 8, -2.0, True, -2.0, True, pitch=-0.10)
+    cmd, pb, _ = tick(True, 8, 0.2, False, -2.0, True, pitch=-0.10)
+    assert pb == 1 and cmd < 0.0, (cmd, pb)
+    _, pb, _ = tick(True, 8, 1.5, False, -2.0, True, pitch=-0.10)
+    assert pb == 0
+    _, pb, _ = tick(True, 8, 0.2, False, -2.0, True, pitch=-0.10)
+    assert pb == 1
+
+    # Regression for hybrid/Mirai/SecOC engage-at-stop deadlock: engaging directly into CRUISE_STATE==7 (skipping 11) must set
+    # pcm_standstill_seen=True so reset_offset does not hold RELEASE_STANDSTILL=0 forever.
+    ci_hyb = CarInterface(CarInterface.get_params(CAR.TOYOTA_RAV4_TSS2, {0: {}, 1: {}, 2: {}},
+                                                  [CarParams.CarFw(ecu=Ecu.hybrid)], False, False, False))
+    ci_hyb.CS.out.standstill = True
+    ci_hyb.CS.out.cruiseState.enabled = ci_hyb.CS.out.cruiseState.standstill = True
+    ci_hyb.CS.pcm_acc_status = 7
+    cc_hyb = CarControl()
+    cc_hyb.enabled = cc_hyb.longActive = True
+    cc_hyb.actuators.accel = -0.5
+    cc_hyb.actuators.longControlState = CarControl.Actuators.LongControlState.stopping
+    _, cans = ci_hyb.apply(cc_hyb.as_reader(), 0)
+    rs = [(dat[3] >> 7) & 1 for addr, dat, _ in cans if addr == 0x343][0]
+    assert rs == 1, rs
+
+  def test_engage_no_surge(self):
+    # Regression for Bug #1 (highway engagement surge up to +0.95 m/s^2 across 19/19 TSS2 platforms, seen on 000002d4 t=45.9 s):
+    # disengaged readback used to poison pcm_offset = (NF - 50)/M (-0.45 on highway hybrids); seeding drag keeps cmd <= 0.1 on engage.
+    for car, fw, nf in (
+      (CAR.TOYOTA_COROLLA_TSS2, [], -300.0),
+      (CAR.TOYOTA_RAV4_TSS2, [CarParams.CarFw(ecu=Ecu.hybrid)], -800.0),
+    ):
+      CI = CarInterface(CarInterface.get_params(car, {0: {}, 1: {}, 2: {}}, fw, False, False, False))
+      t = 0
+      for k in range(15):
+        engaged = k >= 10
+        CI.CS.out.vEgo, CI.CS.out.aEgo, CI.CS.out.standstill = 25.0, 0.0, False
+        CI.CS.out.cruiseState.enabled = engaged
+        CI.CS.pcm_acc_status = 8 if engaged else 0
+        CI.CS.pcm_neutral_force = nf
+        CI.CS.pcm_accel_net = 0.03
+        CI.CS.pcm_acc_braking = False
+        CC = CarControl()
+        CC.enabled = CC.longActive = engaged
+        CC.actuators.accel = 0.0
+        CC.orientationNED = [0.0, 0.0, 0.0]
+        for _ in range(3):
+          act, _ = CI.apply(CC.as_reader(), t)
+          t += 10_000_000
+        if k == 10:
+          assert act.accel <= 0.1, (car, act.accel)
+
+  def test_gas_override_clears_pb_and_no_release_jab(self):
+    # Regression for the gas-override triple bug:
+    # (1) PB must stay 0 during active gas override AND across the 1-tick gasPressed=False, longActive=False pipeline lag (k=14),
+    #     preventing stale PB=1 brake jabs on pedal lift (seen on 6.7-24.6% of real releases / 26.6% of 100 Hz lifts).
+    # (2) pcm_offset must remain slew-limited during override (reverting to unslewed snap drops k=15 act.accel from 1.20 -> 0.50).
+    CI = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
+    t = 0
+    for k in range(25):
+      override = 10 <= k < 15
+      # Include a 1-tick gasPressed=False, longActive=False pipeline lag on k=14
+      gas_pressed = 10 <= k < 14
+      CI.CS.out.vEgo, CI.CS.out.aEgo, CI.CS.out.standstill = 15.0, 0.5, False
+      CI.CS.gvc = 0.5
+      CI.CS.out.cruiseState.enabled = True
+      CI.CS.out.gasPressed = gas_pressed
+      CI.CS.pcm_acc_status = 8
+      CI.CS.pcm_neutral_force = -200.0
+      # During override ACCEL_CMD jumps to 0 while PCM down-slews ACCEL_NET slowly (would snap pcm_offset high if unslewed)
+      CI.CS.pcm_accel_net = 1.5 if k < 10 else max(1.5 - 0.12 * (k - 9), 0.1)
+      CI.CS.pcm_acc_braking = False
+      CC = CarControl()
+      CC.enabled = True
+      CC.longActive = not override
+      CC.actuators.accel = 0.0 if override else 1.5
+      CC.orientationNED = [0.0, 0.0, 0.0]
+      pb = None
+      for _ in range(3):
+        act, cans = CI.apply(CC.as_reader(), t)
+        t += 10_000_000
+        for addr, dat, _ in cans:
+          if addr == 0x343:
+            pb = (dat[3] >> 6) & 1
+      if override:
+        assert pb == 0, k
+      elif k == 15:
+        assert act.accel > 1.0, act.accel
+
+    # Regression for at_floor upward-slew deadlock during gas override (caught in staged audit; 8.9% of real overrides):
+    # starting from negative pcm_offset (< no-brake floor) with PB=0 and ACCEL_CMD=0 must still track readback upward
+    # because ACCEL_NET + brake_rebase >> no_brake_floor; without the readback gate, release surged to 0.589 (hence tight < 0.3 assertion).
+    CI2 = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
+    t = 0
+    for k in range(35):
+      override = k >= 10
+      CI2.CS.out.vEgo, CI2.CS.out.aEgo, CI2.CS.out.standstill = 1.0, 0.0, False
+      CI2.CS.gvc = 0.0
+      CI2.CS.out.cruiseState.enabled = True
+      CI2.CS.out.gasPressed = override
+      CI2.CS.pcm_acc_status = 8
+      CI2.CS.pcm_neutral_force = 900.0
+      CI2.CS.pcm_accel_net = -1.5 if k < 10 else 0.2
+      CI2.CS.pcm_acc_braking = not override
+      CC = CarControl()
+      CC.enabled = True
+      CC.longActive = not override
+      CC.actuators.accel = 0.0 if override else -0.5
+      CC.orientationNED = [0.0, 0.0, 0.0]
+      for _ in range(3):
+        CI2.apply(CC.as_reader(), t)
+        t += 10_000_000
+    # On release, command must not surge from stale negative pcm_offset
+    CI2.CS.out.gasPressed = False
+    CC.longActive = True
+    CC.actuators.accel = 0.2
+    act, _ = CI2.apply(CC.as_reader(), t)
+    assert act.accel < 0.3, act.accel
