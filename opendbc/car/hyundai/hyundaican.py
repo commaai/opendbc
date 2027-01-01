@@ -170,16 +170,22 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, hud_control, se
   # Only send FCA11 on cars where it exists on the bus
   # On Camera SCC cars, FCA11 is not disabled, so we forward stock FCA11 back to the car forward hooks
   if use_fca and not (CP.flags & HyundaiFlags.CAMERA_SCC):
-    # note that some vehicles most likely have an alternate checksum/counter definition
-    # https://github.com/commaai/opendbc/commit/9ddcdb22c4929baf310295e832668e6e7fcfa602
     fca11_values = {
-      "CR_FCA_Alive": idx % 0xF,
       "PAINT1_Status": 1,
       "FCA_DrvSetStatus": 1,
       "FCA_Status": 1,  # AEB disabled
     }
-    fca11_dat = packer.make_can_msg("FCA11", 0, fca11_values)[1]
-    fca11_values["CR_FCA_ChkSum"] = hyundai_checksum(fca11_dat[:7])
+    if CP.flags & HyundaiFlags.CHECKSUM_FCA11_NIBBLE:
+      # byte 7 is a 4-bit counter (low nibble) and 4-bit nibble sum (high nibble)
+      fca11_values["CR_FCA_ChkSum"] = idx % 0xF
+      fca11_dat = packer.make_can_msg("FCA11", 0, fca11_values)[1]
+      fca11_values["CR_FCA_ChkSum"] |= (-sum(sum(divmod(b, 16)) for b in fca11_dat) % 0x10) << 4
+    else:
+      # note that some vehicles most likely have an alternate checksum/counter definition
+      # https://github.com/commaai/opendbc/commit/9ddcdb22c4929baf310295e832668e6e7fcfa602
+      fca11_values["CR_FCA_Alive"] = idx % 0xF
+      fca11_dat = packer.make_can_msg("FCA11", 0, fca11_values)[1]
+      fca11_values["CR_FCA_ChkSum"] = hyundai_checksum(fca11_dat[:7])
     commands.append(packer.make_can_msg("FCA11", 0, fca11_values))
 
   return commands

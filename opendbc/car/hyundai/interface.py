@@ -132,6 +132,9 @@ class CarInterface(CarInterfaceBase):
     ret.openpilotLongitudinalControl = alpha_long and ret.alphaLongitudinalAvailable
     ret.pcmCruise = not ret.openpilotLongitudinalControl
     ret.longitudinalActuatorDelay = 0.5
+    if candidate == CAR.HYUNDAI_IONIQ_HEV_2022:
+      # hybrid powertrain responds slowly, ~1s observed on launch (longitudinal maneuver testing)
+      ret.longitudinalActuatorDelay = 0.8
 
     if ret.openpilotLongitudinalControl:
       ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
