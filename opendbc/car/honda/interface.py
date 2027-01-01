@@ -165,9 +165,6 @@ class CarInterface(CarInterfaceBase):
       CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
       ret.steerActuatorDelay = 0.15
       CarControllerParams.BOSCH_GAS_LOOKUP_V = [0, 2000]
-      if not ret.openpilotLongitudinalControl:
-        # When using stock ACC, the radar intercepts and filters steering commands the EPS would otherwise accept
-        ret.minSteerSpeed = 70. * CV.KPH_TO_MS
 
     else:
       ret.steerActuatorDelay = 0.15
@@ -176,6 +173,10 @@ class CarInterface(CarInterfaceBase):
     if candidate == CAR.ACURA_RDX_3G_MMR:
       CarControllerParams.BOSCH_GAS_LOOKUP_V = [0, 2000] # alpha longitudinal pedal tuning
       ret.dashcamOnly = is_release  # TODO: release from dashcam when there's enough driving data for torqued/paramsd to converge
+
+    if candidate in (CAR.ACURA_MDX_4G, CAR.ACURA_RDX_3G_MMR, CAR.HONDA_ODYSSEY_5G_MMR) and not ret.openpilotLongitudinalControl:
+      # When using stock ACC, the radar intercepts and filters steering commands the EPS would otherwise accept
+      ret.minSteerSpeed = 70. * CV.KPH_TO_MS
 
     # These cars use alternate user brake msg (0x1BE)
     if 0x1BE in fingerprint[CAN.pt] and (candidate in (CAR.HONDA_ACCORD, CAR.HONDA_HRV_3G, CAR.ACURA_RDX_3G, CAR.ACURA_MDX_4G, CAR.ACURA_ADX) or
