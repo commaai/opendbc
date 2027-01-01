@@ -15,6 +15,7 @@ from opendbc.car.common.basedir import BASEDIR
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.common.simple_kalman import KF1D, get_kalman_gain
 from opendbc.car.values import PLATFORMS
+from opendbc.car.vin import VIN_UNKNOWN
 from opendbc.can import CANParser
 
 GearShifter = structs.CarState.GearShifter
@@ -144,8 +145,10 @@ class CarInterfaceBase(ABC):
 
   @classmethod
   def get_params(cls, candidate: str, fingerprint: dict[int, dict[int, int]], car_fw: list[structs.CarParams.CarFw],
-                 alpha_long: bool, is_release: bool, docs: bool) -> structs.CarParams:
+                 alpha_long: bool, is_release: bool, docs: bool, vin: str = VIN_UNKNOWN) -> structs.CarParams:
     ret = CarInterfaceBase.get_std_params(candidate)
+    # set before _get_params so ports can use the VIN
+    ret.carVin = vin
 
     platform = PLATFORMS[candidate]
     ret.wheelbase = platform.config.specs.wheelbase
