@@ -255,7 +255,7 @@ def get_checksum_state(dbc_name: str) -> ChecksumState | None:
     return ChecksumState(SignalType.HONDA_CHECKSUM, honda_checksum)
   elif dbc_name.startswith(("toyota_", "lexus_")):
     return ChecksumState(SignalType.TOYOTA_CHECKSUM, toyota_checksum)
-  elif dbc_name == "hyundai_can_generated":
+  elif dbc_name in ("hyundai_can_generated", "hyundai_can_2024_generated"):
     # TODO: some cars set them and some don't. check them on the ones that do set them
     return ChecksumState(SignalType.HYUNDAI_CHECKSUM, hyundai_can_checksum, hyundai_setup_signal, ignore_checksum=True, ignore_counter=True)
   elif dbc_name.startswith("hyundai_canfd_generated"):
