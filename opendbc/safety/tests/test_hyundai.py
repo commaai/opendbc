@@ -59,10 +59,12 @@ class TestHyundaiSafety(hyundai_common.HyundaiButtonBase, common.CarSafetyTest, 
 
   def test_other_gas_msgs_ignored(self):
     # E_EMS11 shares the gas RX slot, but is only parsed with the EV or hybrid gas flags
-    if self.SAFETY_PARAM & (HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.HYBRID_GAS):
-      raise unittest.SkipTest
-    self.assertTrue(self._rx(self.packer.make_can_msg_safety("E_EMS11", 0, {"Accel_Pedal_Pos": 1, "CR_Vcu_AccPedDep_Pos": 1})))
-    self.assertFalse(self.safety.get_gas_pressed_prev())
+    if not (self.SAFETY_PARAM & (HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.HYBRID_GAS)):
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("E_EMS11", 0, {"Accel_Pedal_Pos": 1, "CR_Vcu_AccPedDep_Pos": 1})))
+      self.assertFalse(self.safety.get_gas_pressed_prev())
+    if self.SAFETY_PARAM & (HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.HYBRID_GAS | HyundaiSafetyFlags.FCEV_GAS):
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("EMS16", 0, {"CF_Ems_AclAct": 1})))
+      self.assertFalse(self.safety.get_gas_pressed_prev())
 
 
 class TestHyundaiSafetyAltLimits(TestHyundaiSafety):
