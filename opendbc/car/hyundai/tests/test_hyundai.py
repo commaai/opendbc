@@ -2,7 +2,7 @@ import unittest
 
 from opendbc.car import gen_empty_fingerprint
 from opendbc.car.structs import CarParams
-from opendbc.car.fw_versions import build_fw_dict
+from opendbc.car.fw_versions import build_fw_dict, match_fw_to_car
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
@@ -118,7 +118,40 @@ class TestHyundaiFingerprint(unittest.TestCase):
           if b"-" not in code:
             continue
           part = code.split(b"-")[1]
+          # these Tucsons have their own torque tune, see test_tucson_santa_cruz_parts
+          if car_model == CAR.HYUNDAI_TUCSON_4TH_GEN and part == b'CW020':
+            continue
           assert not part.startswith(b'CW'), "Car has bad part number"
+
+  def test_tucson_santa_cruz_parts(self):
+    def fw(ecu, address, version):
+      return CarParams.CarFw(ecu=ecu, address=address, brand="hyundai", fwVersion=b'\xf1\x00' + version)
+
+    cw_camera = fw(Ecu.fwdCamera, 0x7c4, b'NX4 FR_CMR AT USA LHD 1.00 1.00 99211-CW020 14Z')
+    tucson_camera = fw(Ecu.fwdCamera, 0x7c4, b'NX4 FR_CMR AT USA LHD 1.00 1.00 99211-N9260 14Y')
+    cw_eps = fw(Ecu.eps, 0x7d4, b'NX4 MDPS C 1.00 1.01 56300-CW000 1A15')
+    tucson_radar = fw(Ecu.fwdRadar, 0x7d0, b'NX4__               1.01 1.00 99110-N9100         ')
+    santa_cruz_radar = fw(Ecu.fwdRadar, 0x7d0, b'NX4__               1.01 1.00 99110-K5000         ')
+
+    # The camera is shared, only the radar tells the Tucson and the Santa Cruz apart
+    for car_fw, expected in (
+      ([cw_camera, cw_eps, tucson_radar], {CAR.HYUNDAI_TUCSON_4TH_GEN}),
+      ([cw_camera, cw_eps, santa_cruz_radar], {CAR.HYUNDAI_SANTA_CRUZ_1ST_GEN}),
+      ([cw_camera, cw_eps], set()),
+    ):
+      assert match_fw_to_car(car_fw, "", allow_fuzzy=False)[1] == expected
+
+    def torque_tune(candidate, car_fw):
+      tune = CarInterface.get_params(candidate, gen_empty_fingerprint(), car_fw, False, False, False).lateralTuning.torque
+      return round(tune.latAccelFactor, 3), round(tune.friction, 3)
+
+    # Either part is enough to pick the tune, all other cars keep the one from the torque data
+    tucson = torque_tune(CAR.HYUNDAI_TUCSON_4TH_GEN, [])
+    assert tucson == torque_tune(CAR.HYUNDAI_TUCSON_4TH_GEN, [tucson_camera, tucson_radar])
+    for car_fw in ([cw_camera, tucson_radar], [tucson_camera, cw_eps], [cw_camera, cw_eps, tucson_radar]):
+      assert torque_tune(CAR.HYUNDAI_TUCSON_4TH_GEN, car_fw) == (5.4, 0.068) != tucson
+    for candidate in (CAR.HYUNDAI_SANTA_CRUZ_1ST_GEN, CAR.KIA_SPORTAGE_5TH_GEN):
+      assert torque_tune(candidate, [cw_camera, cw_eps]) == torque_tune(candidate, [])
 
   def test_correct_ecu_response_database(self):
     """
