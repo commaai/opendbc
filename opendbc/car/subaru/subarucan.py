@@ -26,6 +26,36 @@ def create_steering_status(packer):
   return packer.make_can_msg("ES_LKAS_State", 0, {})
 
 
+def create_es_lkas_alert(packer, es_lkas_alert_msg, lateral_active, visual_alert):
+  values = {s: es_lkas_alert_msg[s] for s in [
+    "COUNTER",
+    "Signal1",
+    "LKAS_Alert",
+    "LKAS_Alert_Msg",
+    "LKAS_HUD_Lights",
+    "ACC_Lead_LED",
+    "Signal2",
+  ]}
+
+  # Suppress stock EyeSight hands-on nag and LKAS-disabled alerts on 0x3C4 while openpilot is actively steering
+  if lateral_active and visual_alert != VisualAlert.steerRequired:
+    if values["LKAS_Alert_Msg"] in (1, 7):
+      values["LKAS_Alert_Msg"] = 0
+      if values["LKAS_HUD_Lights"] in (1, 2, 4, 48):
+        values["LKAS_HUD_Lights"] = 0
+      if values["LKAS_Alert"] in (24, 27, 28, 30):
+        values["LKAS_Alert"] = 0
+    elif values["LKAS_Alert_Msg"] == 0:
+      if values["LKAS_Alert"] in (27, 30):
+        values["LKAS_Alert"] = 0
+        if values["LKAS_HUD_Lights"] in (1, 2, 4, 48):
+          values["LKAS_HUD_Lights"] = 0
+      elif values["LKAS_Alert"] == 0 and values["LKAS_HUD_Lights"] == 2:
+        values["LKAS_HUD_Lights"] = 0
+
+  return packer.make_can_msg("ES_LKAS_Alert", 0, values)
+
+
 def create_es_distance(packer, frame, es_distance_msg, bus, pcm_cancel_cmd, long_enabled = False, brake_cmd = False, cruise_throttle = 0):
   values = {s: es_distance_msg[s] for s in [
     "CHECKSUM",

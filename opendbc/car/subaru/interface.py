@@ -19,13 +19,15 @@ class CarInterface(CarInterfaceBase):
     # - to find the Cruise_Activated bit from the car
     # - proper panda safety setup (use the correct cruise_activated bit, throttle from Throttle_Hybrid, etc)
     ret.dashcamOnly = bool(ret.flags & (SubaruFlags.PREGLOBAL | SubaruFlags.LKAS_ANGLE | SubaruFlags.HYBRID))
-    if candidate == CAR.SUBARU_CROSSTREK_2025:
+    if candidate in (CAR.SUBARU_CROSSTREK_2025, CAR.SUBARU_ASCENT_2023):
       ret.dashcamOnly = is_release  # angle safety is debug only
     ret.autoResumeSng = False
 
     # Detect infotainment message sent from the camera
     if not (ret.flags & SubaruFlags.PREGLOBAL) and 0x323 in fingerprint[2]:
       ret.flags |= SubaruFlags.SEND_INFOTAINMENT.value
+    if candidate == CAR.SUBARU_ASCENT_2023 and fingerprint[2].get(0x3C4) == 8:
+      ret.flags |= SubaruFlags.ASCENT_LKAS_ALERT.value
 
     if ret.flags & SubaruFlags.PREGLOBAL:
       if 0x25c in fingerprint[0]:
@@ -39,6 +41,8 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.GEN2.value
       if ret.flags & SubaruFlags.LKAS_ANGLE:
         ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.LKAS_ANGLE.value
+        if ret.flags & SubaruFlags.ASCENT_LKAS_ALERT:
+          ret.safetyConfigs[0].safetyParam |= SubaruSafetyFlags.ASCENT_LKAS_ALERT.value
 
     ret.steerLimitTimer = 0.4
     ret.steerActuatorDelay = 0.1

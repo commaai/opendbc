@@ -28,6 +28,7 @@ class CarController(CarControllerBase):
     self.apply_torque_last = 0
     self.apply_angle_last = 0
     self.lat_ready = False
+    self.lat_active_last = False
 
     self.cruise_button_prev = 0
     self.steer_rate_counter = 0
@@ -48,6 +49,7 @@ class CarController(CarControllerBase):
     if (self.frame % self.p.STEER_STEP) == 0 and self.CP.flags & SubaruFlags.LKAS_ANGLE:
       # the EPS faults if the driver turns past the max angle while we steer, 5 deg margin to not toggle at the limit
       lat_active = CC.latActive and self.lat_ready and abs(CS.out.steeringAngleDeg) < self.p.ANGLE_LIMITS.STEER_ANGLE_MAX + 5
+      self.lat_active_last = lat_active
 
       # smooth the desired angle at low speed to prevent steering wheel oscillation
       self.angle_filter.x = self.apply_angle_last
@@ -113,6 +115,10 @@ class CarController(CarControllerBase):
       cruise_brake = CarControllerParams.BRAKE_MIN
 
     # *** alerts and pcm cancel ***
+    if self.CP.flags & SubaruFlags.ASCENT_LKAS_ALERT and CS.es_lkas_alert_msg is not None:
+      can_sends.append(subarucan.create_es_lkas_alert(
+        self.packer, CS.es_lkas_alert_msg, self.lat_active_last and CC.latActive, hud_control.visualAlert))
+
     if self.CP.flags & SubaruFlags.PREGLOBAL:
       if self.frame % 5 == 0:
         # 1 = main, 2 = set shallow, 3 = set deep, 4 = resume shallow, 5 = resume deep

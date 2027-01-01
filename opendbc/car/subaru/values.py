@@ -64,6 +64,7 @@ class SubaruSafetyFlags(IntFlag):
   LONG = 2
   PREGLOBAL_REVERSED_DRIVER_TORQUE = 4
   LKAS_ANGLE = 8
+  ASCENT_LKAS_ALERT = 16
 
 
 class SubaruFlags(IntFlag):
@@ -71,6 +72,7 @@ class SubaruFlags(IntFlag):
   SEND_INFOTAINMENT = 1
   DISABLE_EYESIGHT = 2
   HAS_BSM = 128  # blind spot monitoring
+  ASCENT_LKAS_ALERT = 256  # camera sends 0x3C4 hands-on alert
 
   # Static flags
   GLOBAL_GEN2 = 4
@@ -216,7 +218,7 @@ class CAR(Platforms):
   )
   SUBARU_ASCENT_2023 = SubaruGen2PlatformConfig(
     [SubaruCarDocs("Subaru Ascent 2023-25", "All", car_parts=CarParts.common([CarHarness.subaru_d]))],
-    SUBARU_ASCENT.specs,
+    CarSpecs(wheelbase=2.89, steerRatio=16.5),
     flags=SubaruFlags.LKAS_ANGLE,
   )
   SUBARU_CROSSTREK_2025 = SubaruGen2PlatformConfig(
