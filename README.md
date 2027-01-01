@@ -101,13 +101,13 @@ The entirety of a car port lives in `opendbc/car/<brand>/`:
 
 ### Reverse Engineer CAN messages
 
-Start off by recording a route with lots of interesting events: enable LKAS and ACC, turn the steering wheel both extremes, etc. Then, load up that route in [cabana](https://github.com/commaai/openpilot/tree/master/tools/cabana).
+Start off by recording a route with lots of interesting events: enable LKAS and ACC, turn the steering wheel both extremes, etc. Then, load up that route in [cabana](https://github.com/commaai/openpilot/tree/master/openpilot/tools/cabana).
 
 ### Tuning
 
 #### Longitudinal
 
-Use the [longitudinal maneuvers](https://github.com/commaai/openpilot/tree/master/tools/longitudinal_maneuvers) report to evaluate your car's longitudinal control and tune it.
+Use the [longitudinal maneuvers](https://github.com/commaai/openpilot/tree/master/openpilot/tools/longitudinal_maneuvers) report to evaluate your car's longitudinal control and tune it.
 
 ### Validation
 
@@ -192,7 +192,7 @@ In addition to the standard bounties, we also offer higher value bounties for mo
 * **[panda](https://github.com/commaai/panda)**: hardware used to get on a car's CAN bus
 * **[ECU](https://en.wikipedia.org/wiki/Electronic_control_unit)**: computers or control modules inside the car
 * **[CAN bus](https://en.wikipedia.org/wiki/CAN_bus)**: a bus that connects the ECUs in a car
-* **[cabana](https://github.com/commaai/openpilot/tree/master/tools/cabana#readme)**: our tool for reverse engineering CAN messages
+* **[cabana](https://github.com/commaai/openpilot/tree/master/openpilot/tools/cabana#readme)**: our tool for reverse engineering CAN messages
 * **[DBC file](https://en.wikipedia.org/wiki/CAN_bus#DBC)**: contains definitions for messages on a CAN bus
 * **[openpilot](https://github.com/commaai/openpilot)**: an ADAS system for cars supported by opendbc
 * **[comma](https://github.com/commaai)**: the company behind opendbc
@@ -203,9 +203,9 @@ In addition to the standard bounties, we also offer higher value bounties for mo
 * [*How Do We Control The Car?*](https://www.youtube.com/watch?v=nNU6ipme878&pp=ygUoY29tbWEgY29uIDIwMjEgaG93IGRvIHdlIGNvbnRyb2wgdGhlIGNhcg%3D%3D) by [@robbederks](https://github.com/robbederks) from COMMA_CON 2021
 * [*How to Port a Car*](https://www.youtube.com/watch?v=XxPS5TpTUnI&t=142s&pp=ygUPamFzb24gY29tbWEgY29u) by [@jyoung8607](https://github.com/jyoung8607) from COMMA_CON 2023
 * [commaCarSegments](https://huggingface.co/datasets/commaai/commaCarSegments): a massive dataset of CAN data from 300 different car models
-* [cabana](https://github.com/commaai/openpilot/tree/master/tools/cabana#readme): our tool for reverse engineering CAN messages
-* [can_print_changes.py](https://github.com/commaai/openpilot/blob/master/selfdrive/debug/can_print_changes.py): diff the whole CAN bus across two drives, such as one without any LKAS and one with LKAS
-* [longitudinal maneuvers](https://github.com/commaai/openpilot/tree/master/tools/longitudinal_maneuvers): a tool for evaluating and tuning longitudinal control
+* [cabana](https://github.com/commaai/openpilot/tree/master/openpilot/tools/cabana#readme): our tool for reverse engineering CAN messages
+* [can_print_changes.py](https://github.com/commaai/openpilot/blob/master/tools/scripts/car/can_print_changes.py): diff the whole CAN bus across two drives, such as one without any LKAS and one with LKAS
+* [longitudinal maneuvers](https://github.com/commaai/openpilot/tree/master/openpilot/tools/longitudinal_maneuvers): a tool for evaluating and tuning longitudinal control
 * [opendbc data](https://commaai.github.io/opendbc-data/): a repository of longitudinal maneuver evaluations
 
 ## Come work with us -- [comma.ai/jobs](https://comma.ai/jobs)
