@@ -39,7 +39,8 @@ class RadarInterface(RadarInterfaceBase):
     if not rcp.can_valid:
       ret.errors.canError = True
 
-    if rcp.vl['STATUS_MSG']['RADAR_STATUS'] != 1 or rcp.vl['STATUS_MSG']['RADAR_PRE_FAULT'] != 0:
+    # no points while initializing, or at a standstill in non-US cars, isn't a fault
+    if rcp.vl['STATUS_MSG']['RADAR_STATUS'] not in (0, 1) or rcp.vl['STATUS_MSG']['RADAR_PRE_FAULT'] != 0:
       ret.errors.radarUnavailableTemporary = True
 
     for ii in sorted(updated_messages):
