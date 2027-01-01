@@ -356,6 +356,8 @@ class TestToyotaSecOcSafetyBase(TestToyotaSafetyBase):
 
 class TestToyotaSecOcSafetyStockLongitudinal(TestToyotaSecOcSafetyBase, TestToyotaStockLongitudinalBase):
 
+  TX_MSGS = [[0x131, 0]] + TOYOTA_COMMON_TX_MSGS
+
   @property
   def SAFETY_PARAM(self):
     return self.EPS_SCALE | ToyotaSafetyFlags.STOCK_LONGITUDINAL | ToyotaSafetyFlags.SECOC
