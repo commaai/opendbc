@@ -427,6 +427,49 @@ int safety_fwd_hook(int bus_num, int addr) {
   return destination_bus;
 }
 
+// the current copy's reply: data starts as msg's, returns true to send it
+static bool reply_hook_copy(const CANPacket_t *msg, uint8_t *data) {
+  uint32_t len = GET_LEN(msg);
+  for (uint32_t i = 0U; i < len; i++) {
+    data[i] = msg->data[i];
+  }
+  bool send_reply = false;
+  // a reply is a send: none with a relay malfunction, as in tx_hook_copy
+  if (!safety.relay_malfunction && (safety_setup.current_hooks->reply != NULL)) {
+    send_reply = safety_setup.current_hooks->reply(msg, data);
+  }
+  return send_reply;
+}
+
+// Call after safety_rx_hook, with the same received frame. Returns true to send reply at once on msg's bus. reply is
+// msg with its data changed, written whatever is returned. A reply goes out only if both copies make the same one.
+bool safety_reply_hook(const CANPacket_t *msg, CANPacket_t *reply) {
+  uint8_t data_b[CANPACKET_DATA_SIZE_MAX];
+  safety_ts = microsecond_timer_get();
+  current_copy = &safety_b;
+  bool send_reply_b = reply_hook_copy(msg, data_b);
+  current_copy = &safety_a;
+  bool send_reply = reply_hook_copy(msg, reply->data);
+
+  bool same = send_reply == send_reply_b;
+  uint32_t len = GET_LEN(msg);
+  for (uint32_t i = 0U; i < len; i++) {
+    if (reply->data[i] != data_b[i]) {
+      same = false;
+    }
+  }
+
+  reply->fd = msg->fd;
+  reply->bus = msg->bus;
+  reply->data_len_code = msg->data_len_code;
+  reply->rejected = 0U;
+  reply->returned = 0U;
+  reply->extended = msg->extended;
+  reply->addr = msg->addr;
+  reply->checksum = 0U;
+  return safety_redundancy_check(same) && send_reply;
+}
+
 // 1Hz safety function called by main
 void safety_tick(void) {
   safety_ts = microsecond_timer_get();

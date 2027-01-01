@@ -2,6 +2,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.fordcan import CanBus
+from opendbc.car.ford.lead import TIME_GAP
 from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags
 from opendbc.car.interfaces import CarStateBase
 
@@ -19,6 +20,10 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
+    self.lead_allowed = False
+    self.acc_gap = 3
+    self.acc_set_speed = 0.0
+    self.ford_accel = 0.0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -108,6 +113,22 @@ class CarState(CarStateBase):
     # Stock values from IPMA so that we can retain some stock functionality
     self.acc_tja_status_stock_values = cp_cam.vl["ACCDATA_3"]
     self.lkas_status_stock_values = cp_cam.vl["IPMA_Data"]
+    if self.CP.openpilotLongitudinalControl and self.CP.flags & FordFlags.TRON:
+      acc = cp_cam.vl["ACCDATA"]
+      brake = acc["AccBrkTot_A_Rq"]
+      propulsion = acc["AccPrpl_A_Rq"]
+      if acc["AccBrkDecel_B_Rq"]:
+        self.ford_accel = brake
+      else:
+        self.ford_accel = min(acc["AccPrpl_A_Pred"], propulsion if propulsion > -4.9 else brake)
+
+      status = self.acc_tja_status_stock_values
+      self.acc_gap = int(status["AccTGap_D_Dsply"])
+      ret.carNotReady = status["FcwMemStat_B_Actl"] != 0 or self.acc_gap not in TIME_GAP
+      self.lead_allowed = not ret.carNotReady and status["AccMemEnbl_B_RqDrv"] == 1
+      rq_set_kph = cp.vl["EngVehicleSpThrottle2"]["Veh_V_RqCcSet"]
+      self.acc_set_speed = rq_set_kph * CV.KPH_TO_MS if 0.0 < rq_set_kph < 255.0 else ret.cruiseState.speed
+      ret.cruiseState.standstill = False
 
     ret.buttonEvents = [
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
@@ -118,7 +139,12 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    pt_msgs = [("EngVehicleSpThrottle2", float('nan'))] if CP.flags & FordFlags.TRON and CP.openpilotLongitudinalControl else []
+    pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], pt_msgs, CanBus(CP).main)
+    if 0x202 in pt_parser.message_states:
+      pt_parser.message_states[0x202].ignore_counter = True
+      pt_parser.message_states[0x202].ignore_checksum = True
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).main),
+      Bus.pt: pt_parser,
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).camera),
     }
