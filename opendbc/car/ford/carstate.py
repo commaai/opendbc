@@ -2,7 +2,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.fordcan import CanBus
-from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags
+from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags, FORD_EV_CARS
 from opendbc.car.interfaces import CarStateBase
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -19,6 +19,7 @@ class CarState(CarStateBase):
 
     self.distance_button = 0
     self.lc_button = 0
+    self._abs_active_frames = 0
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.pt]
@@ -50,8 +51,15 @@ class CarState(CarStateBase):
     ret.steerFaultTemporary = cp.vl["EPAS_INFO"]["EPAS_Failure"] == 1
     ret.steerFaultPermanent = cp.vl["EPAS_INFO"]["EPAS_Failure"] in (2, 3)
     ret.espDisabled = cp.vl["Cluster_Info1_FD1"]["DrvSlipCtlMde_D_Rq"] != 0  # 0 is default mode
-    # the PSCM stops lane assist (LaActAvail_D_Actl -> 0) when ABS is active
-    ret.espActive = bool(cp.vl["DesiredTorqBrk"]["AbsActv_B_Actl"])
+    # the PSCM stops lane assist (LaActAvail_D_Actl -> 0) when ABS is active.
+    # On Ford EVs (Mach-E, Lightning), AbsActv_B_Actl can pulse briefly (1-2 frames) during normal
+    # regen-to-friction handoffs; debounce to >=5 consecutive frames so real ABS still triggers immediately.
+    raw_abs = bool(cp.vl["DesiredTorqBrk"]["AbsActv_B_Actl"])
+    if self.CP.carFingerprint in FORD_EV_CARS:
+      self._abs_active_frames = self._abs_active_frames + 1 if raw_abs else 0
+      ret.espActive = self._abs_active_frames >= 5
+    else:
+      ret.espActive = raw_abs
 
     if self.CP.flags & FordFlags.CANFD:
       # this signal is always 0 on non-CAN FD cars
