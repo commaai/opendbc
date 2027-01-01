@@ -15,7 +15,7 @@ from opendbc.car.hyundai.hyundaican import hyundai_can_checksum
 from opendbc.car.hyundai.hyundaicanfd import hkg_can_fd_checksum
 from opendbc.car.volkswagen.mlbcan import volkswagen_mlb_checksum
 from opendbc.car.volkswagen.mqbcan import volkswagen_meb_alt_crc_checksum, volkswagen_mqb_meb_checksum, xor_checksum
-from opendbc.car.tesla.teslacan import tesla_checksum
+from opendbc.car.tesla.teslacan import tesla_checksum, tesla_hw1_checksum
 from opendbc.car.body.bodycan import body_checksum
 from opendbc.car.byd.bydcan import byd_checksum
 from opendbc.car.psa.psacan import psa_checksum
@@ -209,6 +209,23 @@ def tesla_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
     sig.calc_checksum = tesla_checksum
 
 
+# tesla_can (Model S HW1): only the messages whose checksums and counters are verified on real drives
+TESLA_HW1_CHECKSUMS = ("DI_torque1Checksum", "DI_torque2Checksum", "DI_stateChecksum", "EPAS_sysStatusChecksum",
+                       "DAS_steeringControlChecksum", "DAS_controlChecksum", "GTW_statusChecksum",
+                       "MCU_chassisControlChecksum", "ESP_BChecksum")
+TESLA_HW1_COUNTERS = ("DI_torque1Counter", "DI_torque2Counter", "DI_stateCounter", "EPAS_sysStatusCounter",
+                      "DAS_steeringControlCounter", "DAS_controlCounter", "GTW_statusCounter", "ESP_BCounter",
+                      "MCU_chassisControlCounter")
+
+
+def tesla_hw1_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
+  if sig.name in TESLA_HW1_COUNTERS:
+    sig.type = SignalType.COUNTER
+  elif sig.name in TESLA_HW1_CHECKSUMS:
+    sig.type = SignalType.TESLA_CHECKSUM
+    sig.calc_checksum = tesla_hw1_checksum
+
+
 def ford_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
   if sig.name in ("VehVActlBrk_No_Cnt", "VehVActlEng_No_Cnt", "VehRollYaw_No_Cnt"):
     sig.type = SignalType.COUNTER
@@ -278,6 +295,8 @@ def get_checksum_state(dbc_name: str) -> ChecksumState | None:
     return ChecksumState(SignalType.BODY_CHECKSUM, body_checksum)
   elif dbc_name.startswith("tesla_model3_party"):
     return ChecksumState(SignalType.TESLA_CHECKSUM, tesla_checksum, tesla_setup_signal)
+  elif dbc_name == "tesla_can":
+    return ChecksumState(SignalType.TESLA_CHECKSUM, tesla_hw1_checksum, tesla_hw1_setup_signal)
   elif dbc_name.startswith("psa_"):
     return ChecksumState(SignalType.PSA_CHECKSUM, psa_checksum)
   elif dbc_name.startswith("byd_"):

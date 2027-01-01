@@ -663,6 +663,12 @@ BO_ 1064 UI_telemetryControl: 8 GTW
 BO_ 522 BrakeMessage: 8 XXX
  SG_ driverBrakeStatus : 2|2@1+ (1,0) [0|3] "" XXX
 
+BO_ 529 RCM_status: 8 RCM
+ SG_ RCM_buckleDriverStatus : 15|2@0+ (1,0) [0|3] "" NEO
+ SG_ RCM_bucklePassengerStatus : 11|2@0+ (1,0) [0|3] "" NEO
+ SG_ RCM_statusCounter : 55|4@0+ (1,0) [0|15] "" NEO
+ SG_ RCM_statusChecksum : 63|8@0+ (1,0) [0|255] "" NEO
+
 BO_ 921 AutopilotStatus: 8 XXX
  SG_ autopilotStatus : 0|4@1+ (1,0) [0|0] "" XXX
  SG_ DAS_blindSpotRearLeft : 4|2@1+ (1,0) [0|0] "" XXX

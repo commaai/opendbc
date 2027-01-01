@@ -80,6 +80,7 @@
 
 // Conversions
 #define KPH_TO_MS (1.0f / 3.6f)
+#define MPH_TO_MS 0.44704f
 
 // sample struct that keeps 6 samples in memory
 struct sample_t {
@@ -380,6 +381,7 @@ typedef struct {
   bool subaru_pg_reversed_driver_torque;
 
   bool tesla_longitudinal;
+  bool tesla_hw1;
 
   bool toyota_secoc;
   bool toyota_alt_brake;

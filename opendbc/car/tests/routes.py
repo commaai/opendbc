@@ -39,6 +39,7 @@ non_tested_cars = [
   # These are on the 2-bit DAS_steeringControlType firmware, which is dashcam only, need new routes
   TESLA.TESLA_MODEL_X,
 
+  TESLA.TESLA_MODEL_S_HW1,  # needs a route uploaded to openpilotci
 ]
 
 

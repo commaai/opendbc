@@ -2,6 +2,7 @@
 import unittest
 import numpy as np
 
+from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.tesla.values import CarControllerParams, TeslaSafetyFlags
 from opendbc.car.tesla.carcontroller import get_safety_CP
@@ -37,6 +38,9 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
 
   STANDSTILL_THRESHOLD = 0.1
 
+  # forwarded by the camera only while Autopark/Summon is active
+  AUTOPARK_FWD_ADDR = MSG_APS_eacMonitor
+
   # Angle control limits
   STEER_ANGLE_MAX = 360  # deg
   DEG_TO_CAN = 10
@@ -50,6 +54,20 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
   INACTIVE_ACCEL = 0.0
 
   cnt_angle_cmd = 0
+
+  @staticmethod
+  def _can_speed(speed):
+    # match DI_vehicleSpeed rounding on CAN
+    return away_round(speed / 0.08 * 3.6) * 0.08 / 3.6
+
+  @staticmethod
+  def _can_speed_2(speed):
+    # match ESP_vehicleSpeed rounding on CAN
+    return away_round(speed * 2 * 3.6) / 2 / 3.6
+
+  def _lateral_test_speed(self, speed):
+    # the lateral tests measure speed + 1, which must be on the CAN grid: 1 m/s is 45 DI_vehicleSpeed steps
+    return round_speed(self._can_speed(speed))
 
   def _get_steer_cmd_angle_max(self, speed):
     return get_max_angle_vm(max(speed, 1), self.VM, CarControllerParams)
@@ -135,10 +153,9 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
     # Tesla relies on speed for lateral limits close to ISO 11270, so it checks two sources
     for speed in np.arange(0, 40, 0.5):
       # match signal rounding on CAN
-      speed = away_round(speed / 0.08 * 3.6) * 0.08 / 3.6
+      speed = self._can_speed(speed)
       for speed_delta in np.arange(-5, 5, 0.1):
-        speed_2 = max(speed + speed_delta, 0)
-        speed_2 = away_round(speed_2 * 2 * 3.6) / 2 / 3.6
+        speed_2 = self._can_speed_2(max(speed + speed_delta, 0))
 
         # Set controls allowed in between rx since first message can reset it
         self.assertTrue(self._rx(self._speed_msg(speed)))
@@ -203,7 +220,7 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
       self.assertNotEqual(autopark_active, self._tx(self._angle_cmd_msg(0, True)))
       self.assertNotEqual(autopark_active, self._tx(self._long_control_msg(0, acc_state=self.acc_states["ACC_CANCEL_GENERIC_SILENT"])))
       self.assertNotEqual(autopark_active or not self.LONGITUDINAL, self._tx(self._long_control_msg(0, acc_state=self.acc_states["ACC_ON"])))
-      self.assertEqual(0 if autopark_active else -1, self.safety.safety_fwd_hook(2, MSG_APS_eacMonitor))
+      self.assertEqual(0 if autopark_active else -1, self.safety.safety_fwd_hook(2, self.AUTOPARK_FWD_ADDR))
 
       # Regain controls when Autopark disables
       self._rx(self._pcm_status_msg(True, 0))
@@ -246,8 +263,7 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
   def test_lateral_accel_limit(self):
     for speed in np.linspace(0, 40, 100):
       speed = max(speed, 1)
-      # match DI_vehicleSpeed rounding on CAN
-      speed = round_speed(away_round(speed / 0.08 * 3.6) * 0.08 / 3.6)
+      speed = self._lateral_test_speed(speed)
       for sign in (-1, 1):
         self.safety.set_controls_allowed(True)
         self._reset_speed_measurement(speed + 1)  # safety fudges the speed
@@ -274,8 +290,7 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
   def test_lateral_jerk_limit(self):
     for speed in np.linspace(0, 40, 100):
       speed = max(speed, 1)
-      # match DI_vehicleSpeed rounding on CAN
-      speed = round_speed(away_round(speed / 0.08 * 3.6) * 0.08 / 3.6)
+      speed = self._lateral_test_speed(speed)
       for sign in (-1, 1):  # (-1, 1):
         self.safety.set_controls_allowed(True)
         self._reset_speed_measurement(speed + 1)  # safety fudges the speed
@@ -394,6 +409,156 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertFalse(self._tx(self._long_control_msg(set_speed=0, accel_limits=(-0.1, -0.1))))
 
 
+TESLA_HW1_DBC = "tesla_can"
+
+
+class TestTeslaHW1SafetyBase(TestTeslaSafetyBase):
+  """The Tesla safety tests on Model S HW1 (Autopilot 1) messages"""
+  DBC = TESLA_HW1_DBC
+
+  RELAY_MALFUNCTION_ADDRS = {0: (MSG_DAS_steeringControl,)}
+  FWD_BLACKLISTED_ADDRS = {2: [MSG_DAS_steeringControl]}
+  TX_MSGS = [[MSG_DAS_steeringControl, 0], [MSG_DAS_Control, 0]]
+
+  # HW1 has no APS_eacMonitor, the steering command is what the camera forwards during Autopark/Summon
+  AUTOPARK_FWD_ADDR = MSG_DAS_steeringControl
+
+  # any nonzero DI_vehicleSpeed is moving
+  STANDSTILL_THRESHOLD = 0
+
+  # driverBrakeStatus 0 and 3 are undefined
+  RX_QUALITY_FLAGS = {
+    "BrakeMessage": {"driverBrakeStatus": (1, 2)},
+  }
+
+  def setUp(self):
+    super(TestTeslaSafetyBase, self).setUp()  # skip the Model 3/Y DBC setup
+    self.VM = VehicleModel(get_safety_CP(hw1=True))
+    self.define = CANDefine(TESLA_HW1_DBC)
+    self.acc_states = {d: v for v, d in self.define.dv["DAS_control"]["DAS_accState"].items()}
+
+    # On HW1, Autopark/Summon is commanded by the camera in DAS_accState
+    self.autopark_states = {"SELFPARK_STARTED": self.acc_states["APC_SELFPARK_START"]}
+    self.active_autopark_states = [self.acc_states[s] for s in ("APC_BACKWARD", "APC_FORWARD", "APC_COMPLETE", "APC_SELFPARK_START")]
+
+    # 2 bits on HW1
+    self.steer_control_types = {"NONE": 0, "ANGLE_CONTROL": 1, "LANE_KEEP_ASSIST": 2}
+
+  @staticmethod
+  def _can_speed(speed):
+    # match DI_vehicleSpeed (0.05 MPH) rounding on CAN
+    return away_round(speed / CV.MPH_TO_MS / 0.05) * 0.05 * CV.MPH_TO_MS
+
+  @staticmethod
+  def _can_speed_2(speed):
+    # match ESP_vehicleSpeed (0.01 kph) rounding on CAN
+    return away_round(speed * 3.6 / 0.01) * 0.01 / 3.6
+
+  def _lateral_test_speed(self, speed):
+    # 1 m/s isn't a whole number of 0.05 MPH steps, so put the measured speed + 1 on the CAN grid instead,
+    # at or above the requested speed: safety's fudged speed is at least 1 m/s
+    measured = round_speed(self._can_speed(speed + 1))
+    if measured < speed + 1:
+      measured = round_speed(self._can_speed(speed + 1 + 0.05 * CV.MPH_TO_MS))
+    return measured - 1
+
+  def _angle_meas_msg(self, angle: float, hands_on_level: int = 0, eac_status: int = 1, eac_error_code: int = 0):
+    values = {"EPAS_internalSAS": angle, "EPAS_handsOnLevel": hands_on_level,
+              "EPAS_eacStatus": eac_status, "EPAS_eacErrorCode": eac_error_code}
+    return self.packer.make_can_msg_safety("EPAS_sysStatus", 0, values)
+
+  def _user_brake_msg(self, brake):
+    return self.packer.make_can_msg_safety("BrakeMessage", 0, {"driverBrakeStatus": 2 if brake else 1})
+
+  def _speed_msg(self, speed):
+    return self.packer.make_can_msg_safety("DI_torque2", 0, {"DI_vehicleSpeed": speed / CV.MPH_TO_MS})
+
+  def _speed_msg_2(self, speed):
+    return self.packer.make_can_msg_safety("ESP_B", 0, {"ESP_vehicleSpeed": speed * 3.6})
+
+  def _vehicle_moving_msg(self, speed: float):
+    return self._speed_msg(speed)
+
+  def _user_gas_msg(self, gas):
+    return self.packer.make_can_msg_safety("DI_torque1", 0, {"DI_pedalPos": gas})
+
+  def _pcm_status_msg(self, enable, autopark_state=0):
+    # Autopark/Summon comes from the camera, cruise from the drive inverter
+    self.assertTrue(self._rx(self._long_control_msg(0, acc_state=autopark_state, bus=2)))
+    return self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": 2 if enable else 0})
+
+  def test_vehicle_speed_measurements(self):
+    # OVERRIDDEN: DI_vehicleSpeed goes up to 179.75 MPH
+    self._common_measurement_test(self._speed_msg, 0, 80, 1, self.safety.get_vehicle_speed_min, self.safety.get_vehicle_speed_max)
+
+  def test_reverse_speed(self):
+    # DI_vehicleSpeed is negative in reverse, the measured speed isn't
+    for speed in (0.5, 1.0, 5.0):
+      self._reset_speed_measurement(-speed)
+      self.assertAlmostEqual(self.safety.get_vehicle_speed_max(), speed, delta=0.05)
+      self.assertTrue(self.safety.get_vehicle_moving())
+
+  def test_cruise_states(self):
+    # OVERRIDDEN: DI_cruiseState is 4 bits on HW1
+    for state in range(16):
+      self._rx(self._pcm_status_msg(False))
+      self._rx(self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": state}))
+      self.assertEqual(state in (2, 3, 4, 6, 7), self.safety.get_controls_allowed())
+
+  def test_steering_control_type(self):
+    # OVERRIDDEN: 2 bits. Only angle control is allowed
+    self.safety.set_controls_allowed(True)
+    for steer_control_type in range(4):
+      should_tx = steer_control_type in (self.steer_control_types["NONE"], self.steer_control_types["ANGLE_CONTROL"])
+      self.assertEqual(should_tx, self._tx(self._angle_cmd_msg(0, state=steer_control_type)))
+
+  def test_model3_y_msgs_ignored(self):
+    # HW1 sends other msgs at some Model 3/Y addresses (0x145 is on the bus), they must not be read as Model 3/Y's
+    model3_y_packer = common.CANPackerSafety(TESLA_DBC)
+    self._reset_speed_measurement(10)
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._rx(model3_y_packer.make_can_msg_safety("ESP_status", 0, {"ESP_driverBrakeApply": 2})))
+    self.assertTrue(self._rx(model3_y_packer.make_can_msg_safety("DI_speed", 0, {"DI_vehicleSpeed": 100})))
+    self.assertTrue(self._rx(model3_y_packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": 0, "DI_autoparkState": 3})))
+    self.assertFalse(self.safety.get_brake_pressed_prev())
+    self.assertAlmostEqual(self.safety.get_vehicle_speed_max(), 10, delta=0.05)
+    self.assertTrue(self.safety.get_controls_allowed())
+
+  def _esp_b_msg(self, speed_qf):
+    return self.packer.make_can_msg_safety("ESP_B", 0, {"ESP_vehicleSpeed": 36.0, "ESP_vehicleSpeedQF": speed_qf})
+
+  def test_hw1_checksums(self):
+    # the drive inverter messages add a constant to the Tesla checksum, ESP_B has its own
+    for msg_func, checksum_byte in ((lambda: self._speed_msg(10), 5), (lambda: self._user_gas_msg(1), 7),
+                                    (lambda: self._pcm_status_msg(False), 7), (lambda: self._esp_b_msg(3), 4),
+                                    (lambda: self._esp_b_msg(1), 4)):
+      self.assertTrue(self._rx(msg_func()))
+      # next counter, wrong checksum
+      msg = msg_func()
+      msg[0].data[checksum_byte] = (msg[0].data[checksum_byte] + 1) & 0xFF
+      self.assertFalse(self._rx(msg), hex(msg[0].addr))
+
+  def test_esp_b_checksum_covers_speed_group(self):
+    # speed and its quality flag are covered (the counter is covered by the varying counters above), wheel pulse counts aren't
+    for byte, mask, covered in ((5, 0x01, True), (6, 0x80, True), (7, 0x01, True), (7, 0x02, True), (0, 0xFF, False),
+                                (3, 0x01, False)):
+      self.assertTrue(self._rx(self._esp_b_msg(3)))
+      msg = self._esp_b_msg(3)
+      msg[0].data[byte] ^= mask
+      self.assertEqual(not covered, self._rx(msg), (byte, mask))
+
+
+class TestTeslaHW1StockSafety(TestTeslaHW1SafetyBase, TestTeslaStockSafety):
+  SAFETY_PARAM = TeslaSafetyFlags.HW1
+
+
+class TestTeslaHW1LongitudinalSafety(TestTeslaHW1SafetyBase, TestTeslaLongitudinalSafety):
+  SAFETY_PARAM = TeslaSafetyFlags.HW1 | TeslaSafetyFlags.LONG_CONTROL
+
+  RELAY_MALFUNCTION_ADDRS = {0: (MSG_DAS_steeringControl, MSG_DAS_Control)}
+  FWD_BLACKLISTED_ADDRS = {2: [MSG_DAS_steeringControl, MSG_DAS_Control]}
+
+
 class TestTeslaIgnition(common.CanIgnitionSafetyTest):
   DBC = TESLA_DBC
   IGNITION_VALUES = range(4)
@@ -403,6 +568,29 @@ class TestTeslaIgnition(common.CanIgnitionSafetyTest):
   def _ignition_msg(self, value, counter=None, bus=0):
     return self.packer.make_can_msg_safety("VCFRONT_LVPowerState", bus,
                                            {"VCFRONT_LVPowerStateCounter": counter, "VCFRONT_vehiclePowerState": value})
+
+
+class TestTeslaHW1Ignition(common.CanIgnitionSafetyTest):
+  DBC = TESLA_HW1_DBC
+  IGNITION_VALUES = range(2)
+  IGNITION_ON_VALUES = {1}  # GTW_driveRailReq
+  IGNITION_COUNTER_MOD = 16
+
+  def _ignition_msg(self, value, counter=None, bus=0):
+    return self.packer.make_can_msg_safety("GTW_status", bus, {"GTW_statusCounter": counter, "GTW_driveRailReq": value})
+
+  def test_ignition_bad_checksum(self):
+    # 0x348 overlaps with PSA: a msg with a bad checksum is ignored and doesn't count as the previous counter
+    self.safety.init_tests()
+    self._send(self._on, 0, read=False)
+    self.assertTrue(self._send(self._on, 1))
+
+    bad = self._ign_msg(self._off, 2)
+    bad[0].data[7] = (bad[0].data[7] + 1) & 0xFF
+    self.assertTrue(self._ignition(bad, read=False))
+
+    # the good msg with the same counter still follows counter 1
+    self.assertFalse(self._send(self._off, 2))
 
 
 if __name__ == "__main__":
