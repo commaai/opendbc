@@ -25,6 +25,9 @@ class CarState(CarStateBase):
     ret.gasPressed = throttle_msg["Throttle_Pedal"] > 1e-5
     if self.CP.flags & SubaruFlags.PREGLOBAL:
       ret.brakePressed = cp.vl["Brake_Pedal"]["Brake_Pedal"] > 0
+    elif self.CP.flags & SubaruFlags.HYBRID:
+      # Brake_Status->Brake doesn't change on hybrids
+      ret.brakePressed = cp_alt.vl["Brake_Hybrid"]["Brake"] == 1
     else:
       cp_brakes = cp_alt if self.CP.flags & SubaruFlags.GLOBAL_GEN2 else cp
       ret.brakePressed = cp_brakes.vl["Brake_Status"]["Brake"] == 1
@@ -124,12 +127,12 @@ class CarState(CarStateBase):
       dashlights = cp.vl_all["Dashlights"]
       self.dashlights_msgs = [dict(zip(dashlights, vals, strict=True)) for vals in zip(*dashlights.values(), strict=True)]
 
+      # 8 is known AEB, there are a few other values related to AEB we ignore
+      ret.stockAeb = (cp_es_brake.vl["ES_Brake"]["AEB_Status"] == 8) and \
+                     (cp_es_brake.vl["ES_Brake"]["Brake_Pressure"] != 0)
+
       # TODO: Hybrid cars don't have ES_Distance, need a replacement
       if not (self.CP.flags & SubaruFlags.HYBRID):
-        # 8 is known AEB, there are a few other values related to AEB we ignore
-        ret.stockAeb = (cp_es_distance.vl["ES_Brake"]["AEB_Status"] == 8) and \
-                       (cp_es_distance.vl["ES_Brake"]["Brake_Pressure"] != 0)
-
         self.es_status_msg = copy.copy(cp_es_brake.vl["ES_Status"])
         self.cruise_control_msg = copy.copy(cp_cruise.vl["CruiseControl"])
 

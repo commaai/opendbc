@@ -26,9 +26,12 @@
 #define MSG_SUBARU_Steering_Torque       0x119U
 #define MSG_SUBARU_Steering_2            0x11aU
 #define MSG_SUBARU_Wheel_Speeds          0x13aU
+#define MSG_SUBARU_Throttle_Hybrid       0x168U
+#define MSG_SUBARU_Brake_Hybrid          0x226U
 
 #define MSG_SUBARU_ES_LKAS               0x122U
 #define MSG_SUBARU_ES_LKAS_ANGLE         0x124U
+#define MSG_SUBARU_ES_Brake              0x220U
 #define MSG_SUBARU_ES_Distance           0x221U
 #define MSG_SUBARU_ES_Status             0x222U
 #define MSG_SUBARU_ES_DashStatus         0x321U
@@ -99,6 +102,10 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
     bool cruise_engaged = GET_BIT(msg, 41U);
     pcm_cruise_check(cruise_engaged);
   }
+  if (msg_matches(msg, MSG_SUBARU_ES_Brake, SUBARU_CAM_BUS)) {
+    bool cruise_engaged = GET_BIT(msg, 39U);
+    pcm_cruise_check(cruise_engaged);
+  }
 
   // update vehicle moving with any non-zero wheel speed
   if (msg_matches(msg, MSG_SUBARU_Wheel_Speeds, alt_main_bus)) {
@@ -118,6 +125,14 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
   }
 
   if (msg_matches(msg, MSG_SUBARU_Throttle, SUBARU_MAIN_BUS)) {
+    safety.gas_pressed = msg->data[4] != 0U;
+  }
+
+  if (msg_matches(msg, MSG_SUBARU_Brake_Hybrid, SUBARU_ALT_BUS)) {
+    safety.brake_pressed = GET_BIT(msg, 37U);
+  }
+
+  if (msg_matches(msg, MSG_SUBARU_Throttle_Hybrid, SUBARU_ALT_BUS)) {
     safety.gas_pressed = msg->data[4] != 0U;
   }
 }
@@ -199,6 +214,7 @@ static safety_config subaru_init(uint16_t param) {
   };
 
   const uint16_t SUBARU_PARAM_GEN2 = 1;
+  const uint16_t SUBARU_PARAM_HYBRID = 16;
 
   safety_setup.subaru_gen2 = GET_FLAG(param, SUBARU_PARAM_GEN2);
 
@@ -206,7 +222,23 @@ static safety_config subaru_init(uint16_t param) {
   // revert this in the PR that re-enables Subaru longitudinal: https://github.com/commaai/opendbc/pull/3689
 
   safety_config ret;
-  if (safety_setup.subaru_gen2) {
+  if (GET_FLAG(param, SUBARU_PARAM_HYBRID)) {
+    // hybrids have no ES_Distance, so an open seatbelt cancels cruise
+    static const CanMsg SUBARU_HYBRID_TX_MSGS[] = {
+      SUBARU_BASE_TX_MSGS(SUBARU_MAIN_BUS, MSG_SUBARU_ES_LKAS)
+      {MSG_SUBARU_Dashlights, SUBARU_CAM_BUS, 8, .check_relay = true},
+    };
+
+    // hybrids have no CruiseControl, and Throttle and Brake_Status don't carry the driver's pedals
+    static const RxCheck subaru_hybrid_rx_checks[] = {
+      {.msg = {{MSG_SUBARU_Steering_Torque, SUBARU_MAIN_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+      {.msg = {{MSG_SUBARU_Wheel_Speeds,    SUBARU_MAIN_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+      {.msg = {{MSG_SUBARU_Throttle_Hybrid, SUBARU_ALT_BUS,  8, 40U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+      {.msg = {{MSG_SUBARU_Brake_Hybrid,    SUBARU_ALT_BUS,  8, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+      {.msg = {{MSG_SUBARU_ES_Brake,        SUBARU_CAM_BUS,  8, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    };
+    ret = BUILD_SAFETY_CFG(subaru_hybrid_rx_checks, SUBARU_HYBRID_TX_MSGS);
+  } else if (safety_setup.subaru_gen2) {
     static const RxCheck subaru_gen2_rx_checks[] = {
       SUBARU_COMMON_RX_CHECKS(SUBARU_ALT_BUS, MSG_SUBARU_CruiseControl, SUBARU_ALT_BUS)
     };

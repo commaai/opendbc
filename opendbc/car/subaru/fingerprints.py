@@ -253,6 +253,7 @@ FW_VERSIONS = {
     ],
     (Ecu.eps, 0x746, None): [
       b'\n\xc2\x01\x00',
+      b'\n\xc2\x01\x01',
       b'\x9a\xc2\x01\x00',
     ],
     (Ecu.fwdCamera, 0x787, None): [
@@ -262,6 +263,7 @@ FW_VERSIONS = {
       b'\xd7!`@\x07',
       b'\xd7!`p\x07',
       b'\xf4!`0\x07',
+      b'\xf5!`0\x07',
     ],
   },
   CAR.SUBARU_CROSSTREK_2025: {
