@@ -8,9 +8,15 @@ import opendbc.safety.tests.common as common
 import opendbc.safety.tests.hyundai_common as hyundai_common
 
 
+def parser_mismatches(*names: str) -> dict[str, str]:
+  # the parser ignores every checksum and counter in this DBC, since some cars don't set them (see opendbc/can/dbc.py)
+  return dict.fromkeys(names, "the parser checks no checksums or counters in hyundai_can_generated")
+
+
 class TestHyundaiSafety(hyundai_common.HyundaiButtonBase, common.CarSafetyTest, common.DriverTorqueSteeringSafetyTest, common.SteerRequestCutSafetyTest):
   DBC = "hyundai_can_generated"
   SAFETY_MODEL = CarParams.SafetyModel.hyundai
+  RX_PARSER_MISMATCHES = parser_mismatches("EMS16", "WHL_SPD11", "TCS13", "SCC12", "CLU11")
 
   TX_MSGS = [[0x340, 0], [0x4F1, 0], [0x485, 0]]
   STANDSTILL_THRESHOLD = 12  # 0.375 kph
@@ -97,9 +103,11 @@ class TestHyundaiSafetyFCEV(TestHyundaiSafety):
 
 class TestHyundaiLegacySafety(TestHyundaiSafety):
   SAFETY_MODEL = CarParams.SafetyModel.hyundaiLegacy
+  RX_PARSER_MISMATCHES = parser_mismatches("EMS16", "SCC12", "CLU11")  # legacy safety checks neither wheel speeds nor TCS
 
 class TestHyundaiLegacySafetyEV(TestHyundaiSafety):
   SAFETY_MODEL = CarParams.SafetyModel.hyundaiLegacy
+  RX_PARSER_MISMATCHES = parser_mismatches("EMS16", "SCC12", "CLU11")  # legacy safety checks neither wheel speeds nor TCS
   SAFETY_PARAM = HyundaiSafetyFlags.EV_GAS
 
   def _user_gas_msg(self, gas):
@@ -109,6 +117,7 @@ class TestHyundaiLegacySafetyEV(TestHyundaiSafety):
 
 class TestHyundaiLegacySafetyHEV(TestHyundaiSafety):
   SAFETY_MODEL = CarParams.SafetyModel.hyundaiLegacy
+  RX_PARSER_MISMATCHES = parser_mismatches("EMS16", "SCC12", "CLU11")  # legacy safety checks neither wheel speeds nor TCS
   SAFETY_PARAM = HyundaiSafetyFlags.HYBRID_GAS
 
   def _user_gas_msg(self, gas):

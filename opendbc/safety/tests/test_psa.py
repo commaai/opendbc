@@ -19,6 +19,7 @@ class SafetyLimits(CarControllerParams):
 class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   DBC = "psa_aee2010_r3"
   SAFETY_MODEL = CarParams.SafetyModel.psa
+  RX_PARSER_MISMATCHES = {"STEERING": "the safety has no PSA checksum or counter hooks yet"}
 
   RELAY_MALFUNCTION_ADDRS = {0: (LANE_KEEP_ASSIST,)}
   FWD_BLACKLISTED_ADDRS = {2: [LANE_KEEP_ASSIST]}

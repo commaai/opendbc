@@ -4,8 +4,17 @@
 #include "opendbc/safety/declarations.h"
 
 static uint8_t byd_get_counter(const CANPacket_t *msg) {
-  // Speed uses the high nibble; cruise status uses the low nibble.
-  return (msg->addr == 0x1F0U) ? (msg->data[6] >> 4) : (msg->data[6] & 0xFU);
+  // Speed uses the high nibble of byte 6, cruise status the low nibble of byte 6,
+  // and steering angle (5-byte msg) the low nibble of byte 4.
+  uint8_t counter;
+  if (msg->addr == 0x1F0U) {
+    counter = msg->data[6] >> 4;
+  } else if (msg->addr == 0x11FU) {
+    counter = msg->data[4] & 0xFU;
+  } else {
+    counter = msg->data[6] & 0xFU;
+  }
+  return counter;
 }
 
 static uint32_t byd_get_checksum(const CANPacket_t *msg) {
@@ -99,7 +108,7 @@ static safety_config byd_init(uint16_t param) {
   };
 
   static const RxCheck byd_rx_checks[] = {
-    {.msg = {{0x11F, 0, 5, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_MODULE_2 (steering angle)
+    {.msg = {{0x11F, 0, 5, 100U, .ignore_checksum = true, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_MODULE_2 (steering angle)
     {.msg = {{0x1F0, 0, 8,  50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // WHEELSPEED_CLEAN (vehicle speed)
     {.msg = {{0x242, 0, 8,  50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DRIVE_STATE (gas and brake pressed)
     {.msg = {{0x32D, 2, 8,  50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACC_HUD_ADAS (cruise state)

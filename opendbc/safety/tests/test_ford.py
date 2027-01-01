@@ -36,6 +36,7 @@ class TestFordSafetyBase(common.CarSafetyTest):
   SAFETY_MODEL = CarParams.SafetyModel.ford
 
   STANDSTILL_THRESHOLD = 1
+  RX_PARSER_MISMATCHES = {"EngVehicleSpThrottle2": "carState doesn't read it, and its counter skips (likely an ECU bug, see ford.h)"}
   RELAY_MALFUNCTION_ADDRS = {0: (MSG_ACCDATA_3, MSG_Lane_Assist_Data1, MSG_LateralMotionControl,
                                  MSG_LateralMotionControl2, MSG_IPMA_Data)}
 

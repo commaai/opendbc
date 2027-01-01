@@ -1215,6 +1215,9 @@ class CarSafetyTest(SafetyTest):
   # {msg name: {signal: valid values}} of the quality flags of the RX checked msgs
   RX_QUALITY_FLAGS: dict[str, dict[str, tuple[int, ...]]] = {}
 
+  # {msg name: why} of the RX checked msgs whose checksum or counter checks knowingly differ from the parser's
+  RX_PARSER_MISMATCHES: dict[str, str] = {}
+
   def _rx_check_msg(self, addr: int, bus: int, values: dict[str, float] | None = None):
     """The RX checked msg's next frame, valid unless values say otherwise"""
     name = self.packer.dbc.addr_to_msg[addr].name
@@ -1386,6 +1389,27 @@ class CarSafetyTest(SafetyTest):
               self.assertTrue(self._rx_invalid(msg, err_msg), err_msg)
           for n in range(MAX_WRONG_COUNTERS):
             self.assertTrue(self._rx(build()), f"{name} recovery {n}")
+
+  def test_rx_checks_match_dbc(self):
+    # the C RX check verifies a msg's checksum and counter exactly when the parser does,
+    # and its counter wraps at the same value as the DBC's
+    checksum_state = self.packer.dbc.checksum_state
+    for _, m, _ in self._rx_check_builders():
+      msg = self.packer.dbc.addr_to_msg[m.addr]
+      with self.subTest(msg=msg.name, bus=m.bus):
+        counters = [sig for sig in msg.sigs.values() if sig.type == SignalType.COUNTER]
+        parser_checksum = any(sig.calc_checksum for sig in msg.sigs.values()) and not (checksum_state and checksum_state.ignore_checksum)
+        parser_counter = bool(counters) and not (checksum_state and checksum_state.ignore_counter)
+        matches = (parser_checksum == (not m.ignore_checksum) and parser_counter == (not m.ignore_counter) and
+                   (not parser_counter or {sig.max_counter for sig in counters} == {m.max_counter}))
+
+        if msg.name in self.RX_PARSER_MISMATCHES:
+          self.assertFalse(matches, "the checks match now, remove the msg from RX_PARSER_MISMATCHES")
+          continue
+        self.assertEqual(parser_checksum, not m.ignore_checksum, "checksum checked by only one of the parser and safety")
+        self.assertEqual(parser_counter, not m.ignore_counter, "counter checked by only one of the parser and safety")
+        if parser_counter:
+          self.assertEqual({sig.max_counter for sig in counters}, {m.max_counter}, "counter range")
 
   def test_rx_quality_flag(self):
     # an RX checked msg is valid only while each of its quality flags is
