@@ -253,6 +253,9 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
       tx = false;
     }
   }
+  if (tx && msg_matches(msg, 0x296U, bus_buttons)) {
+    safety.honda_buttons_last_ts = safety_ts;
+  }
 
   // Only tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00") allowed on diagnostics address
   if (msg->addr == 0x18DAB0F1U) {
@@ -351,6 +354,7 @@ static safety_config honda_bosch_init(uint16_t param) {
     {0x33D, 0, 8, .check_relay = true},
     {0x1C8, 0, 8, .check_relay = true},
     {0x30C, 0, 8, .check_relay = true},
+    {0x296, 2, 4, .check_relay = false},
   };
 
   static const CanMsg HONDA_CANFD_TX_MSGS[] = {
@@ -450,10 +454,26 @@ static const safety_hooks honda_nidec_hooks = {
   .compute_checksum = honda_compute_checksum,
 };
 
+static bool honda_bosch_fwd_hook(int bus_num, int addr) {
+  bool block_msg = false;
+
+  // For radarless, OP sends SCM_BUTTONS (0x296) to camera when engaged. Only block forwarding SCM_BUTTONS to
+  // camera when OP is sending: controls can be allowed without OP engaging, and the camera reports an ACC fault
+  // after ~1 s without this message.
+  static const uint32_t HONDA_BUTTONS_TIMEOUT = 120000U;  // us, 3 frames at 25 Hz
+  const bool op_sending = safety_get_ts_elapsed(safety_ts, safety.honda_buttons_last_ts) < HONDA_BUTTONS_TIMEOUT;
+  if (safety_setup.honda_bosch_radarless && safety.controls_allowed && op_sending && (bus_num == 0) && (addr == 0x296)) {
+    block_msg = true;
+  }
+
+  return block_msg;
+}
+
 static const safety_hooks honda_bosch_hooks = {
   .init = honda_bosch_init,
   .rx = honda_rx_hook,
   .tx = honda_tx_hook,
+  .fwd = honda_bosch_fwd_hook,
   .get_counter = honda_get_counter,
   .get_checksum = honda_get_checksum,
   .compute_checksum = honda_compute_checksum,

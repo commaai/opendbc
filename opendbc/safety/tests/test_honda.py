@@ -472,6 +472,23 @@ class TestHondaBoschRadarlessSafetyBase(TestHondaBoschSafetyBase):
   FWD_BLACKLISTED_ADDRS = {2: [0xE4, 0x33D]}
   RELAY_MALFUNCTION_ADDRS = {0: (0xE4, 0x33D)}  # STEERING_CONTROL
 
+  def test_buttons_fwd(self):
+    # stock SCM_BUTTONS (0x296) is blocked until 120 ms after openpilot last sent it
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._button_msg(Btn.NONE, bus=self.BUTTONS_BUS)))
+    for elapsed, fwd_bus in ((0, -1), (119999, -1), (120000, 2)):
+      self.safety.set_timer(elapsed)
+      self._tx(self._send_steer_msg(0))  # any message updates the safety time
+      self.assertEqual(fwd_bus, self.safety.safety_fwd_hook(0, 0x296))
+
+    # only that message, only towards the camera, and never when disengaged
+    self.assertTrue(self._tx(self._button_msg(Btn.NONE, bus=self.BUTTONS_BUS)))
+    self.assertEqual(-1, self.safety.safety_fwd_hook(0, 0x296))
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x295))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, 0x296))
+    self.safety.set_controls_allowed(False)
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x296))
+
 
 class TestHondaBoschRadarlessSafety(HondaPcmEnableBase, TestHondaBoschRadarlessSafetyBase):
   """
@@ -494,7 +511,7 @@ class TestHondaBoschRadarlessLongSafety(common.LongitudinalAccelSafetyTest, Hond
   """
   SAFETY_PARAM = HondaSafetyFlags.RADARLESS | HondaSafetyFlags.BOSCH_LONG
 
-  TX_MSGS = [[0xE4, 0], [0x33D, 0], [0x1C8, 0], [0x30C, 0]]
+  TX_MSGS = [[0xE4, 0], [0x33D, 0], [0x1C8, 0], [0x30C, 0], [0x296, 2]]
   FWD_BLACKLISTED_ADDRS = {2: [0xE4, 0x33D, 0x1C8, 0x30C]}
   RELAY_MALFUNCTION_ADDRS = {0: (0xE4, 0x1C8, 0x30C, 0x33D)}
 
