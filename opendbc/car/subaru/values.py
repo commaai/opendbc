@@ -216,7 +216,7 @@ class CAR(Platforms):
   )
   SUBARU_ASCENT_2023 = SubaruGen2PlatformConfig(
     [SubaruCarDocs("Subaru Ascent 2023-25", "All", car_parts=CarParts.common([CarHarness.subaru_d]))],
-    SUBARU_ASCENT.specs,
+    CarSpecs(wheelbase=2.89, steerRatio=16.5),
     flags=SubaruFlags.LKAS_ANGLE,
   )
   SUBARU_CROSSTREK_2025 = SubaruGen2PlatformConfig(
