@@ -7,7 +7,7 @@ from opendbc.car.fingerprints import FW_VERSIONS
 from opendbc.car.fw_versions import FW_QUERY_CONFIGS
 from opendbc.car.interfaces import CarInterfaceBase, get_interface_attr
 from opendbc.car.values import PLATFORMS
-from opendbc.testing import Fuzzy, fuzzy_test
+from opendbc.testing import Fuzzy, fuzzy_test, parameterized
 
 ALL_ECUS = tuple(sorted({ecu for ecus in FW_VERSIONS.values() for ecu in ecus} |
                         {ecu for config in FW_QUERY_CONFIGS.values() for ecu in config.extra_ecus}))
@@ -124,6 +124,22 @@ class TestCarInterfaces(unittest.TestCase):
     ret = get_interface_attr('FINGERPRINTS', ignore_none=True)
     none_brands_in_ret = none_brands.intersection(ret)
     assert len(none_brands_in_ret) == 0, f'Brands with None values in ignore_none=True result: {none_brands_in_ret}'
+
+  @parameterized("car_name, steer_addr", [("BYD_ATTO_3", 0x1E2), ("TESLA_MODEL_3", 0x488), ("TOYOTA_RAV4_TSS2_2023", 0x191)])
+  def test_angle_steering_start(self, car_name, steer_addr):
+    # safety starts from the measured angle, so the first command after engaging has to match the one sent while not steering
+    CarInterface = interfaces[car_name]
+    inactive, engaged = [], []
+    for cmds, lat_active in ((inactive, False), (engaged, True)):
+      car_interface = CarInterface(CarInterface.get_non_essential_params(car_name))
+      car_interface.CS.out = structs.CarState(steeringAngleDeg=10.).as_reader()
+      CC = structs.CarControl(latActive=lat_active).as_reader()
+      for _ in range(4):
+        _, can_sends = car_interface.apply(CC, 0)
+        cmds.extend(dat for addr, dat, _ in can_sends if addr == steer_addr)
+
+    assert engaged[0] == inactive[0]
+    assert engaged[1] != inactive[1]
 
 
 for car_name in sorted(PLATFORMS):
