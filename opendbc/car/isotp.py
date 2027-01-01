@@ -97,9 +97,9 @@ def isotp_send(panda, x, addr, bus=0, recvaddr=None, subaddr=None, rate=None):
     rr = recv(panda, 1, recvaddr, bus)[0]
     if rr.find(b"\x30\x01") != -1:
       for s in sends[:-1]:
-        panda.can_send(addr, s, 0)
+        panda.can_send(addr, s, bus)
         rr = recv(panda, 1, recvaddr, bus)[0]
-      panda.can_send(addr, sends[-1], 0)
+      panda.can_send(addr, sends[-1], bus)
     else:
       if rate is None:
         panda.can_send_many([(addr, s, bus) for s in sends])
