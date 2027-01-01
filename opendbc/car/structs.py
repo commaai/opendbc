@@ -1,5 +1,5 @@
 import os
-import capnp
+import fastcapnp as capnp
 from opendbc.car.common.basedir import BASEDIR
 
 capnp.remove_import_hook()
