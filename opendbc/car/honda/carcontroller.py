@@ -184,9 +184,13 @@ class CarController(CarControllerBase):
       if self.frame % 2 == 0 and not (self.CP.flags & (HondaFlags.BOSCH_RADARLESS | HondaFlags.BOSCH_CANFD)):
         can_sends.append(hondacan.create_bosch_supplemental_1(self.packer, self.CAN))
       # If using stock ACC, spam cancel command to kill gas when OP disengages.
-      if pcm_cancel_cmd:
+      # The car sends SCM_BUTTONS at 25 Hz (every 4 frames, sometimes 5). Don't send when its next one is due,
+      # two senders starting the same address together is a bit error and enough of them is bus-off.
+      # If the car's message is missing, keep sending. Radarless sends to the camera bus, which the car's doesn't share.
+      buttons_due = CS.frames_since_buttons in (3, 4) and not (self.CP.flags & HondaFlags.BOSCH_RADARLESS)
+      if pcm_cancel_cmd and not buttons_due:
         can_sends.append(hondacan.spam_buttons_command(self.packer, self.CAN, CruiseButtons.CANCEL, self.CP))
-      elif CC.cruiseControl.resume:
+      elif CC.cruiseControl.resume and not buttons_due:
         can_sends.append(hondacan.spam_buttons_command(self.packer, self.CAN, CruiseButtons.RES_ACCEL, self.CP))
 
     else:
