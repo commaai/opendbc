@@ -301,6 +301,8 @@ FW_QUERY_CONFIG = FwQueryConfig(
       logging=True,
     ) for block_id, ecus in ASBUILT_BLOCKS],
   ],
+  # The EPS doesn't always respond on this car. Note that we still attempt to match when it exists
+  non_essential_ecus={Ecu.eps: [CAR.FORD_F_150_LIGHTNING_MK1]},
   extra_ecus=[
     (Ecu.engine, 0x7e0, None),        # Powertrain Control Module
                                       # Note: We are unlikely to get a response from behind the gateway
