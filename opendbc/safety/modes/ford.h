@@ -96,6 +96,16 @@ static const CurvatureSteeringLimits FORD_STEERING_LIMITS = {
   .max_steer_power = 0,               // disabled, Ford has no steed power signal
 };
 
+static void ford_update_curvature_meas(void) {
+  if (safety.ford_yaw_rate_seen) {
+    // TODO: we should use the speed which results in the closest angle measurement to the desired angle
+    const float ford_yaw_rate = ((float)safety.ford_yaw_rate_raw * 0.0002f) - 6.5f;
+    const float current_curvature = ford_yaw_rate / safety_max_float(vehicle_speed_ms(safety.vehicle_speed.values[0]), 0.1f);
+    // convert current curvature into units on CAN for comparison with desired curvature
+    update_sample(&safety.curvature_state.meas, ROUND(current_curvature * FORD_STEERING_LIMITS.curvature_to_can));
+  }
+}
+
 static void ford_rx_hook(const CANPacket_t *msg) {
   // Update in motion state from standstill signal
   if (msg_matches(msg, FORD_DesiredTorqBrk, FORD_MAIN_BUS)) {
@@ -107,6 +117,7 @@ static void ford_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, FORD_BrakeSysFeatures, FORD_MAIN_BUS)) {
     // Signal: Veh_V_ActlBrk
     UPDATE_VEHICLE_SPEED((float)GET_BYTES_BE(msg, 0, 2) * 0.01f * KPH_TO_MS);
+    ford_update_curvature_meas();
   }
 
   // Check vehicle speed against a second source
@@ -119,13 +130,10 @@ static void ford_rx_hook(const CANPacket_t *msg) {
 
   // Update vehicle yaw rate
   if (msg_matches(msg, FORD_Yaw_Data_FD1, FORD_MAIN_BUS)) {
-    // FIXME: safety can receive yaw before new vehicle speed, it should recompute meas on either received
     // Signal: VehYaw_W_Actl
-    // TODO: we should use the speed which results in the closest angle measurement to the desired angle
-    float ford_yaw_rate = ((float)GET_BYTES_BE(msg, 2, 2) * 0.0002f) - 6.5f;
-    float current_curvature = ford_yaw_rate / safety_max_float(vehicle_speed_ms(safety.vehicle_speed.values[0]), 0.1f);
-    // convert current curvature into units on CAN for comparison with desired curvature
-    update_sample(&safety.curvature_state.meas, ROUND(current_curvature * FORD_STEERING_LIMITS.curvature_to_can));
+    safety.ford_yaw_rate_raw = (uint16_t)GET_BYTES_BE(msg, 2, 2);
+    safety.ford_yaw_rate_seen = true;
+    ford_update_curvature_meas();
   }
 
   // Update gas pedal

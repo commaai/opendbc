@@ -2,11 +2,13 @@ import random
 import re
 import unittest
 
-from opendbc.car import DT_CTRL
+from opendbc.car import CanData, DT_CTRL, structs
+from opendbc.car.car_helpers import interfaces
 from opendbc.car.structs import CarParams
 from opendbc.car.volkswagen.carcontroller import HCAMitigation
 from opendbc.car.volkswagen.values import CAR, CarControllerParams as CCP, WMI, match_fw_to_car_fuzzy
 from opendbc.car.volkswagen.fingerprints import FW_VERSIONS
+from opendbc.safety.tests.libsafety import libsafety_py
 
 Ecu = CarParams.Ecu
 
@@ -28,6 +30,51 @@ class TestVolkswagenHCAMitigation(unittest.TestCase):
         should_nudge = actuator_value != 0 and frame == self.STUCK_TORQUE_FRAMES
         expected_torque = actuator_value - (1, -1)[actuator_value < 0] if should_nudge else actuator_value
         assert hca_mitigation.update(actuator_value, actuator_value) == expected_torque, f"{frame=}"
+
+
+class TestVolkswagenMebController(unittest.TestCase):
+  def test_lateral_deactivation_wind_down(self):
+    """Curvature must ramp within safety jerk limits while HCA power winds down on lateral deactivation."""
+    CarInterface = interfaces[CAR.VOLKSWAGEN_ID4_MK1]
+    CP = CarInterface.get_non_essential_params(CAR.VOLKSWAGEN_ID4_MK1)
+    CI = CarInterface(CP)
+
+    safety = libsafety_py.libsafety
+    cfg = CP.safetyConfigs[-1]
+    self.assertEqual(0, safety.set_safety_hooks(cfg.safetyModel.raw, cfg.safetyParam))
+    safety.init_tests()
+
+    speed_kph = 20.0 * 3.6
+    for i in range(6):
+      esc_msg = CI.CC.packer_pt.make_can_msg("ESC_51", 0, {f"{w}_Radgeschw": speed_kph for w in ("VL", "VR", "HL", "HR")})
+      esp_msg = CI.CC.packer_pt.make_can_msg("ESP_21", 0, {"ESP_v_Signal": speed_kph})
+      for addr, dat, bus in (esc_msg, esp_msg):
+        self.assertEqual(1, safety.safety_rx_hook(libsafety_py.make_CANPacket(addr, bus, dat)))
+      CI.update([(i * int(DT_CTRL * 1e9), [CanData(*esc_msg), CanData(*esp_msg)])])
+
+    safety.set_controls_allowed(True)
+    safety.set_relay_malfunction(False)
+
+    active_cc = structs.CarControl(enabled=True, latActive=True,
+                                   actuators=structs.CarControl.Actuators(curvature=0.008)).as_reader()
+    inactive_lat_cc = structs.CarControl(enabled=True, latActive=False).as_reader()
+
+    now_nanos = 0
+    for frame in range(100):
+      cc = active_cc if frame < 40 else inactive_lat_cc
+      safety.set_timer(int(now_nanos / 1e3))
+      _, sendcan = CI.apply(cc, now_nanos)
+      for addr, dat, bus in sendcan:
+        self.assertTrue(safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus % 4, dat)),
+                        f"safety blocked {hex(addr)} at {frame=}")
+      if frame == 39:
+        self.assertGreater(CI.CC.steering_power_last, 0)
+        self.assertGreater(CI.CC.apply_curvature_last, 0.003)
+      now_nanos += int(DT_CTRL * 1e9)
+
+    self.assertEqual(CI.CC.steering_power_last, 0)
+    self.assertEqual(CI.CC.apply_curvature_last, 0.0)
+
 
 class TestVolkswagenPlatformConfigs(unittest.TestCase):
   def test_spare_part_fw_pattern(self):
