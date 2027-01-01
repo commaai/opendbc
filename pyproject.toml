@@ -5,14 +5,14 @@ description = "a Python API for your car"
 license = "MIT"
 authors = [{ name = "Vehicle Researcher", email = "user@comma.ai" }]
 readme = "README.md"
-requires-python = ">=3.11,<3.13"  # pycapnp doesn't work with 3.13
+requires-python = ">=3.12,<3.16"  # what comma-deps-fastcapnp has wheels for
 
 urls = { "homepage" = "https://github.com/commaai/opendbc" }
 
 dependencies = [
   "numpy",
   "tqdm",
-  "pycapnp",
+  "comma-deps-fastcapnp",
   "pycryptodome",
 ]
 
@@ -101,8 +101,8 @@ flake8-implicit-str-concat.allow-multiline=false
 extra-paths = ["examples"]
 
 [tool.ty.analysis]
-# compiled extension without type information
-replace-imports-with-any = ["capnp", "capnp.**"]
+# makes its modules from schemas at run time
+replace-imports-with-any = ["fastcapnp", "fastcapnp.**"]
 # optional, not installed here
 allowed-unresolved-imports = ["panda", "openpilot.**"]
 
