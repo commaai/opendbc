@@ -357,6 +357,7 @@ typedef struct {
   bool gm_pcm_cruise;
 
   bool honda_alt_brake_msg;
+  bool honda_nidec_hybrid;
   bool honda_bosch_long;
   bool honda_bosch_radarless;
   bool honda_bosch_canfd;
