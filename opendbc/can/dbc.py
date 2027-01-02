@@ -65,6 +65,16 @@ class Signal:
 
   def __post_init__(self):
     self.max_counter = (1 << self.size) - 1
+    self.mask = (1 << self.size) - 1
+    self.last_byte = max(self.msb, self.lsb) // 8
+    # a big endian signal's lsb is (8 * len(dat) + be_shift) bits up from the end of the payload read as one big endian int
+    self.be_shift = self.lsb % 8 - 8 - (self.lsb // 8) * 8
+
+  def get_raw_value_int(self, n: int, be: int, le: int) -> int:
+    # same as get_raw_value, from the payload read once as an int each way
+    if self.is_little_endian:
+      return (le >> self.lsb) & self.mask
+    return (be >> (8 * n + self.be_shift)) & self.mask
 
   def get_raw_value(self, dat: bytes | bytearray) -> int:
     ret = 0

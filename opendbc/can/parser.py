@@ -46,8 +46,11 @@ class MessageState:
     if self.first_seen_nanos == 0:
       self.first_seen_nanos = nanos
 
+    n = len(dat)
+    be = int.from_bytes(dat, 'big')
+    le = int.from_bytes(dat, 'little')
     for i, sig in enumerate(self.signals):
-      tmp = sig.get_raw_value(dat)
+      tmp = sig.get_raw_value_int(n, be, le) if sig.last_byte < n else sig.get_raw_value(dat)
       if sig.is_signed:
         tmp -= ((tmp >> (sig.size - 1)) & 0x1) * (1 << sig.size)
 
@@ -144,6 +147,7 @@ class CANParser:
     self.last_nonempty_nanos: int = 0
     self._last_update_nanos: int = 0
     self._last_invalid_log_nanos: int | None = None
+    self._last_updated_addrs: set[int] = set()
 
   def _add_message(self, name_or_addr: str | int, freq: float | None = None) -> None:
     if isinstance(name_or_addr, numbers.Number):
@@ -218,7 +222,8 @@ class CANParser:
     if strings and not isinstance(strings[0], list | tuple):
       strings = [strings]
 
-    for addr in self.addresses:
+    # only messages parsed in the last update have values to clear
+    for addr in self._last_updated_addrs:
       for k in self.vl_all[addr]:
         self.vl_all[addr][k].clear()
 
@@ -251,6 +256,7 @@ class CANParser:
 
       self._last_update_nanos = t
 
+    self._last_updated_addrs = updated_addrs.copy()
     return updated_addrs
 
 
