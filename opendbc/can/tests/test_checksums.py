@@ -91,6 +91,21 @@ class TestCanChecksums(unittest.TestCase):
       assert parser.vl['LKAS_HUD']['CHECKSUM'] == std
       assert parser.vl['LKAS_HUD_A']['CHECKSUM'] == ext
 
+  def test_mazda_engine_data(self):
+    """ENGINE_DATA from a 2022 CX-5. Byte 6 and the low bits of byte 5 are in no signal and are lost on repacking,
+    which the checksum allows: it sums only the bytes of RPM, SPEED and PEDAL_GAS"""
+    self.verify_checksum("mazda_2017", "ENGINE_DATA", 0x202, [
+      b'\x00\x03\x00\x00\x00\x00\x19\x93',  # parked
+      b'\x15\xcb\x00\x00\x00\x00\x19\xd8',  # idle: 1394 rpm
+      b'\x00\x03\x00\x00\xfa\x00\x19\xa8',  # full gas, parked: 100 %
+      b'\x27\x53\x2e\x85\x08\x00\x19\xd2',  # light gas: 2516 rpm, 119.09 kph, 3.2 %
+      b'\x21\xab\x22\x31\x64\x00\x19\x76',  # gas: 2154 rpm, 87.53 kph, 40.0 %
+      b'\x42\x5b\x21\x47\x00\x00\x19\xd8',  # 4246 rpm, 85.19 kph
+      b'\x27\x8b\x2f\xdb\x00\x00\x19\x94',  # 2530 rpm, 122.51 kph
+      b'\x15\xf3\x05\xff\x00\x00\x19\xcf',  # 1404 rpm, 15.35 kph (byte 3 0xff)
+      b'\x26\xfb\x2f\x8d\x00\x00\x19\xf4',  # 2494 rpm, 121.73 kph (checksum wraps past 0)
+    ], counter_field="RPM")
+
   def verify_volkswagen_mqb_crc(self, msg_name: str, msg_addr: int, test_messages: list[bytes], counter_field: str = 'COUNTER'):
     """Test AUTOSAR E2E Profile 2 CRCs"""
     assert len(test_messages) == 16  # All counter values must be tested

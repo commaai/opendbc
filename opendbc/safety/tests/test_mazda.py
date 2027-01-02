@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import itertools
 import unittest
 
 from opendbc.car.structs import CarParams
@@ -28,6 +29,11 @@ class TestMazdaSafety(common.CarSafetyTest, common.DriverTorqueSteeringSafetyTes
   # Mazda actually does not set any bit when requesting torque
   NO_STEER_REQ_BIT = True
 
+  # PEDALS is valid while each brake switch's inverted copy disagrees with it; these are the copies with BRAKE_ON = BRAKE_ON_2 = 0
+  RX_QUALITY_FLAGS = {
+    "PEDALS": {"BRAKE_ON_INV": (1,), "BRAKE_ON_2_INV": (1,)},
+  }
+
   def _torque_driver_msg(self, torque):
     values = {"STEER_TORQUE_SENSOR": torque}
     return self.packer.make_can_msg_safety("STEER_TORQUE", 0, values)
@@ -41,8 +47,16 @@ class TestMazdaSafety(common.CarSafetyTest, common.DriverTorqueSteeringSafetyTes
     return self.packer.make_can_msg_safety("ENGINE_DATA", 0, values)
 
   def _user_brake_msg(self, brake):
-    values = {"BRAKE_ON": brake}
+    values = {"BRAKE_ON": brake, "BRAKE_ON_INV": not brake, "BRAKE_ON_2": brake, "BRAKE_ON_2_INV": not brake}
     return self.packer.make_can_msg_safety("PEDALS", 0, values)
+
+  def test_brake_copies(self):
+    # a PEDALS frame is valid exactly when both brake switches agree with their inverted copies
+    for brake_on, brake_on_inv, brake_on_2, brake_on_2_inv in itertools.product((0, 1), repeat=4):
+      values = {"BRAKE_ON": brake_on, "BRAKE_ON_INV": brake_on_inv, "BRAKE_ON_2": brake_on_2, "BRAKE_ON_2_INV": brake_on_2_inv}
+      valid = brake_on != brake_on_inv and brake_on_2 != brake_on_2_inv
+      self._reset_safety_hooks()
+      self.assertEqual(valid, self._rx(self.packer.make_can_msg_safety("PEDALS", 0, values)), values)
 
   def _user_gas_msg(self, gas):
     values = {"PEDAL_GAS": gas}
