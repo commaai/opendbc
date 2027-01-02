@@ -4,8 +4,11 @@ import random
 import unittest
 import itertools
 
-from opendbc.car.toyota.values import ToyotaSafetyFlags
+from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.structs import CarParams
+from opendbc.car.toyota.carcontroller import get_safety_CP
+from opendbc.car.toyota.values import CarControllerParams, ToyotaSafetyFlags
+from opendbc.car.vehicle_model import VehicleModel
 from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
 
@@ -155,9 +158,10 @@ class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest
   STEER_ANGLE_MAX = 94.9461  # deg
   DEG_TO_CAN = 17.452007  # 1 / 0.0573 deg to can
 
-  ANGLE_RATE_BP = [5., 25., 25.]
-  ANGLE_RATE_UP = [0.3, 0.15, 0.15]  # windup limit
-  ANGLE_RATE_DOWN = [0.36, 0.26, 0.26]  # unwind limit
+  # Real time limits
+  LATERAL_FREQUENCY = 50  # Hz
+
+  cnt_angle_cmd = 0
 
   MAX_MEAS_TORQUE = 1500  # max allowed measured EPS torque before wind down
   MAX_LTA_DRIVER_TORQUE = 150  # max allowed driver torque before wind down
@@ -165,6 +169,49 @@ class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest
   @property
   def SAFETY_PARAM(self):
     return self.EPS_SCALE | ToyotaSafetyFlags.LTA
+
+  def setUp(self):
+    super().setUp()
+    CP = get_safety_CP()
+    self.VM = VehicleModel(CP)
+    self.params = CarControllerParams(CP)
+
+  def _get_steer_cmd_angle_max(self, speed):
+    return get_max_angle_vm(max(speed, 1), self.VM, self.params)
+
+  def _lta_msg(self, req, req2, angle_cmd, torque_wind_down=100, increment_timer=True):
+    if increment_timer:
+      self.safety.set_timer(self.cnt_angle_cmd * int(1e6 / self.LATERAL_FREQUENCY))
+      self.__class__.cnt_angle_cmd += 1
+    return super()._lta_msg(req, req2, angle_cmd, torque_wind_down)
+
+  def _angle_cmd_msg(self, angle: float, enabled: bool, increment_timer: bool = True):
+    return self._lta_msg(int(enabled), int(enabled), angle, 100 if enabled else 0, increment_timer)
+
+  def test_angle_cmd_when_enabled(self):
+    # lateral accel and jerk limits, safety allows one CAN unit of tolerance
+    for speed in np.linspace(0, 40, 100):
+      self._reset_speed_measurement(speed + 1)
+      speed = max(self.safety.get_vehicle_speed_min() - 1, 1)  # safety fudges the speed
+      max_angle = int(get_max_angle_vm(speed, self.VM, self.params) * self.DEG_TO_CAN + 1)
+      max_delta = int(get_max_angle_delta_vm(speed, self.VM, self.params) * self.DEG_TO_CAN + 1)
+
+      for last, limit in ((max_angle, max_angle), (0, max_delta)):
+        if limit >= self.STEER_ANGLE_MAX * self.DEG_TO_CAN:
+          continue
+        for sign in (-1, 1):
+          for over in (0, 1):
+            self.safety.set_controls_allowed(True)
+            self.safety.set_desired_angle_last(sign * last)
+            self.assertEqual(not over, self._tx(self._angle_cmd_msg(sign * (limit + over) / self.DEG_TO_CAN, True)))
+
+  def test_angle_cmd_past_max_angle(self):
+    # the wheel turns further than the max angle, safety allows one CAN unit of tolerance
+    for sign in (-1, 1):
+      self._reset_angle_measurement(sign * 400)
+      for over in (0, 1):
+        angle = self.STEER_ANGLE_MAX + (1 + over) / self.DEG_TO_CAN
+        self.assertEqual(not over, self._tx(self._angle_cmd_msg(sign * angle, False)))
 
   # Only allow LKA msgs with no actuation
   def test_lka_steer_cmd(self):

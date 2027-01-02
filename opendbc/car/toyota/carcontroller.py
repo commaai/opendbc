@@ -1,14 +1,16 @@
 import math
 from collections import deque
 import numpy as np
-from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, make_tester_present_msg, structs
-from opendbc.car.lateral import apply_meas_steer_torque_limits, apply_std_steer_angle_limits, common_fault_avoidance
+from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, make_tester_present_msg, rate_limit, structs
+from opendbc.car.lateral import apply_meas_steer_torque_limits, apply_steer_angle_limits_vm, common_fault_avoidance, \
+                                  get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.carlog import carlog
 from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.secoc import add_mac, build_sync_mac
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.toyota import toyotacan
 from opendbc.car.toyota.values import CAR, CarControllerParams, ToyotaFlags
+from opendbc.car.vehicle_model import VehicleModel
 from opendbc.can import CANPacker
 
 Ecu = structs.CarParams.Ecu
@@ -16,13 +18,20 @@ LongCtrlState = structs.CarControl.Actuators.LongControlState
 SteerControlType = structs.CarParams.SteerControlType
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
-# LKA limits
-# EPS faults if you apply torque while the steering rate is above 100 deg/s for too long
+# LKA/LTA limits
+# EPS faults if steering is requested while the steering rate is above 100 deg/s for too long (~0.2 s)
 MAX_STEER_RATE = 100  # deg/s
-MAX_STEER_RATE_FRAMES = 17  # tx control frames needed before torque can be cut
+MAX_STEER_RATE_FRAMES = 17  # 100 Hz LKA tx frames before torque request is cut for 1 frame
+MAX_LTA_STEER_RATE_FRAMES = 7  # 50 Hz LTA tx frames before steer request is cut for 1 frame
 
 # EPS allows user torque above threshold for 50 frames before permanently faulting
 MAX_USER_TORQUE = 500
+
+
+def get_safety_CP():
+  # We use the TOYOTA_RAV4_TSS2_2023 platform for lateral limiting to match safety
+  from opendbc.car.toyota.interface import CarInterface
+  return CarInterface.get_non_essential_params(CAR.TOYOTA_RAV4_TSS2_2023)
 
 
 class CarController(CarControllerBase):
@@ -31,11 +40,16 @@ class CarController(CarControllerBase):
     self.params = CarControllerParams(self.CP)
     self.last_torque = 0
     self.last_angle = 0
+    self.lta_active = False
     self.last_accel = 0.0
     self.alert_active = False
     self.steer_rate_counter = 0
     self.distance_button = 0
     self.long_ctrl = LongitudinalController(self.CP, self.params)
+
+    if self.CP.steerControlType == SteerControlType.angle:
+      # Vehicle model used for lateral limiting
+      self.VM = VehicleModel(get_safety_CP())
 
     self.packer = CANPacker(dbc_names[Bus.pt])
 
@@ -66,29 +80,42 @@ class CarController(CarControllerBase):
           carlog.error("SecOC synchronization MAC mismatch, wrong key?")
 
     # *** steer torque ***
-    new_torque = int(round(actuators.torque * self.params.STEER_MAX))
-    apply_torque = apply_meas_steer_torque_limits(new_torque, self.last_torque, CS.out.steeringTorqueEps, self.params)
+    apply_torque = 0
+    apply_steer_req = False
+    if self.CP.steerControlType == SteerControlType.torque:
+      new_torque = int(round(actuators.torque * self.params.STEER_MAX))
+      apply_torque = apply_meas_steer_torque_limits(new_torque, self.last_torque, CS.out.steeringTorqueEps, self.params)
 
-    # >100 degree/sec steering fault prevention
-    self.steer_rate_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringRateDeg) >= MAX_STEER_RATE, lat_active,
-                                                                      self.steer_rate_counter, MAX_STEER_RATE_FRAMES)
+      # >100 degree/sec steering fault prevention
+      self.steer_rate_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringRateDeg) >= MAX_STEER_RATE, lat_active,
+                                                                        self.steer_rate_counter, MAX_STEER_RATE_FRAMES)
 
-    if not lat_active:
-      apply_torque = 0
+      if not lat_active:
+        apply_torque = 0
 
     # *** steer angle ***
-    if self.CP.steerControlType == SteerControlType.angle:
-      # If using LTA control, disable LKA and set steering angle command
-      apply_torque = 0
-      apply_steer_req = False
+    elif self.CP.steerControlType == SteerControlType.angle:
       if self.frame % 2 == 0:
         # EPS uses the torque sensor angle to control with, offset to compensate
         apply_angle = actuators.steeringAngleDeg + CS.out.steeringAngleOffsetDeg
+        measured_angle = CS.out.steeringAngleDeg + CS.out.steeringAngleOffsetDeg
 
-        # Angular rate limit based on speed
-        self.last_angle = apply_std_steer_angle_limits(apply_angle, self.last_angle, CS.out.vEgoRaw,
-                                                       CS.out.steeringAngleDeg + CS.out.steeringAngleOffsetDeg,
-                                                       CC.latActive, self.params.ANGLE_LIMITS)
+        # don't take over a curve beyond the lateral accel limit, safety would block the unwind
+        v_ego = max(CS.out.vEgoRaw, 1)
+        within_limits = max(abs(self.last_angle), abs(measured_angle)) < get_max_angle_vm(v_ego, self.VM, self.params)
+        lta_active = lat_active and (self.lta_active or within_limits)
+
+        # >100 deg/s steering fault prevention
+        self.steer_rate_counter, self.lta_active = common_fault_avoidance(abs(CS.out.steeringRateDeg) >= MAX_STEER_RATE, lta_active,
+                                                                          self.steer_rate_counter, MAX_LTA_STEER_RATE_FRAMES)
+
+        angle_last = self.last_angle
+        self.last_angle = apply_steer_angle_limits_vm(apply_angle, angle_last, v_ego, measured_angle,
+                                                      self.lta_active, self.params, self.VM)
+        if self.lta_active:
+          # the lateral accel limit can drop faster than safety's rate limit allows when speed rises
+          max_delta = min(get_max_angle_delta_vm(v_ego, self.VM, self.params), self.params.ANGLE_LIMITS.MAX_ANGLE_RATE)
+          self.last_angle = rate_limit(self.last_angle, angle_last, -max_delta, max_delta)
 
     self.last_torque = apply_torque
 
@@ -108,16 +135,15 @@ class CarController(CarControllerBase):
 
     # STEERING_LTA does not seem to allow more rate by sending faster, and may wind up easier
     if self.frame % 2 == 0 and self.CP.flags & ToyotaFlags.TSS2:
-      lta_active = lat_active and self.CP.steerControlType == SteerControlType.angle
       # cut steering torque with TORQUE_WIND_DOWN when either EPS torque or driver torque is above
       # the threshold, to limit max lateral acceleration and for driver torque blending respectively.
       full_torque_condition = (abs(CS.out.steeringTorqueEps) < self.params.STEER_MAX and
                                abs(CS.out.steeringTorque) < self.params.MAX_LTA_DRIVER_TORQUE_ALLOWANCE)
 
       # TORQUE_WIND_DOWN at 0 ramps down torque at roughly the max down rate of 1500 units/sec
-      torque_wind_down = 100 if lta_active and full_torque_condition else 0
+      torque_wind_down = 100 if self.lta_active and full_torque_condition else 0
       can_sends.append(toyotacan.create_lta_steer_command(self.packer, self.CP.steerControlType, self.last_angle,
-                                                          lta_active, self.frame // 2, torque_wind_down))
+                                                          self.lta_active, self.frame // 2, torque_wind_down))
 
       if self.CP.flags & ToyotaFlags.SECOC.value:
         lta_steer_2 = toyotacan.create_lta_steer_command_2(self.packer, self.frame // 2)

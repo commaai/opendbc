@@ -4,15 +4,17 @@ import random
 import unittest
 
 # CANPacker, CarControl, carcontroller, CarInterface, and CarControllerParams added for black-box longitudinal tests
-from opendbc.can import CANPacker
+from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus
+from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.structs import CarControl, CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.toyota import carcontroller as cc
 from opendbc.car.toyota.fingerprints import FW_VERSIONS
 from opendbc.car.toyota.interface import CarInterface
-from opendbc.car.toyota.values import CAR, DBC, CarControllerParams, ToyotaFlags, FW_QUERY_CONFIG, PLATFORM_CODE_ECUS, \
+from opendbc.car.toyota.values import CAR, DBC, CarControllerParams, ToyotaFlags, ToyotaSafetyFlags, FW_QUERY_CONFIG, PLATFORM_CODE_ECUS, \
                                       FUZZY_EXCLUDED_PLATFORMS, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.car.vehicle_model import VehicleModel
 from opendbc.testing import fuzzy_test
 
 Ecu = CarParams.Ecu
@@ -440,3 +442,85 @@ class TestToyotaLongitudinal(unittest.TestCase):
     CC.actuators.accel = 0.2
     act, _ = CI2.apply(CC.as_reader(), t)
     assert act.accel < 0.3, act.accel
+
+
+class TestToyotaAngleControl(unittest.TestCase):
+  def setUp(self):
+    CP = cc.get_safety_CP()
+    self.CI = CarInterface(CP)
+    self.CI.update([])
+    self.VM = VehicleModel(CP)
+    self.params = CarControllerParams(CP)
+    self.cp = CANParser(DBC[CAR.TOYOTA_RAV4_TSS2_2023][Bus.pt], [("STEERING_LTA", 50)], 0)
+
+  def _steer(self, v_ego, wheel_angle, desired_angle, lat_active=True, steer_rate=0.0, angle_offset=0.0):
+    self.CI.CS.out.vEgo = self.CI.CS.out.vEgoRaw = v_ego
+    self.CI.CS.out.steeringAngleDeg = wheel_angle - angle_offset
+    self.CI.CS.out.steeringAngleOffsetDeg = angle_offset
+    self.CI.CS.out.steeringRateDeg = steer_rate
+    CC = CarControl(latActive=lat_active, actuators=CarControl.Actuators(steeringAngleDeg=desired_angle)).as_reader()
+    actuators, can_sends = self.CI.apply(CC)
+    can_sends += self.CI.apply(CC)[1]  # one LTA message every two frames
+    self.cp.update([(0, can_sends)])
+    msg = self.cp.vl["STEERING_LTA"]
+    self.assertEqual(msg["STEER_REQUEST"], msg["STEER_REQUEST_2"])
+    self.assertAlmostEqual(msg["STEER_ANGLE_CMD"], actuators.steeringAngleDeg, delta=0.03)
+    return bool(msg["STEER_REQUEST"]), msg["TORQUE_WIND_DOWN"], actuators.steeringAngleDeg
+
+  def test_safety_param(self):
+    self.assertTrue(self.CI.CP.safetyConfigs[0].safetyParam & ToyotaSafetyFlags.LTA)
+
+  def test_angle_rate(self):
+    # speeding up lowers the lateral accel limit, the angle can't follow faster than the jerk limit
+    last = 0.0
+    for v_ego in [1] * 100 + [1 + i * 0.1 for i in range(240)]:
+      angle = self._steer(v_ego, last, 95)[2]
+      max_delta = min(get_max_angle_delta_vm(v_ego, self.VM, self.params), self.params.ANGLE_LIMITS.MAX_ANGLE_RATE)
+      self.assertLessEqual(abs(angle - last), max_delta + 1e-3)
+      last = angle
+    self.assertGreater(last, 0)
+
+  def test_steer_request(self):
+    max_angle = get_max_angle_vm(25, self.VM, self.params)
+    for i, (v_ego, angle, lat_active, offset, expected_req) in enumerate((
+      (25, -max_angle - 0.1, True, 2.0, False),  # don't start past the lateral accel limit
+      (25, max_angle - 0.1, True, 2.0, False),   # 1 frame to bring last_angle inside the limit
+      (25, max_angle - 0.1, True, 2.0, True),    # engage once within limits
+      (25, max_angle + 1.0, True, 2.0, True),    # keep steering once active
+      (25, 0.0, False, 0.0, False),              # disengage cleanly
+    )):
+      req, wind_down, _ = self._steer(v_ego, angle, 0, lat_active=lat_active, angle_offset=offset)
+      self.assertEqual(expected_req, req, f"message {i}")
+      self.assertEqual(100 if expected_req else 0, wind_down, f"message {i}")
+
+  def test_steer_rate_fault_avoidance(self):
+    # drop steer request for 1 frame after 7 active 50 Hz frames at >= 100 deg/s, repeating while fast
+    for sign in (-1, 1):
+      self._steer(5, 0, 0, lat_active=False)
+      self.assertTrue(self._steer(5, 0, 0)[0])
+      for i in range(16):
+        wheel_angle = sign * (10 + i * 10)  # covers unclamped (80 deg) and STEER_ANGLE_MAX-clamped (160 deg) drops
+        req, wind_down, angle = self._steer(5, wheel_angle, 0, steer_rate=sign * cc.MAX_STEER_RATE)
+        expected_req = (i + 1) % (cc.MAX_LTA_STEER_RATE_FRAMES + 1) != 0
+        self.assertEqual(expected_req, req, (sign, i))
+        self.assertEqual(100 if expected_req else 0, wind_down, (sign, i))
+        if not expected_req:
+          self.assertAlmostEqual(sign * min(abs(wheel_angle), self.params.ANGLE_LIMITS.STEER_ANGLE_MAX), angle, delta=1e-3)
+
+  def test_steer_rate_drop_past_limit(self):
+    # if the wheel moved past the lateral accel limit before a drop, don't re-engage until back within limits
+    max_angle = get_max_angle_vm(25, self.VM, self.params)
+    self.assertTrue(self._steer(25, 0, 0)[0])
+    for _ in range(cc.MAX_LTA_STEER_RATE_FRAMES):
+      self.assertTrue(self._steer(25, max_angle + 5, 0, steer_rate=cc.MAX_STEER_RATE)[0])
+    for i, (angle, steer_rate, expected_req) in enumerate((
+      (max_angle + 5, cc.MAX_STEER_RATE, False),  # 8th frame drops to measured angle (past max_angle)
+      (max_angle + 5, 0.0, False),                # stays inactive while past limit
+      (max_angle - 1, 0.0, False),                # 1 frame to bring last_angle inside the limit
+      (max_angle - 1, 0.0, True),                 # re-engages cleanly
+    )):
+      req, wind_down, cmd = self._steer(25, angle, 0, steer_rate=steer_rate)
+      self.assertEqual(expected_req, req, f"message {i}")
+      self.assertEqual(100 if expected_req else 0, wind_down, f"message {i}")
+      if not expected_req:
+        self.assertAlmostEqual(angle, cmd, delta=1e-3)
