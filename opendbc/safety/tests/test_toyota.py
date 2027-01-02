@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import numpy as np
-import random
 import unittest
 import itertools
 
@@ -11,9 +10,7 @@ import opendbc.safety.tests.common as common
 
 TOYOTA_COMMON_TX_MSGS = [[0x2E4, 0], [0x191, 0], [0x412, 0], [0x343, 0], [0x1D2, 0]]  # LKAS + LTA + ACC & PCM cancel cmds
 TOYOTA_SECOC_TX_MSGS = [[0x131, 0], [0x183, 0]] + TOYOTA_COMMON_TX_MSGS
-TOYOTA_COMMON_LONG_TX_MSGS = [[0x283, 0], [0x2E6, 0], [0x2E7, 0], [0x33E, 0], [0x344, 0], [0x365, 0], [0x366, 0], [0x4CB, 0],  # DSU bus 0
-                              [0x128, 1], [0x141, 1], [0x160, 1], [0x161, 1], [0x470, 1],  # DSU bus 1
-                              [0x411, 0],  # PCS_HUD
+TOYOTA_COMMON_LONG_TX_MSGS = [[0x411, 0],  # PCS_HUD
                               [0x750, 0]]  # radar diagnostic address
 
 
@@ -89,15 +86,11 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
       self.assertEqual(should_tx and self.ECU_DISABLED and self.LONGITUDINAL, self._tx(tester_present))
 
   def test_block_aeb(self):
+    # PRE_COLLISION and PRE_COLLISION_2
     for controls_allowed in (True, False):
-      for bad in (True, False):
-        for _ in range(10):
-          self.safety.set_controls_allowed(controls_allowed)
-          dat = [random.randint(1, 255) for _ in range(7)]
-          if not bad:
-            dat = [0]*6 + dat[-1:]
-          msg = libsafety_py.make_CANPacket(0x283, 0, bytes(dat))
-          self.assertEqual(not bad and self.LONGITUDINAL, self._tx(msg))
+      self.safety.set_controls_allowed(controls_allowed)
+      for addr, length in ((0x283, 7), (0x344, 8)):
+        self.assertFalse(self._tx(libsafety_py.make_CANPacket(addr, 0, bytes(length))))
 
   # Only allow LTA msgs with no actuation
   def test_lta_steer_cmd(self):
@@ -365,10 +358,6 @@ class TestToyotaSecOcSafety(TestToyotaSecOcSafetyBase):
 
   RELAY_MALFUNCTION_ADDRS = {0: (0x2E4, 0x191, 0x412, 0x131, 0x343, 0x183)}
   FWD_BLACKLISTED_ADDRS = {2: [0x2E4, 0x191, 0x412, 0x131, 0x343, 0x183]}
-
-  @unittest.skip("test not applicable for cars without a DSU")
-  def test_block_aeb(self):
-    pass
 
   def test_343_actuation_blocked(self):
     """
