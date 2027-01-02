@@ -301,6 +301,10 @@ class Footnote(Enum):
     "Model-years 2022 and beyond may have a combined CAN gateway and BCM, which is supported by openpilot " +
     "in software, but doesn't yet have a harness available from the comma store.",
     Column.HARDWARE)
+  TIGUAN_GATEWAY = CarFootnote(
+    "Later model-year 2024 vehicles may have a newer CAN gateway (3Q0907530BB) with a larger connector, " +
+    "which doesn't yet have a harness available from the comma store.",
+    Column.HARDWARE)
 
 
 @dataclass
@@ -463,7 +467,7 @@ class CAR(Platforms):
   )
   VOLKSWAGEN_TIGUAN_MK2 = VolkswagenMQBPlatformConfig(
     [
-      VWCarDocs("Volkswagen Tiguan 2018-24"),
+      VWCarDocs("Volkswagen Tiguan 2018-24", footnotes=[Footnote.SETUP, Footnote.TIGUAN_GATEWAY]),
       VWCarDocs("Volkswagen Tiguan eHybrid 2021-23"),
     ],
     VolkswagenCarSpecs(wheelbase=2.74),
