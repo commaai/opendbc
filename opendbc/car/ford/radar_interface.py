@@ -5,12 +5,9 @@ from math import cos, sin
 from dataclasses import dataclass
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
-from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.ford.fordcan import CanBus
 from opendbc.car.ford.values import DBC, RADAR
 from opendbc.car.interfaces import RadarInterfaceBase
-
-DELPHI_ESR_RADAR_MSGS = list(range(0x500, 0x540))
 
 DELPHI_MRR_RADAR_START_ADDR = 0x120
 DELPHI_MRR_RADAR_HEADER_ADDR = 0x174  # MRR_Header_SensorCoverage
@@ -69,13 +66,6 @@ def cluster_points(pts_l: list[list[float]], pts2_l: list[list[float]], max_dist
   return cast(list[int], cluster_idxs.tolist())
 
 
-def _create_delphi_esr_radar_can_parser(CP) -> CANParser:
-  msg_n = len(DELPHI_ESR_RADAR_MSGS)
-  messages = list(zip(DELPHI_ESR_RADAR_MSGS, [20] * msg_n, strict=True))
-
-  return CANParser(RADAR.DELPHI_ESR, messages, CanBus(CP).radar)
-
-
 def _create_delphi_mrr_radar_can_parser(CP) -> CANParser:
   messages = [
     ("MRR_Header_InformationDetections", 33),
@@ -102,10 +92,6 @@ class RadarInterface(RadarInterfaceBase):
     self.prev_headerScanIndex = 0
     if CP.radarUnavailable:
       self.rcp = None
-    elif self.radar == RADAR.DELPHI_ESR:
-      self.rcp = _create_delphi_esr_radar_can_parser(CP)
-      self.trigger_msg = DELPHI_ESR_RADAR_MSGS[-1]
-      self.valid_cnt = {key: 0 for key in DELPHI_ESR_RADAR_MSGS}
     elif self.radar == RADAR.DELPHI_MRR:
       self.rcp = _create_delphi_mrr_radar_can_parser(CP)
       self.trigger_msg = DELPHI_MRR_RADAR_HEADER_ADDR
@@ -117,40 +103,11 @@ class RadarInterface(RadarInterfaceBase):
     if not rcp.can_valid:
       ret.errors.canError = True
 
-    if self.radar == RADAR.DELPHI_ESR:
-      self._update_delphi_esr(rcp, updated_messages)
-    elif self.radar == RADAR.DELPHI_MRR:
-      if not self._update_delphi_mrr(rcp, ret):
-        return None
+    if not self._update_delphi_mrr(rcp, ret):
+      return None
 
     ret.points = list(self.pts.values())
     return ret
-
-  def _update_delphi_esr(self, rcp: CANParser, updated_messages: set[int]):
-    for ii in sorted(updated_messages):
-      cpt = rcp.vl[ii]
-
-      if cpt['X_Rel'] > 0.00001:
-        self.valid_cnt[ii] = 0    # reset counter
-
-      if cpt['X_Rel'] > 0.00001:
-        self.valid_cnt[ii] += 1
-      else:
-        self.valid_cnt[ii] = max(self.valid_cnt[ii] - 1, 0)
-      #print ii, self.valid_cnt[ii], cpt['VALID'], cpt['X_Rel'], cpt['Angle']
-
-      # radar point only valid if there have been enough valid measurements
-      if self.valid_cnt[ii] > 0:
-        if ii not in self.pts:
-          self.pts[ii] = structs.RadarData.RadarPoint()
-          self.pts[ii].trackId = self.track_id
-          self.track_id += 1
-        self.pts[ii].dRel = cpt['X_Rel']  # from front of car
-        self.pts[ii].yRel = cpt['X_Rel'] * cpt['Angle'] * CV.DEG_TO_RAD  # in car frame's y axis, left is positive
-        self.pts[ii].vRel = cpt['V_Rel']
-      else:
-        if ii in self.pts:
-          del self.pts[ii]
 
   def _update_delphi_mrr(self, rcp: CANParser, ret: structs.RadarData):
     headerScanIndex = int(rcp.vl["MRR_Header_InformationDetections"]['CAN_SCAN_INDEX']) & 0b11
