@@ -124,6 +124,7 @@ FW_VERSIONS = {
       b'36802-TWA-A210\x00\x00',
       b'36802-TWA-A220\x00\x00',
       b'36802-TWA-A330\x00\x00',
+      b'36802-TWA-A340\x00\x00',
       b'36802-TWB-H060\x00\x00',
     ],
     (Ecu.fwdCamera, 0x18dab5f1, None): [
