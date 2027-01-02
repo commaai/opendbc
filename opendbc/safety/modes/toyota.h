@@ -19,12 +19,6 @@
 
 #define TOYOTA_COMMON_LONG_TX_MSGS \
   TOYOTA_COMMON_TX_MSGS \
-  /* DSU bus 0 */ \
-  {0x283, 0, 7, .check_relay = false}, {0x2E6, 0, 8, .check_relay = false}, {0x2E7, 0, 8, .check_relay = false}, {0x33E, 0, 7, .check_relay = false}, \
-  {0x344, 0, 8, .check_relay = false}, {0x365, 0, 7, .check_relay = false}, {0x366, 0, 7, .check_relay = false}, {0x4CB, 0, 8, .check_relay = false}, \
-  /* DSU bus 1 */ \
-  {0x128, 1, 6, .check_relay = false}, {0x141, 1, 4, .check_relay = false}, {0x160, 1, 8, .check_relay = false}, {0x161, 1, 7, .check_relay = false}, \
-  {0x470, 1, 4, .check_relay = false}, \
   /* PCS_HUD */                        \
   {0x411, 0, 8, .check_relay = false}, \
   /* radar diagnostic address */       \
@@ -244,15 +238,6 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
     int desired_accel = to_signed(GET_BYTES_BE(msg, 0, 2), 16);
 
     tx = !longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
-  }
-
-  // AEB: block all actuation. only used when DSU is unplugged
-  if (msg_matches(msg, 0x283U, 0U)) {
-    // only allow the checksum, which is the last byte
-    bool block = GET_BYTES_64_LE(msg, 0, 6) != 0U;
-    if (block) {
-      tx = false;
-    }
   }
 
   // STEERING_LTA angle steering check
